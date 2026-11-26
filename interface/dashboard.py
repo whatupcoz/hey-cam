@@ -12,7 +12,8 @@ from PySide6.QtWidgets import (
 
 from interface.microphone_widget import MicrophoneWidget
 from interface.timer_widget import TimerWidget
-from interface.voice_widget import VoiceWidget
+from interface.help_dialog import HelpDialog
+from interface.voice_widget import WAKE_PHRASE, VoiceWidget
 
 STYLE = """
 #root { background-color: #FAF6EC; }
@@ -132,6 +133,12 @@ class Dashboard(QWidget):
         self.screen_btn.setToolTip("Elegir pantalla")
         self.screen_btn.clicked.connect(self.show_screen_menu)
         row.addWidget(self.screen_btn)
+        
+        help_btn = QPushButton("❓")
+        help_btn.setObjectName("winButton")
+        help_btn.setToolTip("Comandos de voz")
+        help_btn.clicked.connect(self.show_help)
+        row.addWidget(help_btn)
 
         self.pin_btn = QPushButton("📌")
         self.pin_btn.setObjectName("pinButton")
@@ -218,7 +225,14 @@ class Dashboard(QWidget):
             print(self.settings.problem)
 
     # ---------- ventana ----------
-
+    def show_help(self):
+        # La ventana de ayuda se crea una vez y se reutiliza
+        if not hasattr(self, "help_dialog"):
+            self.help_dialog = HelpDialog(self, WAKE_PHRASE)
+        self.help_dialog.show()
+        self.help_dialog.raise_()
+        self.help_dialog.activateWindow()
+        
     def set_always_on_top(self, enabled):
         # Cambiar este flag oculta la ventana, por eso hay que mostrarla de nuevo
         self.setWindowFlag(Qt.WindowStaysOnTopHint, enabled)

@@ -42,3 +42,33 @@ def parse_command(text):
 def vosk_grammar():
     """Frases que se le entregan a Vosk, más [unk] para 'no es un comando'."""
     return list(COMMANDS) + ["[unk]"]
+
+# Grupos para la lista de ayuda que se muestra en pantalla
+HELP_GROUPS = [
+    (
+        "Control del timer",
+        ("timer.start", "timer.pause", "timer.resume", "timer.reset"),
+    ),
+    ("Sumar o restar tiempo", ("timer.add", "timer.subtract")),
+    ("Fijar la duración", ("timer.set",)),
+]
+
+
+def command_help():
+    """Lista de (título, [frases]) para mostrar al profesor.
+
+    Se arma a partir de COMMANDS, así que la ayuda nunca se desactualiza.
+    Los comandos que no estén en ningún grupo aparecen en 'Otros'.
+    """
+    grouped = set()
+    groups = []
+    for title, actions in HELP_GROUPS:
+        phrases = [p for p, c in COMMANDS.items() if c.action in actions]
+        grouped.update(phrases)
+        if phrases:
+            groups.append((title, phrases))
+
+    others = [p for p in COMMANDS if p not in grouped]
+    if others:
+        groups.append(("Otros", others))
+    return groups

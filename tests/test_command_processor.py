@@ -3,6 +3,7 @@ import unittest
 from core.command_processor import (
     COMMANDS,
     Command,
+    command_help,
     normalize,
     parse_command,
     vosk_grammar,
@@ -63,6 +64,15 @@ class VoskGrammarTests(unittest.TestCase):
         grammar = vosk_grammar()
         self.assertEqual(len(grammar), len(set(grammar)))
 
+class CommandHelpTests(unittest.TestCase):
+    def test_every_command_appears_exactly_once(self):
+        shown = [phrase for _, phrases in command_help() for phrase in phrases]
+        self.assertCountEqual(shown, list(COMMANDS))
+
+    def test_groups_have_a_title_and_phrases(self):
+        for title, phrases in command_help():
+            self.assertTrue(title)
+            self.assertTrue(phrases)
 
 if __name__ == "__main__":
     unittest.main()
