@@ -24,6 +24,8 @@ COMMANDS = {
     "set three minutes": Command("timer.set", 180),
     "set five minutes": Command("timer.set", 300),
     "set ten minutes": Command("timer.set", 600),
+    "show timer": Command("window.show"),
+    "hide timer": Command("window.hide"),
 }
 
 
@@ -51,6 +53,7 @@ HELP_GROUPS = [
     ),
     ("Sumar o restar tiempo", ("timer.add", "timer.subtract")),
     ("Fijar la duración", ("timer.set",)),
+    ("Mostrar u ocultar la ventana", ("window.show", "window.hide")),
 ]
 
 

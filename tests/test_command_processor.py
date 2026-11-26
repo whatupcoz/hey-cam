@@ -74,5 +74,10 @@ class CommandHelpTests(unittest.TestCase):
             self.assertTrue(title)
             self.assertTrue(phrases)
 
+class WindowCommandTests(unittest.TestCase):
+    def test_show_and_hide_commands(self):
+        self.assertEqual(parse_command("show timer"), Command("window.show"))
+        self.assertEqual(parse_command("hide timer"), Command("window.hide"))
+
 if __name__ == "__main__":
     unittest.main()
