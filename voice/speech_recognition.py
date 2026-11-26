@@ -6,10 +6,10 @@ import sounddevice as sd
 from vosk import KaldiRecognizer, Model, SetLogLevel
 
 from core.command_processor import parse_command, vosk_grammar
+from core.paths import app_dir
 from voice.microphone import BLOCK_SIZE, SAMPLE_RATE, MicrophoneError
 
-MODEL_PATH = "models/vosk-model-small-en-us-0.15"
-
+MODEL_PATH = str(app_dir() / "models" / "vosk-model-small-en-us-0.15")
 
 class SpeechRecognitionError(Exception):
     """Error al cargar o usar el reconocimiento de voz."""
