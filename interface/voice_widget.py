@@ -354,7 +354,7 @@ class VoiceWidget(QWidget):
                 self.set_status("No oí un comando. Intenta de nuevo.", error=True)
             return
        
-        if command.action in ("window.show", "window.hide"):
+        if command.action.startswith("window."):
             self.handle_window_command(text, command)
             return
         
@@ -366,14 +366,23 @@ class VoiceWidget(QWidget):
 
     def handle_window_command(self, text, command):
         window = self.window()  # la ventana principal de Hey Cam
-        if command.action == "window.hide":
+        action = command.action
+        if action == "window.hide":
             window.showMinimized()
             self.set_status(f'✓ "{text}" → Ventana minimizada')
-        else:
+        elif action == "window.show":
             window.showNormal()
             window.raise_()
             window.activateWindow()
             self.set_status(f'✓ "{text}" → Ventana visible')
+        elif action == "window.compact":
+            window.set_compact(True)
+            self.set_status(f'✓ "{text}" → Modo compacto')
+        elif action == "window.full":
+            if window.isMinimized():
+                window.showNormal()
+            window.set_compact(False)
+            self.set_status(f'✓ "{text}" → Controles visibles')
 
     def on_listen_failed(self, message):
         self.set_status(message, error=True)

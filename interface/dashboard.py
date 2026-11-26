@@ -1,24 +1,26 @@
-from PySide6.QtCore import Qt, QPoint
+from PySide6.QtCore import QPoint, Qt, QTimer
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
-    QWidget,
-    QVBoxLayout,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
+    QMenu,
     QPushButton,
     QSizeGrip,
-    QMenu,
+    QVBoxLayout,
+    QWidget,
 )
 
+from interface.help_dialog import HelpDialog
 from interface.microphone_widget import MicrophoneWidget
 from interface.timer_widget import TimerWidget
-from interface.help_dialog import HelpDialog
 from interface.voice_widget import WAKE_PHRASE, VoiceWidget
 
 STYLE = """
 #root { background-color: #FAF6EC; }
 #titleBar { background-color: #12263A; }
 #titleLabel { color: #FAF6EC; font-size: 14px; font-weight: bold; }
+#wakeDot { color: #FF6B5E; font-size: 18px; padding-right: 6px; }
 
 #winButton, #closeButton, #pinButton, #screenButton {
     background: transparent;
@@ -70,21 +72,28 @@ STYLE = """
 #presetButton:hover { background-color: #12263A; color: #FAF6EC; }
 """
 
+QWIDGETSIZE_MAX = 16777215
+
 
 class Dashboard(QWidget):
     TITLE_BAR_HEIGHT = 40
+    COMPACT_BAR_HEIGHT = 36
+    COMPACT_SIZE = (240, 140)
     MIN_WIDTH = 340
     MIN_HEIGHT = 590
+    DEFAULT_SIZE = (380, 620)
 
     def __init__(self, settings):
         super().__init__()
         self.settings = settings
+        self.compact = False
+        self._full_size = self.DEFAULT_SIZE  # tamaño al salir del modo compacto
 
         self.setObjectName("root")
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.setWindowTitle("Hey Cam")
         self.setWindowFlags(Qt.FramelessWindowHint)
-        self.resize(380, 620)
+        self.resize(*self.DEFAULT_SIZE)
         self.setMinimumSize(self.MIN_WIDTH, self.MIN_HEIGHT)
         self.setStyleSheet(STYLE)
 
@@ -92,7 +101,8 @@ class Dashboard(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
 
-        layout.addWidget(self._build_title_bar())
+        self.title_bar = self._build_title_bar()
+        layout.addWidget(self.title_bar)
 
         self.timer_widget = TimerWidget()
         layout.addWidget(self.timer_widget, 1)
@@ -105,11 +115,20 @@ class Dashboard(QWidget):
         grip_row = QHBoxLayout()
         grip_row.setContentsMargins(0, 0, 2, 2)
         grip_row.addStretch()
-        grip_row.addWidget(QSizeGrip(self))
+        self.size_grip = QSizeGrip(self)
+        grip_row.addWidget(self.size_grip)
         layout.addLayout(grip_row)
 
         # El micrófono se guarda en el momento en que el profesor lo elige
-        self.microphone_widget.device_combo.activated.connect(self.on_microphone_chosen)
+        self.microphone_widget.device_combo.activated.connect(
+            self.on_microphone_chosen
+        )
+
+        # El punto rojo del modo compacto sigue a la activación por voz
+        self._dot_timer = QTimer(self)
+        self._dot_timer.setInterval(300)
+        self._dot_timer.timeout.connect(self._update_wake_dot)
+        self._dot_timer.start()
 
         self.restore_settings()
 
@@ -123,22 +142,37 @@ class Dashboard(QWidget):
         row.setContentsMargins(12, 0, 0, 0)
         row.setSpacing(0)
 
-        title = QLabel("Hey Cam")
-        title.setObjectName("titleLabel")
-        row.addWidget(title)
+        # Punto rojo: solo se ve en modo compacto con la activación encendida
+        self.wake_dot = QLabel("●")
+        self.wake_dot.setObjectName("wakeDot")
+        self.wake_dot.setToolTip(
+            "Micrófono abierto: la activación por voz está encendida"
+        )
+        self.wake_dot.hide()
+        row.addWidget(self.wake_dot)
+
+        self.title_label = QLabel("Hey Cam")
+        self.title_label.setObjectName("titleLabel")
+        row.addWidget(self.title_label)
         row.addStretch()
+
+        self.compact_btn = QPushButton("▭")
+        self.compact_btn.setObjectName("winButton")
+        self.compact_btn.setToolTip("Modo compacto: solo los números")
+        self.compact_btn.clicked.connect(lambda: self.set_compact(not self.compact))
+        row.addWidget(self.compact_btn)
 
         self.screen_btn = QPushButton("🖥")
         self.screen_btn.setObjectName("screenButton")
         self.screen_btn.setToolTip("Elegir pantalla")
         self.screen_btn.clicked.connect(self.show_screen_menu)
         row.addWidget(self.screen_btn)
-        
-        help_btn = QPushButton("❓")
-        help_btn.setObjectName("winButton")
-        help_btn.setToolTip("Comandos de voz")
-        help_btn.clicked.connect(self.show_help)
-        row.addWidget(help_btn)
+
+        self.help_btn = QPushButton("❓")
+        self.help_btn.setObjectName("winButton")
+        self.help_btn.setToolTip("Comandos de voz")
+        self.help_btn.clicked.connect(self.show_help)
+        row.addWidget(self.help_btn)
 
         self.pin_btn = QPushButton("📌")
         self.pin_btn.setObjectName("pinButton")
@@ -147,17 +181,80 @@ class Dashboard(QWidget):
         self.pin_btn.toggled.connect(self.set_always_on_top)
         row.addWidget(self.pin_btn)
 
-        minimize_btn = QPushButton("–")
-        minimize_btn.setObjectName("winButton")
-        minimize_btn.clicked.connect(self.showMinimized)
-        row.addWidget(minimize_btn)
+        self.minimize_btn = QPushButton("–")
+        self.minimize_btn.setObjectName("winButton")
+        self.minimize_btn.clicked.connect(self.showMinimized)
+        row.addWidget(self.minimize_btn)
 
-        close_btn = QPushButton("✕")
-        close_btn.setObjectName("closeButton")
-        close_btn.clicked.connect(self.close)
-        row.addWidget(close_btn)
+        self.close_btn = QPushButton("✕")
+        self.close_btn.setObjectName("closeButton")
+        self.close_btn.clicked.connect(self.close)
+        row.addWidget(self.close_btn)
 
+        # Estos elementos de la barra se ocultan en el modo compacto
+        self._full_only_title_widgets = [
+            self.title_label,
+            self.screen_btn,
+            self.help_btn,
+            self.pin_btn,
+            self.minimize_btn,
+            self.close_btn,
+        ]
         return bar
+
+    # ---------- modo compacto ----------
+
+    def set_compact(self, compact):
+        """Compacto: solo los números. Todo lo demás sigue funcionando."""
+        if compact == self.compact:
+            return
+        if compact:
+            self._full_size = (self.width(), self.height())
+        self.compact = compact
+        self._apply_compact()
+
+    def _apply_compact(self):
+        compact = self.compact
+
+        self.title_bar.setFixedHeight(
+            self.COMPACT_BAR_HEIGHT if compact else self.TITLE_BAR_HEIGHT
+        )
+        for widget in self._full_only_title_widgets:
+            widget.setVisible(not compact)
+        if compact:
+            self.compact_btn.setText("⤢")
+            self.compact_btn.setToolTip("Mostrar los controles")
+        else:
+            self.compact_btn.setText("▭")
+            self.compact_btn.setToolTip("Modo compacto: solo los números")
+
+        # Se ocultan los botones y el campo del timer; los números se quedan
+        for child in self.timer_widget.findChildren(QPushButton):
+            child.setVisible(not compact)
+        for child in self.timer_widget.findChildren(QLineEdit):
+            child.setVisible(not compact)
+        self.voice_widget.setVisible(not compact)
+        self.microphone_widget.setVisible(not compact)
+        self.size_grip.setVisible(not compact)
+        self._update_wake_dot()
+
+        if compact:
+            self.setFixedSize(*self.COMPACT_SIZE)
+        else:
+            self.setMinimumSize(self.MIN_WIDTH, self.MIN_HEIGHT)
+            self.setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX)
+            self.resize(*self._full_size)
+            self._keep_on_screen()
+
+    def _update_wake_dot(self):
+        self.wake_dot.setVisible(self.compact and self.voice_widget.wake_enabled)
+
+    def _keep_on_screen(self):
+        """Al expandir, evita que la ventana quede fuera de la pantalla."""
+        area = self.screen().availableGeometry()
+        x = min(self.x(), area.right() - self.width() + 1)
+        y = min(self.y(), area.bottom() - self.height() + 1)
+        self.move(max(x, area.x()), max(y, area.y()))
 
     # ---------- configuración guardada ----------
 
@@ -168,6 +265,7 @@ class Dashboard(QWidget):
         screen_area = QGuiApplication.primaryScreen().availableGeometry()
         width = min(max(window["width"], self.MIN_WIDTH), screen_area.width())
         height = min(max(window["height"], self.MIN_HEIGHT), screen_area.height())
+        self._full_size = (width, height)
         self.resize(width, height)
 
         # La posición solo se usa si todavía cae dentro de alguna pantalla
@@ -194,6 +292,9 @@ class Dashboard(QWidget):
             if position >= 0:
                 combo.setCurrentIndex(position)
 
+        if self.settings.get("compact"):
+            self.set_compact(True)
+
     def _is_position_visible(self, x, y):
         # Un punto de la barra de título debe quedar dentro de alguna pantalla
         point = QPoint(x + 60, y + self.TITLE_BAR_HEIGHT // 2)
@@ -210,21 +311,23 @@ class Dashboard(QWidget):
 
     def save_settings(self):
         geometry = self.normalGeometry()  # sirve aunque esté minimizada
+        # En modo compacto se guarda el tamaño completo, no el pequeño
+        if self.compact:
+            width, height = self._full_size
+        else:
+            width, height = geometry.width(), geometry.height()
         self.settings.set(
             "window",
-            {
-                "x": geometry.x(),
-                "y": geometry.y(),
-                "width": geometry.width(),
-                "height": geometry.height(),
-            },
+            {"x": geometry.x(), "y": geometry.y(), "width": width, "height": height},
         )
+        self.settings.set("compact", self.compact)
         self.settings.set("always_on_top", self.pin_btn.isChecked())
         self.settings.set("sound_enabled", self.timer_widget.sound_enabled)
         if not self.settings.save():
             print(self.settings.problem)
 
     # ---------- ventana ----------
+
     def show_help(self):
         # La ventana de ayuda se crea una vez y se reutiliza
         if not hasattr(self, "help_dialog"):
@@ -232,7 +335,7 @@ class Dashboard(QWidget):
         self.help_dialog.show()
         self.help_dialog.raise_()
         self.help_dialog.activateWindow()
-        
+
     def set_always_on_top(self, enabled):
         # Cambiar este flag oculta la ventana, por eso hay que mostrarla de nuevo
         self.setWindowFlag(Qt.WindowStaysOnTopHint, enabled)
@@ -278,10 +381,10 @@ class Dashboard(QWidget):
         super().closeEvent(event)
 
     def mousePressEvent(self, event):
-        # Arrastrar la ventana desde la barra superior
-        if (
-            event.button() == Qt.LeftButton
-            and event.position().y() <= self.TITLE_BAR_HEIGHT
+        # Arrastrar la ventana: desde la barra de título, o desde cualquier
+        # parte (los números) en modo compacto
+        if event.button() == Qt.LeftButton and (
+            self.compact or event.position().y() <= self.TITLE_BAR_HEIGHT
         ):
             self.windowHandle().startSystemMove()
         super().mousePressEvent(event)
