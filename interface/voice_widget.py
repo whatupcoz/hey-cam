@@ -1,11 +1,58 @@
+import threading
+
 from PySide6.QtCore import QThread, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
-from PySide6.QtWidgets import QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QApplication,
+    QLabel,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
 
 from core.global_hotkey import GlobalHotkey
 from interface.command_actions import execute_timer_command
 from voice.microphone import MicrophoneError, find_device_index
 from voice.speech_recognition import CommandRecognizer, SpeechRecognitionError
+from voice.wake_word import WakeWordDetector, WakeWordError
+
+try:
+    import winsound  # solo existe en Windows
+except ImportError:
+    winsound = None
+
+WAKE_PHRASE = "hey jarvis"  # debe coincidir con el modelo de voice/wake_word.py
+WAKE_OFF_TEXT = "👂 Activación por voz (apagada)"
+WAKE_ON_TEXT = f"🔴 Escuchando: «{WAKE_PHRASE}»"
+
+STYLE = """
+QPushButton#wakeButton {
+    background-color: #E4DDCB;
+    color: #12263A;
+    border: none;
+    border-radius: 6px;
+    padding: 8px;
+    font-size: 13px;
+}
+QPushButton#wakeButton:hover { background-color: #D6CDB6; }
+QPushButton#wakeButton:checked {
+    background-color: #C0392B;
+    color: #FAF6EC;
+    font-weight: bold;
+}
+QPushButton#wakeButton:disabled { color: #9A9484; }
+"""
+
+
+def play_wake_sound():
+    """Pitido corto que avisa que Hey Cam oyó la frase de activación."""
+    if winsound is not None:
+        # SND_ASYNC: suena sin congelar la interfaz
+        winsound.PlaySound(
+            "SystemAsterisk", winsound.SND_ALIAS | winsound.SND_ASYNC
+        )
+    else:
+        QApplication.beep()
 
 
 class ModelLoader(QThread):
@@ -18,6 +65,19 @@ class ModelLoader(QThread):
         try:
             self.loaded.emit(CommandRecognizer())
         except SpeechRecognitionError as error:
+            self.failed.emit(str(error))
+
+
+class WakeLoader(QThread):
+    """Carga el detector de la frase de activación en segundo plano."""
+
+    loaded = Signal(object)
+    failed = Signal(str)
+
+    def run(self):
+        try:
+            self.loaded.emit(WakeWordDetector())
+        except WakeWordError as error:
             self.failed.emit(str(error))
 
 
@@ -41,14 +101,48 @@ class ListenWorker(QThread):
         self.heard.emit(text, command)
 
 
+class WakeWorker(QThread):
+    """Espera la frase de activación en segundo plano."""
+
+    detected = Signal()
+    failed = Signal(str)
+
+    def __init__(self, detector, device_index):
+        super().__init__()
+        self._detector = detector
+        self._device_index = device_index
+        self._stop_event = threading.Event()
+
+    def request_stop(self):
+        self._stop_event.set()
+
+    def run(self):
+        try:
+            heard = self._detector.wait_for_wake_word(
+                self._device_index, self._stop_event.is_set
+            )
+        except (MicrophoneError, WakeWordError) as error:
+            self.failed.emit(str(error))
+            return
+        if heard:
+            self.detected.emit()
+
+
 class VoiceWidget(QWidget):
     def __init__(self, microphone_widget, timer_widget):
         super().__init__()
+        self.setStyleSheet(STYLE)
         self.microphone_widget = microphone_widget
         self.timer_widget = timer_widget
+
         self.recognizer = None
         self.worker = None
         self._busy = False  # True mientras se está escuchando un comando
+
+        self.wake_detector = None
+        self.wake_loader = None
+        self.wake_worker = None
+        self.wake_enabled = False  # apagada por defecto, a propósito
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(16, 0, 16, 8)
@@ -59,6 +153,16 @@ class VoiceWidget(QWidget):
         self.talk_button.setEnabled(False)
         self.talk_button.clicked.connect(self.start_listening)
         layout.addWidget(self.talk_button)
+
+        self.wake_button = QPushButton(WAKE_OFF_TEXT)
+        self.wake_button.setObjectName("wakeButton")
+        self.wake_button.setCheckable(True)
+        self.wake_button.setEnabled(False)
+        self.wake_button.setToolTip(
+            "Mantiene el micrófono abierto para oír la frase de activación"
+        )
+        self.wake_button.clicked.connect(self.on_wake_clicked)
+        layout.addWidget(self.wake_button)
 
         self.status_label = QLabel("Cargando el modelo de voz...")
         self.status_label.setWordWrap(True)
@@ -84,6 +188,7 @@ class VoiceWidget(QWidget):
         self.recognizer = recognizer
         self.talk_button.setText("🎤 Hablar (F8)")
         self.talk_button.setEnabled(True)
+        self.wake_button.setEnabled(True)
         if self.hotkey_ready:
             self.set_status(
                 "Listo. Pulsa F8 (en cualquier ventana) o el botón y di un comando."
@@ -99,14 +204,119 @@ class VoiceWidget(QWidget):
         self.talk_button.setText("🎤 Voz no disponible")
         self.set_status(message, error=True)
 
+    # ---------- activación por voz ----------
+
+    def on_wake_clicked(self, checked):
+        if checked:
+            self.enable_wake()
+        else:
+            self._wake_off("Activación por voz apagada.")
+
+    def enable_wake(self):
+        if self.recognizer is None:
+            self._wake_off(
+                "Espera a que termine de cargar el modelo de voz.", error=True
+            )
+            return
+        if self._current_device_index() is None:
+            self._wake_off(
+                "No hay un micrófono disponible. Revisa el panel del micrófono.",
+                error=True,
+            )
+            return
+
+        if self.wake_detector is None:
+            # Primera vez: se carga el detector en segundo plano
+            self.wake_button.setEnabled(False)
+            self.wake_button.setText("⏳ Cargando activación...")
+            self.set_status("Cargando la activación por voz...")
+            self.wake_loader = WakeLoader()
+            self.wake_loader.loaded.connect(self.on_wake_loaded)
+            self.wake_loader.failed.connect(self.on_wake_load_failed)
+            self.wake_loader.start()
+            return
+
+        self._start_wake_mode()
+
+    def on_wake_loaded(self, detector):
+        self.wake_detector = detector
+        self.wake_button.setEnabled(True)
+        if self.wake_button.isChecked():  # sigue encendida si no la apagó
+            self._start_wake_mode()
+
+    def on_wake_load_failed(self, message):
+        self.wake_button.setEnabled(True)
+        self._wake_off(message, error=True)
+
+    def _start_wake_mode(self):
+        self.wake_enabled = True
+        if self.microphone_widget.monitor.is_listening:
+            self.microphone_widget.stop_listening()
+        self._lock_microphone_panel(True)
+        self.wake_button.setText(WAKE_ON_TEXT)
+        self.set_status(
+            f"Activación encendida. Di «{WAKE_PHRASE}», espera el pitido "
+            "y di un comando."
+        )
+        self._start_wake_worker()
+
+    def _start_wake_worker(self):
+        if not self.wake_enabled or self._busy or self.wake_detector is None:
+            return
+        index = self._current_device_index()
+        if index is None:
+            self._wake_off("No hay un micrófono disponible.", error=True)
+            return
+
+        if self.wake_worker is not None:
+            self.wake_worker.wait()  # asegura que el hilo anterior terminó
+        self.wake_worker = WakeWorker(self.wake_detector, index)
+        self.wake_worker.detected.connect(self.on_wake_detected)
+        self.wake_worker.failed.connect(self.on_wake_worker_failed)
+        self.wake_worker.start()
+
+    def _stop_wake_worker(self):
+        worker = self.wake_worker
+        if worker is not None and worker.isRunning():
+            worker.request_stop()
+            worker.wait(3000)
+
+    def _wake_off(self, message, error=False):
+        self.wake_enabled = False
+        self._stop_wake_worker()
+        self._lock_microphone_panel(False)
+        self.wake_button.setChecked(False)
+        self.wake_button.setText(WAKE_OFF_TEXT)
+        self.set_status(message, error=error)
+
+    def on_wake_detected(self):
+        if not self.wake_enabled:
+            return  # la apagaron justo antes de que llegara el aviso
+        play_wake_sound()
+        self.start_listening()
+
+    def on_wake_worker_failed(self, message):
+        self._wake_off(message, error=True)
+
+    def _lock_microphone_panel(self, locked):
+        """Mientras la activación usa el micrófono, el panel se bloquea."""
+        mic = self.microphone_widget
+        has_devices = mic.device_combo.count() > 0
+        mic.device_combo.setEnabled(has_devices and not locked)
+        mic.refresh_button.setEnabled(not locked)
+        mic.listen_button.setEnabled(has_devices and not locked)
+
     # ---------- escuchar un comando ----------
+
+    def _current_device_index(self):
+        name = self.microphone_widget.device_combo.currentData()
+        return find_device_index(name) if name else None
 
     def start_listening(self):
         if self.recognizer is None or self._busy:
             return  # el modelo no está listo o ya se está escuchando
 
-        name = self.microphone_widget.device_combo.currentData()
-        index = find_device_index(name) if name else None
+        index = self._current_device_index()
         if index is None:
             self.set_status(
                 "No hay un micrófono disponible. Revisa el panel del micrófono.",
@@ -115,6 +325,7 @@ class VoiceWidget(QWidget):
             return
 
         # El micrófono no se puede abrir dos veces a la vez
+        self._stop_wake_worker()
         if self.microphone_widget.monitor.is_listening:
             self.microphone_widget.stop_listening()
 
@@ -156,13 +367,16 @@ class VoiceWidget(QWidget):
         self._busy = False
         self.talk_button.setText("🎤 Hablar (F8)")
         self.talk_button.setEnabled(True)
+        self._start_wake_worker()  # no hace nada si la activación está apagada
 
     # ---------- cierre y pantalla ----------
 
     def shutdown(self):
         """Libera F8 y espera a que terminen los hilos antes de cerrar."""
         self.hotkey.unregister()
-        for thread in (self.loader, self.worker):
+        self.wake_enabled = False
+        self._stop_wake_worker()
+        for thread in (self.loader, self.wake_loader, self.worker):
             if thread is not None:
                 thread.wait(7000)
 

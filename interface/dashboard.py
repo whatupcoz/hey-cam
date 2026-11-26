@@ -73,7 +73,7 @@ STYLE = """
 class Dashboard(QWidget):
     TITLE_BAR_HEIGHT = 40
     MIN_WIDTH = 340
-    MIN_HEIGHT = 540
+    MIN_HEIGHT = 590
 
     def __init__(self, settings):
         super().__init__()
@@ -83,7 +83,7 @@ class Dashboard(QWidget):
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.setWindowTitle("Hey Cam")
         self.setWindowFlags(Qt.FramelessWindowHint)
-        self.resize(380, 580)
+        self.resize(380, 620)
         self.setMinimumSize(self.MIN_WIDTH, self.MIN_HEIGHT)
         self.setStyleSheet(STYLE)
 
