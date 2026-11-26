@@ -2,6 +2,7 @@ from PySide6.QtCore import QThread, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import QLabel, QPushButton, QVBoxLayout, QWidget
 
+from core.global_hotkey import GlobalHotkey
 from interface.command_actions import execute_timer_command
 from voice.microphone import MicrophoneError, find_device_index
 from voice.speech_recognition import CommandRecognizer, SpeechRecognitionError
@@ -63,8 +64,13 @@ class VoiceWidget(QWidget):
         self.status_label.setWordWrap(True)
         layout.addWidget(self.status_label)
 
-        # F8 funciona cuando la ventana de Hey Cam está activa
-        QShortcut(QKeySequence("F8"), self, activated=self.start_listening)
+        # F8 global: funciona aunque PowerPoint u otra app tenga el foco
+        self.hotkey = GlobalHotkey()
+        self.hotkey.pressed.connect(self.start_listening)
+        self.hotkey_ready = self.hotkey.register()
+        if not self.hotkey_ready:
+            # Plan B: F8 solo funciona con la ventana de Hey Cam activa
+            QShortcut(QKeySequence("F8"), self, activated=self.start_listening)
 
         # El modelo se carga en segundo plano para no retrasar el arranque
         self.loader = ModelLoader()
@@ -78,7 +84,16 @@ class VoiceWidget(QWidget):
         self.recognizer = recognizer
         self.talk_button.setText("🎤 Hablar (F8)")
         self.talk_button.setEnabled(True)
-        self.set_status("Listo. Pulsa F8 o el botón y di un comando.")
+        if self.hotkey_ready:
+            self.set_status(
+                "Listo. Pulsa F8 (en cualquier ventana) o el botón y di un comando."
+            )
+        else:
+            self.set_status(
+                "Listo. F8 global no disponible (otra aplicación lo usa): "
+                "pulsa F8 con esta ventana activa, o el botón.",
+                error=True,
+            )
 
     def on_model_failed(self, message):
         self.talk_button.setText("🎤 Voz no disponible")
@@ -120,7 +135,10 @@ class VoiceWidget(QWidget):
     def on_heard(self, text, command):
         if command is None:
             if text and text != "[unk]":
-                self.set_status(f'No entendí un comando (oí: "{text}"). Intenta de nuevo.', error=True)
+                self.set_status(
+                    f'No entendí un comando (oí: "{text}"). Intenta de nuevo.',
+                    error=True,
+                )
             else:
                 self.set_status("No oí un comando. Intenta de nuevo.", error=True)
             return
@@ -142,7 +160,8 @@ class VoiceWidget(QWidget):
     # ---------- cierre y pantalla ----------
 
     def shutdown(self):
-        """Espera a que terminen los hilos antes de cerrar la aplicación."""
+        """Libera F8 y espera a que terminen los hilos antes de cerrar."""
+        self.hotkey.unregister()
         for thread in (self.loader, self.worker):
             if thread is not None:
                 thread.wait(7000)
