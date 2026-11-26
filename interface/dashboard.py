@@ -10,11 +10,13 @@ from PySide6.QtWidgets import (
     QMenu,
 )
 
+from interface.timer_widget import TimerWidget
+
 STYLE = """
 #root { background-color: #FAF6EC; }
 #titleBar { background-color: #12263A; }
 #titleLabel { color: #FAF6EC; font-size: 14px; font-weight: bold; }
-#bodyLabel { color: #12263A; font-size: 16px; }
+
 #winButton, #closeButton, #pinButton, #screenButton {
     background: transparent;
     color: #FAF6EC;
@@ -27,6 +29,40 @@ STYLE = """
 }
 #pinButton:checked { background-color: #1F8A8A; }
 #closeButton:hover { background-color: #C0392B; }
+
+#timeLabel {
+    color: #12263A;
+    font-size: 64px;
+    font-weight: bold;
+}
+#primaryButton {
+    background-color: #1F8A8A;
+    color: #FAF6EC;
+    border: none;
+    border-radius: 6px;
+    padding: 10px;
+    font-size: 15px;
+    font-weight: bold;
+}
+#primaryButton:hover { background-color: #187272; }
+#secondaryButton {
+    background-color: #E4DDCB;
+    color: #12263A;
+    border: none;
+    border-radius: 6px;
+    padding: 8px;
+    font-size: 13px;
+}
+#secondaryButton:hover { background-color: #D6CDB6; }
+#presetButton {
+    background-color: transparent;
+    color: #12263A;
+    border: 1px solid #12263A;
+    border-radius: 6px;
+    padding: 6px;
+    font-size: 12px;
+}
+#presetButton:hover { background-color: #12263A; color: #FAF6EC; }
 """
 
 
@@ -39,8 +75,8 @@ class Dashboard(QWidget):
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.setWindowTitle("Hey Cam")
         self.setWindowFlags(Qt.FramelessWindowHint)
-        self.resize(360, 240)
-        self.setMinimumSize(280, 180)
+        self.resize(380, 400)
+        self.setMinimumSize(340, 360)
         self.setStyleSheet(STYLE)
 
         layout = QVBoxLayout(self)
@@ -49,10 +85,8 @@ class Dashboard(QWidget):
 
         layout.addWidget(self._build_title_bar())
 
-        body = QLabel("Aquí irá el timer")
-        body.setObjectName("bodyLabel")
-        body.setAlignment(Qt.AlignCenter)
-        layout.addWidget(body, 1)
+        self.timer_widget = TimerWidget()
+        layout.addWidget(self.timer_widget, 1)
 
         grip_row = QHBoxLayout()
         grip_row.setContentsMargins(0, 0, 2, 2)
