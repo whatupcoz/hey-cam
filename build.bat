@@ -1,6 +1,11 @@
 @echo off
 rem Construye Hey Cam como carpeta portatil en dist\HeyCam
+rem   build.bat           -> version final, sin ventana negra
+rem   build.bat console   -> version de diagnostico, con la consola visible
 cd /d "%~dp0"
+
+set MODE=--windowed
+if /I "%1"=="console" set MODE=
 
 if not exist ".venv\Scripts\python.exe" (
     echo ERROR: no se encontro el entorno virtual .venv
@@ -13,7 +18,7 @@ if not exist "models\vosk-model-small-en-us-0.15" (
     exit /b 1
 )
 
-.venv\Scripts\python -m PyInstaller --noconfirm --clean --name HeyCam --collect-all vosk --collect-all openwakeword --add-data "models;models" main.py
+.venv\Scripts\python -m PyInstaller --noconfirm --clean --name HeyCam %MODE% --collect-all vosk --collect-all openwakeword --add-data "models;models" main.py
 if errorlevel 1 (
     echo.
     echo La construccion fallo. Revisa los mensajes de arriba.
@@ -21,4 +26,8 @@ if errorlevel 1 (
 )
 
 echo.
-echo Listo: dist\HeyCam\HeyCam.exe
+if "%MODE%"=="" (
+    echo Listo: dist\HeyCam\HeyCam.exe  [version con consola]
+) else (
+    echo Listo: dist\HeyCam\HeyCam.exe  [version final, sin consola]
+)
