@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QMenu,
 )
 
+from interface.microphone_widget import MicrophoneWidget
 from interface.timer_widget import TimerWidget
 
 STYLE = """
@@ -54,6 +55,7 @@ STYLE = """
     font-size: 13px;
 }
 #secondaryButton:hover { background-color: #D6CDB6; }
+#secondaryButton:disabled { color: #9A9484; }
 #presetButton {
     background-color: transparent;
     color: #12263A;
@@ -75,8 +77,8 @@ class Dashboard(QWidget):
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.setWindowTitle("Hey Cam")
         self.setWindowFlags(Qt.FramelessWindowHint)
-        self.resize(380, 400)
-        self.setMinimumSize(340, 360)
+        self.resize(380, 500)
+        self.setMinimumSize(340, 460)
         self.setStyleSheet(STYLE)
 
         layout = QVBoxLayout(self)
@@ -87,6 +89,9 @@ class Dashboard(QWidget):
 
         self.timer_widget = TimerWidget()
         layout.addWidget(self.timer_widget, 1)
+
+        self.microphone_widget = MicrophoneWidget()
+        layout.addWidget(self.microphone_widget)
 
         grip_row = QHBoxLayout()
         grip_row.setContentsMargins(0, 0, 2, 2)
@@ -170,6 +175,11 @@ class Dashboard(QWidget):
         x = area.x() + (area.width() - self.width()) // 2
         y = area.y() + (area.height() - self.height()) // 2
         self.move(x, y)
+
+    def closeEvent(self, event):
+        # Suelta el micrófono antes de cerrar la aplicación
+        self.microphone_widget.shutdown()
+        super().closeEvent(event)
 
     def mousePressEvent(self, event):
         # Arrastrar la ventana desde la barra superior
