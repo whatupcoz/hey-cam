@@ -1,0 +1,102 @@
+import copy
+import json
+import os
+from pathlib import Path
+
+DEFAULTS = {
+    "microphone": "",        # nombre del micrófono; vacío = el primero de la lista
+    "always_on_top": False,
+    "sound_enabled": True,
+    "window": {"x": None, "y": None, "width": 380, "height": 580},
+}
+
+
+def default_settings_path():
+    """Carpeta de datos del usuario en Windows, separada del código."""
+    appdata = os.environ.get("APPDATA")
+    base = Path(appdata) if appdata else Path.home()
+    return base / "HeyCam" / "settings.json"
+
+
+def _is_int(value):
+    # En Python, True y False también cuentan como números: se excluyen
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _clean_window(saved):
+    """Se queda solo con valores de ventana válidos."""
+    window = copy.deepcopy(DEFAULTS["window"])
+    if not isinstance(saved, dict):
+        return window
+    for key in ("x", "y"):
+        if key in saved and (saved[key] is None or _is_int(saved[key])):
+            window[key] = saved[key]
+    for key in ("width", "height"):
+        if _is_int(saved.get(key)) and saved[key] > 0:
+            window[key] = saved[key]
+    return window
+
+
+class Settings:
+    """Preferencias de Hey Cam guardadas en un archivo JSON."""
+
+    def __init__(self, path=None):
+        self.path = Path(path) if path is not None else default_settings_path()
+        self.data = copy.deepcopy(DEFAULTS)
+        self.problem = None  # mensaje si no se pudo leer o guardar
+
+    def load(self):
+        """Lee el archivo. Si falta o está dañado, usa los valores por defecto."""
+        self.data = copy.deepcopy(DEFAULTS)
+        self.problem = None
+
+        try:
+            text = self.path.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            return  # primera vez: se usan los valores por defecto
+        except OSError as error:
+            self.problem = f"No se pudo leer la configuración: {error}"
+            return
+
+        try:
+            saved = json.loads(text)
+        except json.JSONDecodeError:
+            saved = None
+        if not isinstance(saved, dict):
+            self.problem = (
+                "El archivo de configuración está dañado; "
+                "se usan los valores por defecto."
+            )
+            return
+
+        if isinstance(saved.get("microphone"), str):
+            self.data["microphone"] = saved["microphone"]
+        for key in ("always_on_top", "sound_enabled"):
+            if isinstance(saved.get(key), bool):
+                self.data[key] = saved[key]
+        self.data["window"] = _clean_window(saved.get("window"))
+
+    def save(self):
+        """Guarda la configuración. Devuelve True si salió bien."""
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            # Se escribe primero en un archivo temporal y luego se reemplaza,
+            # para que un corte a mitad del guardado no deje el archivo roto
+            temp = self.path.with_name(self.path.name + ".tmp")
+            temp.write_text(
+                json.dumps(self.data, indent=2, ensure_ascii=False),
+                encoding="utf-8",
+            )
+            os.replace(temp, self.path)
+        except OSError as error:
+            self.problem = f"No se pudo guardar la configuración: {error}"
+            return False
+        return True
+
+    def get(self, key):
+        return copy.deepcopy(self.data[key])
+
+    def set(self, key, value):
+        if key not in DEFAULTS:
+            raise KeyError(f"Opción desconocida: {key}")
+        self.data[key] = copy.deepcopy(value)
