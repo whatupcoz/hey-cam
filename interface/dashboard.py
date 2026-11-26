@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
 
 from interface.microphone_widget import MicrophoneWidget
 from interface.timer_widget import TimerWidget
+from interface.voice_widget import VoiceWidget
 
 STYLE = """
 #root { background-color: #FAF6EC; }
@@ -46,6 +47,7 @@ STYLE = """
     font-weight: bold;
 }
 #primaryButton:hover { background-color: #187272; }
+#primaryButton:disabled { background-color: #8FB9B9; }
 #secondaryButton {
     background-color: #E4DDCB;
     color: #12263A;
@@ -77,8 +79,8 @@ class Dashboard(QWidget):
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.setWindowTitle("Hey Cam")
         self.setWindowFlags(Qt.FramelessWindowHint)
-        self.resize(380, 500)
-        self.setMinimumSize(340, 460)
+        self.resize(380, 580)
+        self.setMinimumSize(340, 540)
         self.setStyleSheet(STYLE)
 
         layout = QVBoxLayout(self)
@@ -91,6 +93,8 @@ class Dashboard(QWidget):
         layout.addWidget(self.timer_widget, 1)
 
         self.microphone_widget = MicrophoneWidget()
+        self.voice_widget = VoiceWidget(self.microphone_widget, self.timer_widget)
+        layout.addWidget(self.voice_widget)
         layout.addWidget(self.microphone_widget)
 
         grip_row = QHBoxLayout()
@@ -177,7 +181,8 @@ class Dashboard(QWidget):
         self.move(x, y)
 
     def closeEvent(self, event):
-        # Suelta el micrófono antes de cerrar la aplicación
+        # Suelta el micrófono y espera a los hilos de voz antes de cerrar
+        self.voice_widget.shutdown()
         self.microphone_widget.shutdown()
         super().closeEvent(event)
 
