@@ -7,6 +7,7 @@ DEFAULTS = {
     "microphone": "",        # nombre del micrófono; vacío = el primero de la lista
     "always_on_top": False,
     "sound_enabled": True,
+    "compact": False,        # modo compacto: solo se ven los números
     "window": {"x": None, "y": None, "width": 380, "height": 580},
 }
 
@@ -71,7 +72,7 @@ class Settings:
 
         if isinstance(saved.get("microphone"), str):
             self.data["microphone"] = saved["microphone"]
-        for key in ("always_on_top", "sound_enabled"):
+        for key in ("always_on_top", "sound_enabled", "compact"):
             if isinstance(saved.get(key), bool):
                 self.data[key] = saved[key]
         self.data["window"] = _clean_window(saved.get("window"))

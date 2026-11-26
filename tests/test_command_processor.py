@@ -79,5 +79,9 @@ class WindowCommandTests(unittest.TestCase):
         self.assertEqual(parse_command("show timer"), Command("window.show"))
         self.assertEqual(parse_command("hide timer"), Command("window.hide"))
 
+    def test_compact_and_full_commands(self):
+        self.assertEqual(parse_command("hide controls"), Command("window.compact"))
+        self.assertEqual(parse_command("show controls"), Command("window.full"))
+        
 if __name__ == "__main__":
     unittest.main()

@@ -121,6 +121,17 @@ class SettingsTests(unittest.TestCase):
         settings = Settings(blocker / "sub" / "settings.json")
         self.assertFalse(settings.save())
         self.assertIsNotNone(settings.problem)
+    
+    def test_compact_defaults_to_false_and_round_trips(self):
+        settings = Settings(self.path)
+        settings.load()
+        self.assertFalse(settings.get("compact"))
+        settings.set("compact", True)
+        self.assertTrue(settings.save())
+
+        loaded = Settings(self.path)
+        loaded.load()
+        self.assertTrue(loaded.get("compact"))
 
     def test_default_path_is_in_heycam_folder(self):
         with mock.patch.dict(os.environ, {"APPDATA": str(self.folder)}):

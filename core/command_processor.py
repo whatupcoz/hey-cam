@@ -26,8 +26,9 @@ COMMANDS = {
     "set ten minutes": Command("timer.set", 600),
     "show timer": Command("window.show"),
     "hide timer": Command("window.hide"),
+    "hide controls": Command("window.compact"),
+    "show controls": Command("window.full"),
 }
-
 
 def normalize(text):
     """Minúsculas y espacios simples, para comparar sin diferencias tontas."""
@@ -53,8 +54,11 @@ HELP_GROUPS = [
     ),
     ("Sumar o restar tiempo", ("timer.add", "timer.subtract")),
     ("Fijar la duración", ("timer.set",)),
-    ("Mostrar u ocultar la ventana", ("window.show", "window.hide")),
-]
+    (
+        "Mostrar u ocultar la ventana",
+        ("window.show", "window.hide", "window.compact", "window.full"),
+    ),
+    ]
 
 
 def command_help():
