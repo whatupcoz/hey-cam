@@ -1,7 +1,9 @@
 import math
+import time
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
+    QApplication,
     QWidget,
     QVBoxLayout,
     QHBoxLayout,
@@ -11,6 +13,11 @@ from PySide6.QtWidgets import (
 )
 
 from modules.timer.timer_logic import CountdownTimer
+
+try:
+    import winsound  # solo existe en Windows
+except ImportError:
+    winsound = None
 
 
 def format_time(seconds):
@@ -46,10 +53,15 @@ def parse_duration(text):
 
 class TimerWidget(QWidget):
     PRESET_MINUTES = (1, 3, 5, 10)
+    ALERT_COLOR = "#C0392B"
+    NORMAL_COLOR = "#12263A"
 
     def __init__(self):
         super().__init__()
         self.timer = CountdownTimer(duration=300)
+        self.sound_enabled = True
+        self._finished_notified = False  # para avisar solo una vez
+        self._label_color = None         # color actual del número
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(16, 8, 16, 8)
@@ -60,7 +72,7 @@ class TimerWidget(QWidget):
         self.time_label.setAlignment(Qt.AlignCenter)
         layout.addWidget(self.time_label)
 
-        # Fila 1: iniciar/pausar y reiniciar
+        # Fila 1: iniciar/pausar, reiniciar y sonido
         controls = QHBoxLayout()
         self.main_button = QPushButton("Iniciar")
         self.main_button.setObjectName("primaryButton")
@@ -71,6 +83,15 @@ class TimerWidget(QWidget):
         reset_button.setObjectName("secondaryButton")
         reset_button.clicked.connect(self.reset)
         controls.addWidget(reset_button, 1)
+
+        self.sound_button = QPushButton("🔔")
+        self.sound_button.setObjectName("secondaryButton")
+        self.sound_button.setCheckable(True)
+        self.sound_button.setChecked(True)
+        self.sound_button.setFixedWidth(46)
+        self.sound_button.setToolTip("Sonido al terminar (activado)")
+        self.sound_button.toggled.connect(self.set_sound_enabled)
+        controls.addWidget(self.sound_button)
         layout.addLayout(controls)
 
         # Fila 2: sumar y restar tiempo (minutos y segundos)
@@ -126,6 +147,8 @@ class TimerWidget(QWidget):
 
         self.refresh()
 
+    # ---------- acciones ----------
+
     def toggle(self):
         state = self.timer.state
         if state == CountdownTimer.RUNNING:
@@ -169,6 +192,38 @@ class TimerWidget(QWidget):
             self.timer.subtract_time(-delta_seconds)
         self.refresh()
 
+    # ---------- sonido ----------
+
+    def set_sound_enabled(self, enabled):
+        self.sound_enabled = enabled
+        self.sound_button.setText("🔔" if enabled else "🔕")
+        self.sound_button.setToolTip(
+            "Sonido al terminar (activado)"
+            if enabled
+            else "Sonido al terminar (desactivado)"
+        )
+        if enabled:
+            self.play_alarm()  # suena una vez para comprobar el volumen
+
+    def play_alarm(self):
+        if not self.sound_enabled:
+            return
+        if winsound is not None:
+            # SND_ASYNC: suena sin congelar la interfaz
+            winsound.PlaySound(
+                "SystemExclamation", winsound.SND_ALIAS | winsound.SND_ASYNC
+            )
+        else:
+            QApplication.beep()
+
+    # ---------- pantalla ----------
+
+    def set_label_color(self, color):
+        # Solo se toca el estilo cuando el color cambia de verdad
+        if color != self._label_color:
+            self._label_color = color
+            self.time_label.setStyleSheet(f"color: {color};" if color else "")
+
     def refresh(self):
         self.time_label.setText(format_time(self.timer.remaining()))
 
@@ -179,3 +234,16 @@ class TimerWidget(QWidget):
             self.main_button.setText("Reanudar")
         else:
             self.main_button.setText("Iniciar")
+
+        if state == CountdownTimer.FINISHED:
+            if not self._finished_notified:
+                self._finished_notified = True
+                self.play_alarm()
+            # Parpadeo: cambia de color dos veces por segundo
+            blink_on = int(time.monotonic() * 2) % 2 == 0
+            self.set_label_color(
+                self.ALERT_COLOR if blink_on else self.NORMAL_COLOR
+            )
+        else:
+            self._finished_notified = False
+            self.set_label_color(None)
