@@ -72,15 +72,19 @@ STYLE = """
 
 class Dashboard(QWidget):
     TITLE_BAR_HEIGHT = 40
+    MIN_WIDTH = 340
+    MIN_HEIGHT = 540
 
-    def __init__(self):
+    def __init__(self, settings):
         super().__init__()
+        self.settings = settings
+
         self.setObjectName("root")
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.setWindowTitle("Hey Cam")
         self.setWindowFlags(Qt.FramelessWindowHint)
         self.resize(380, 580)
-        self.setMinimumSize(340, 540)
+        self.setMinimumSize(self.MIN_WIDTH, self.MIN_HEIGHT)
         self.setStyleSheet(STYLE)
 
         layout = QVBoxLayout(self)
@@ -103,6 +107,11 @@ class Dashboard(QWidget):
         grip_row.addWidget(QSizeGrip(self))
         layout.addLayout(grip_row)
 
+        # El micrófono se guarda en el momento en que el profesor lo elige
+        self.microphone_widget.device_combo.activated.connect(self.on_microphone_chosen)
+
+        self.restore_settings()
+
     def _build_title_bar(self):
         bar = QWidget()
         bar.setObjectName("titleBar")
@@ -124,12 +133,12 @@ class Dashboard(QWidget):
         self.screen_btn.clicked.connect(self.show_screen_menu)
         row.addWidget(self.screen_btn)
 
-        pin_btn = QPushButton("📌")
-        pin_btn.setObjectName("pinButton")
-        pin_btn.setCheckable(True)
-        pin_btn.setToolTip("Mantener siempre visible")
-        pin_btn.toggled.connect(self.set_always_on_top)
-        row.addWidget(pin_btn)
+        self.pin_btn = QPushButton("📌")
+        self.pin_btn.setObjectName("pinButton")
+        self.pin_btn.setCheckable(True)
+        self.pin_btn.setToolTip("Mantener siempre visible")
+        self.pin_btn.toggled.connect(self.set_always_on_top)
+        row.addWidget(self.pin_btn)
 
         minimize_btn = QPushButton("–")
         minimize_btn.setObjectName("winButton")
@@ -142,6 +151,73 @@ class Dashboard(QWidget):
         row.addWidget(close_btn)
 
         return bar
+
+    # ---------- configuración guardada ----------
+
+    def restore_settings(self):
+        window = self.settings.get("window")
+
+        # El tamaño nunca puede ser menor al mínimo ni mayor que la pantalla
+        screen_area = QGuiApplication.primaryScreen().availableGeometry()
+        width = min(max(window["width"], self.MIN_WIDTH), screen_area.width())
+        height = min(max(window["height"], self.MIN_HEIGHT), screen_area.height())
+        self.resize(width, height)
+
+        # La posición solo se usa si todavía cae dentro de alguna pantalla
+        # (puede haberse guardado en un televisor que ya no está conectado)
+        if (
+            window["x"] is not None
+            and window["y"] is not None
+            and self._is_position_visible(window["x"], window["y"])
+        ):
+            self.move(window["x"], window["y"])
+
+        if self.settings.get("always_on_top"):
+            self.setWindowFlag(Qt.WindowStaysOnTopHint, True)
+            self.pin_btn.blockSignals(True)
+            self.pin_btn.setChecked(True)
+            self.pin_btn.blockSignals(False)
+
+        self.timer_widget.sound_button.setChecked(self.settings.get("sound_enabled"))
+
+        saved_microphone = self.settings.get("microphone")
+        if saved_microphone:
+            combo = self.microphone_widget.device_combo
+            position = combo.findData(saved_microphone)
+            if position >= 0:
+                combo.setCurrentIndex(position)
+
+    def _is_position_visible(self, x, y):
+        # Un punto de la barra de título debe quedar dentro de alguna pantalla
+        point = QPoint(x + 60, y + self.TITLE_BAR_HEIGHT // 2)
+        return any(
+            screen.availableGeometry().contains(point)
+            for screen in QGuiApplication.screens()
+        )
+
+    def on_microphone_chosen(self, index):
+        name = self.microphone_widget.device_combo.itemData(index)
+        if name:
+            self.settings.set("microphone", name)
+            self.settings.save()
+
+    def save_settings(self):
+        geometry = self.normalGeometry()  # sirve aunque esté minimizada
+        self.settings.set(
+            "window",
+            {
+                "x": geometry.x(),
+                "y": geometry.y(),
+                "width": geometry.width(),
+                "height": geometry.height(),
+            },
+        )
+        self.settings.set("always_on_top", self.pin_btn.isChecked())
+        self.settings.set("sound_enabled", self.timer_widget.sound_enabled)
+        if not self.settings.save():
+            print(self.settings.problem)
+
+    # ---------- ventana ----------
 
     def set_always_on_top(self, enabled):
         # Cambiar este flag oculta la ventana, por eso hay que mostrarla de nuevo
@@ -181,7 +257,8 @@ class Dashboard(QWidget):
         self.move(x, y)
 
     def closeEvent(self, event):
-        # Suelta el micrófono y espera a los hilos de voz antes de cerrar
+        # Guarda la configuración, suelta el micrófono y espera a los hilos
+        self.save_settings()
         self.voice_widget.shutdown()
         self.microphone_widget.shutdown()
         super().closeEvent(event)
