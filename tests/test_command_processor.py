@@ -1,0 +1,68 @@
+import unittest
+
+from core.command_processor import (
+    COMMANDS,
+    Command,
+    normalize,
+    parse_command,
+    vosk_grammar,
+)
+
+
+class ParseCommandTests(unittest.TestCase):
+    def test_exact_phrase_returns_command(self):
+        self.assertEqual(parse_command("start the timer"), Command("timer.start"))
+
+    def test_command_with_value(self):
+        self.assertEqual(parse_command("add one minute"), Command("timer.add", 60))
+        self.assertEqual(parse_command("set five minutes"), Command("timer.set", 300))
+
+    def test_ignores_case_and_extra_spaces(self):
+        self.assertEqual(
+            parse_command("  Start   THE timer "), Command("timer.start")
+        )
+
+    def test_empty_text_is_rejected(self):
+        self.assertIsNone(parse_command(""))
+        self.assertIsNone(parse_command("   "))
+
+    def test_unknown_marker_is_rejected(self):
+        self.assertIsNone(parse_command("[unk]"))
+
+    def test_fragment_heard_in_real_test_is_rejected(self):
+        # Vosk devolvió esto cuando el profesor dijo "what time is it"
+        self.assertIsNone(parse_command("the timer the"))
+
+    def test_partial_phrase_is_rejected(self):
+        self.assertIsNone(parse_command("start the"))
+        self.assertIsNone(parse_command("timer"))
+
+    def test_extra_words_are_rejected(self):
+        # Solo coincidencias exactas: así una conversación no activa nada
+        self.assertIsNone(parse_command("please start the timer"))
+        self.assertIsNone(parse_command("start the timer now"))
+
+    def test_every_whitelist_phrase_is_valid(self):
+        for phrase, command in COMMANDS.items():
+            self.assertEqual(parse_command(phrase), command)
+
+    def test_phrases_are_already_normalized(self):
+        # Si una frase de la lista no estuviera normalizada, nunca coincidiría
+        for phrase in COMMANDS:
+            self.assertEqual(phrase, normalize(phrase))
+
+
+class VoskGrammarTests(unittest.TestCase):
+    def test_grammar_has_every_command_and_unknown_marker(self):
+        grammar = vosk_grammar()
+        for phrase in COMMANDS:
+            self.assertIn(phrase, grammar)
+        self.assertIn("[unk]", grammar)
+
+    def test_grammar_has_no_duplicates(self):
+        grammar = vosk_grammar()
+        self.assertEqual(len(grammar), len(set(grammar)))
+
+
+if __name__ == "__main__":
+    unittest.main()
