@@ -21,6 +21,7 @@ from core.command_processor import set_tracker_students
 from core.tracker_backup import backup_folder, backup_if_needed, start_new_period
 from core.tracker_store import MAX_AMOUNT, TrackerError, TrackerStore
 from interface.leaderboard_window import CelebrationPopup, LeaderboardWindow
+from interface.groups_panel import GroupsPanel
 from interface.screens import classroom_screen
 
 STRIP_HEIGHT = 40
@@ -588,18 +589,30 @@ class TrackerWindow(QWidget):
 
 
 class TrackerController:
-    """Abre y cierra la ventana del seguimiento y su archivo de datos.
+    """Abre y cierra la ventana del seguimiento, el panel de grupos y el
+    archivo de datos.
 
     Todo se crea la primera vez que se necesita, así que no suma nada al
-    arranque de Hey Cam si el seguimiento no estaba abierto, y un problema
-    con el archivo no afecta al timer.
+    arranque de Hey Cam si no estaba abierto, y un problema con el archivo
+    no afecta al timer.
     """
 
     def __init__(self, parent):
         self._parent = parent
         self.store = None
         self.window = None
+        self.groups_panel = None
         self._state = {"visible": False, "expanded": False, "x": None, "y": None}
+
+    def _ensure_store(self):
+        """Abre el archivo de datos la primera vez que hace falta."""
+        if self.store is None:
+            try:
+                self.store = TrackerStore()
+            except TrackerError as error:
+                QMessageBox.warning(self._parent, "Hey Cam", str(error))
+                return None
+        return self.store
 
     def restore(self, state):
         """Se llama al arrancar: reabre el seguimiento si estaba abierto."""
@@ -661,7 +674,7 @@ class TrackerController:
         if action == "tracker.undo":
             return self.window.undo()
         return None
-    
+
     def toggle(self):
         if self.window is not None and self.window.isVisible():
             self.window.hide()
@@ -670,16 +683,24 @@ class TrackerController:
 
     def show(self):
         if self.window is None:
-            try:
-                self.store = TrackerStore()
-            except TrackerError as error:
-                QMessageBox.warning(self._parent, "Hey Cam", str(error))
+            if self._ensure_store() is None:
                 return
             self.window = TrackerWindow(self.store)
             self.window.apply_state(self._state)
         self.window.show_strip()
 
+    def open_groups_panel(self):
+        """Abre el panel privado de presentes y niveles."""
+        store = self._ensure_store()
+        if store is None:
+            return
+        if self.groups_panel is None:
+            self.groups_panel = GroupsPanel(store)
+        self.groups_panel.show_panel()
+
     def close(self):
+        if self.groups_panel is not None:
+            self.groups_panel.close()
         if self.window is not None:
             self.window.close()
         if self.store is not None:
@@ -688,5 +709,6 @@ class TrackerController:
             except (TrackerError, OSError):
                 pass  # una copia que falla nunca debe impedir cerrar
             self.store.close()
-            self.window = None
+        self.window = None
+        self.groups_panel = None
         self.store = None

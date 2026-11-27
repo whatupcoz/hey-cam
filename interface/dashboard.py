@@ -108,9 +108,9 @@ class Dashboard(QWidget):
     TITLE_BAR_HEIGHT = 40
     COMPACT_BAR_HEIGHT = 36
     COMPACT_SIZE = (240, 140)
-    MIN_WIDTH = 340
+    MIN_WIDTH = 420
     MIN_HEIGHT = 590
-    DEFAULT_SIZE = (380, 620)
+    DEFAULT_SIZE = (420, 620)
 
     def __init__(self, settings):
         super().__init__()
@@ -202,7 +202,13 @@ class Dashboard(QWidget):
         self.screen_btn.setToolTip("Elegir pantalla")
         self.screen_btn.clicked.connect(self.show_screen_menu)
         row.addWidget(self.screen_btn)
-        
+
+        self.groups_btn = QPushButton("👥")
+        self.groups_btn.setObjectName("winButton")
+        self.groups_btn.setToolTip("Grupos: presentes y niveles (privado del profesor)")
+        self.groups_btn.clicked.connect(self.tracker.open_groups_panel)
+        row.addWidget(self.groups_btn)
+
         self.tracker_btn = QPushButton("🎟")
         self.tracker_btn.setObjectName("winButton")
         self.tracker_btn.setToolTip("Seguimiento de tickets y Spanish freezes")
@@ -238,6 +244,7 @@ class Dashboard(QWidget):
             self.screen_btn,
             self.help_btn,
             self.tracker_btn,
+            self.groups_btn,
             self.pin_btn,
             self.minimize_btn,
             self.close_btn,

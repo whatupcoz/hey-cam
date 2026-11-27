@@ -1,14 +1,15 @@
 import sqlite3
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
+from core.grouping import LEVELS, NONE
 from core.settings import default_settings_path
 
 KINDS = ("tickets", "freezes")
 MAX_AMOUNT = 10
 MAX_NAME_LENGTH = 40
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 class TrackerError(Exception):
@@ -50,16 +51,23 @@ def _now():
     return datetime.now().isoformat(timespec="seconds")
 
 
+def _today():
+    return date.today().isoformat()
+
+
 def _clean(name):
     return " ".join(str(name).split())[:MAX_NAME_LENGTH]
 
 
 class TrackerStore:
-    """Estudiantes, tickets y congelamientos de español, guardados en SQLite.
+    """Estudiantes, tickets, congelamientos de español, niveles y grupos,
+    guardados en SQLite.
 
-    Cada cambio se guarda como un evento, por eso se puede deshacer en
-    orden y queda un historial. Debe usarse desde un solo hilo (el de la
-    interfaz).
+    Cada cambio de tickets se guarda como un evento, por eso se puede deshacer
+    en orden y queda un historial. Los niveles de los estudiantes viven en su
+    propia tabla y NO forman parte de StudentRow: solo se leen cuando se piden
+    expresamente, para que no se filtren a ventanas que ven los estudiantes.
+    Debe usarse desde un solo hilo (el de la interfaz).
     """
 
     def __init__(self, path=None):
@@ -98,6 +106,8 @@ class TrackerStore:
             raise TrackerError(
                 "Este archivo lo creó una versión más nueva de Hey Cam."
             )
+        # Los archivos de versiones anteriores se actualizan solos: las tablas
+        # que ya existen no se tocan y solo se crean las que faltan.
         self._db.executescript(
             """
             CREATE TABLE IF NOT EXISTS meta (
@@ -127,6 +137,28 @@ class TrackerStore:
                 delta INTEGER NOT NULL,
                 created_at TEXT NOT NULL,
                 undone INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE TABLE IF NOT EXISTS levels (
+                student_id INTEGER PRIMARY KEY REFERENCES students(id),
+                level TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS absences (
+                class_id INTEGER NOT NULL REFERENCES classes(id),
+                day TEXT NOT NULL,
+                student_id INTEGER NOT NULL REFERENCES students(id),
+                PRIMARY KEY (class_id, day, student_id)
+            );
+            CREATE TABLE IF NOT EXISTS groupings (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                class_id INTEGER NOT NULL REFERENCES classes(id),
+                period INTEGER NOT NULL,
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS grouping_members (
+                grouping_id INTEGER NOT NULL REFERENCES groupings(id),
+                group_index INTEGER NOT NULL,
+                student_id INTEGER NOT NULL REFERENCES students(id),
+                PRIMARY KEY (grouping_id, student_id)
             );
             """
         )
@@ -352,6 +384,133 @@ class TrackerStore:
             row["number"], row["name"], row["kind"],
             -row["delta"], -row["delta"], total, row["id"],
         )
+
+    # ---------- niveles (información privada del profesor) ----------
+
+    def set_level(self, class_id, number, level):
+        """Guarda el nivel de un estudiante. 'none' borra el nivel guardado."""
+        if level not in LEVELS:
+            raise TrackerError("Nivel desconocido.")
+        student = self._student(class_id, number)
+        with self._db:
+            if level == NONE:
+                self._db.execute(
+                    "DELETE FROM levels WHERE student_id = ?", (student["id"],)
+                )
+            else:
+                self._db.execute(
+                    "INSERT OR REPLACE INTO levels (student_id, level) VALUES (?, ?)",
+                    (student["id"], level),
+                )
+
+    def levels(self, class_id):
+        """{número: nivel} de los estudiantes activos. Sin nivel guardado -> 'none'."""
+        self._class(class_id)
+        rows = self._db.execute(
+            """
+            SELECT s.number, COALESCE(l.level, ?) AS level
+            FROM students s LEFT JOIN levels l ON l.student_id = s.id
+            WHERE s.class_id = ? AND s.active = 1
+            ORDER BY s.number
+            """,
+            (NONE, class_id),
+        ).fetchall()
+        return {r["number"]: r["level"] for r in rows}
+
+    # ---------- asistencia ----------
+
+    def set_absent(self, class_id, numbers, day=None):
+        """Guarda quiénes faltan ese día; reemplaza la lista anterior de ese día."""
+        day = day or _today()
+        ids = [self._student(class_id, n)["id"] for n in sorted(set(numbers))]
+        with self._db:
+            self._db.execute(
+                "DELETE FROM absences WHERE class_id = ? AND day = ?", (class_id, day)
+            )
+            for student_id in ids:
+                self._db.execute(
+                    "INSERT INTO absences (class_id, day, student_id) VALUES (?, ?, ?)",
+                    (class_id, day, student_id),
+                )
+
+    def absent_numbers(self, class_id, day=None):
+        day = day or _today()
+        self._class(class_id)
+        rows = self._db.execute(
+            """
+            SELECT s.number FROM absences a JOIN students s ON s.id = a.student_id
+            WHERE a.class_id = ? AND a.day = ? AND s.active = 1
+            ORDER BY s.number
+            """,
+            (class_id, day),
+        ).fetchall()
+        return [r["number"] for r in rows]
+
+    def present_levels(self, class_id, day=None):
+        """Niveles solo de quienes están presentes ese día, para armar grupos."""
+        absent = set(self.absent_numbers(class_id, day))
+        return {
+            number: level
+            for number, level in self.levels(class_id).items()
+            if number not in absent
+        }
+
+    # ---------- grupos confirmados ----------
+
+    def save_grouping(self, class_id, groups):
+        """Guarda un reparto confirmado: una lista de grupos, cada uno con los
+        números de sus estudiantes. Devuelve el id del reparto."""
+        period = self._class(class_id).period
+        flat = [number for group in groups for number in group]
+        if not groups or any(not group for group in groups):
+            raise TrackerError("El reparto no puede tener grupos vacíos.")
+        if len(set(flat)) != len(flat):
+            raise TrackerError("Un estudiante no puede estar en dos grupos.")
+        ids = {number: self._student(class_id, number)["id"] for number in flat}
+
+        with self._db:
+            cursor = self._db.execute(
+                "INSERT INTO groupings (class_id, period, created_at) VALUES (?, ?, ?)",
+                (class_id, period, _now()),
+            )
+            grouping_id = cursor.lastrowid
+            for index, group in enumerate(groups):
+                for number in group:
+                    self._db.execute(
+                        "INSERT INTO grouping_members "
+                        "(grouping_id, group_index, student_id) VALUES (?, ?, ?)",
+                        (grouping_id, index, ids[number]),
+                    )
+        return grouping_id
+
+    def grouping_history(self, class_id, limit=12):
+        """Los últimos repartos confirmados del periodo actual, del más antiguo
+        al más reciente. Cada uno es una lista de grupos con números."""
+        period = self._class(class_id).period
+        rows = self._db.execute(
+            """
+            SELECT g.id AS grouping_id, m.group_index, s.number
+            FROM groupings g
+            JOIN grouping_members m ON m.grouping_id = g.id
+            JOIN students s ON s.id = m.student_id
+            WHERE g.id IN (
+                SELECT id FROM groupings
+                WHERE class_id = ? AND period = ?
+                ORDER BY id DESC LIMIT ?
+            )
+            ORDER BY g.id, m.group_index, s.number
+            """,
+            (class_id, period, limit),
+        ).fetchall()
+
+        arrangements = {}
+        for row in rows:
+            groups = arrangements.setdefault(row["grouping_id"], {})
+            groups.setdefault(row["group_index"], []).append(row["number"])
+        return [
+            [members for _, members in sorted(groups.items())]
+            for _, groups in sorted(arrangements.items())
+        ]
 
     # ---------- respaldo ----------
 
