@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.global_hotkey import GlobalHotkey
+from core.sounds import play
 from interface.command_actions import execute_timer_command
 from voice.microphone import MicrophoneError, find_device_index
 from voice.speech_recognition import CommandRecognizer, SpeechRecognitionError
@@ -292,7 +293,7 @@ class VoiceWidget(QWidget):
     def on_wake_detected(self):
         if not self.wake_enabled:
             return  # la apagaron justo antes de que llegara el aviso
-        play_wake_sound()
+        play("wake", self.timer_widget.sound_enabled)
         self.start_listening()
 
     def on_wake_worker_failed(self, message):
@@ -344,7 +345,11 @@ class VoiceWidget(QWidget):
         self.worker.start()
 
     def on_heard(self, text, command):
+        sound_on = self.timer_widget.sound_enabled
+
         if command is None:
+            if text:
+                play("error", sound_on)  # oyó algo, pero no era un comando válido
             if text and text != "[unk]":
                 self.set_status(
                     f'No entendí un comando (oí: "{text}"). Intenta de nuevo.',
@@ -353,11 +358,13 @@ class VoiceWidget(QWidget):
             else:
                 self.set_status("No oí un comando. Intenta de nuevo.", error=True)
             return
-       
+
+        play("ok", sound_on)  # entendió el comando
+
         if command.action.startswith("window."):
             self.handle_window_command(text, command)
             return
-        
+
         message = execute_timer_command(self.timer_widget, command)
         if message:
             self.set_status(f'✓ "{text}" → {message}')

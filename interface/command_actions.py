@@ -51,6 +51,11 @@ def execute_timer_command(timer_widget, command):
         timer_widget.change_time(-command.value)
         message = f"- {describe_seconds(command.value)}"
 
+    elif action == "timer.start_with":
+        timer.set_duration(command.value)
+        timer.start()
+        message = f"Timer de {describe_seconds(command.value)} iniciado"
+
     elif action == "timer.set":
         timer.set_duration(command.value)
         message = f"Timer fijado en {describe_seconds(command.value)}"

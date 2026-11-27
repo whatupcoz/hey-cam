@@ -1,6 +1,8 @@
 import unittest
 
 from core.command_processor import (
+    ALIASES,
+    CANONICAL,
     COMMANDS,
     Command,
     command_help,
@@ -64,15 +66,30 @@ class VoskGrammarTests(unittest.TestCase):
         grammar = vosk_grammar()
         self.assertEqual(len(grammar), len(set(grammar)))
 
+
 class CommandHelpTests(unittest.TestCase):
-    def test_every_command_appears_exactly_once(self):
-        shown = [phrase for _, phrases in command_help() for phrase in phrases]
-        self.assertCountEqual(shown, list(COMMANDS))
+    def shown_entries(self):
+        return [entry for _, entries in command_help() for entry in entries]
+
+    def test_every_main_phrase_appears_exactly_once(self):
+        shown = self.shown_entries()
+        for phrase in CANONICAL:
+            matches = [e for e in shown if e == phrase or e.startswith(phrase + " (")]
+            self.assertEqual(len(matches), 1, phrase)
+        self.assertEqual(len(shown), len(CANONICAL))
 
     def test_groups_have_a_title_and_phrases(self):
         for title, phrases in command_help():
             self.assertTrue(title)
             self.assertTrue(phrases)
+
+    def test_short_forms_are_shown_next_to_their_phrase(self):
+        shown = self.shown_entries()
+        for alias, target in ALIASES.items():
+            self.assertFalse(any(entry == alias for entry in shown))
+            entry = next(e for e in shown if e.startswith(target))
+            self.assertIn(alias, entry)
+
 
 class WindowCommandTests(unittest.TestCase):
     def test_show_and_hide_commands(self):
@@ -82,6 +99,36 @@ class WindowCommandTests(unittest.TestCase):
     def test_compact_and_full_commands(self):
         self.assertEqual(parse_command("hide controls"), Command("window.compact"))
         self.assertEqual(parse_command("show controls"), Command("window.full"))
-        
+
+
+class AliasTests(unittest.TestCase):
+    def test_short_forms_do_the_same_as_the_full_phrase(self):
+        for alias, target in ALIASES.items():
+            self.assertEqual(parse_command(alias), parse_command(target))
+
+    def test_every_alias_points_to_an_existing_phrase(self):
+        for alias, target in ALIASES.items():
+            self.assertIn(target, CANONICAL)
+            self.assertNotIn(alias, CANONICAL)
+
+
+class CombinedAndExtraDurationTests(unittest.TestCase):
+    def test_combined_start_phrases(self):
+        self.assertEqual(
+            parse_command("start a five minute timer"),
+            Command("timer.start_with", 300),
+        )
+        self.assertEqual(
+            parse_command("start a one minute timer"),
+            Command("timer.start_with", 60),
+        )
+
+    def test_new_durations(self):
+        self.assertEqual(parse_command("set fifteen minutes"), Command("timer.set", 900))
+        self.assertEqual(parse_command("set twenty minutes"), Command("timer.set", 1200))
+        self.assertEqual(parse_command("add two minutes"), Command("timer.add", 120))
+        self.assertEqual(parse_command("add five minutes"), Command("timer.add", 300))
+
+
 if __name__ == "__main__":
     unittest.main()
