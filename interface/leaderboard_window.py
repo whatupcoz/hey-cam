@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.ranking import medal, rank_students
+from interface.screens import classroom_screen
 
 POPUP_MS = 2500
 
@@ -110,7 +111,7 @@ class CelebrationPopup(QWidget):
             f"#{result.number} {escape(result.name)} → {result.total}</div>"
         )
         self.adjustSize()
-        area = QGuiApplication.primaryScreen().availableGeometry()
+        area = classroom_screen().availableGeometry()
         self.move(
             area.center().x() - self.width() // 2,
             area.center().y() - self.height() // 2,
@@ -166,7 +167,7 @@ class LeaderboardWindow(QWidget):
     # ---------- mostrar y actualizar ----------
 
     def show_board(self, title, students):
-        area = QGuiApplication.primaryScreen().availableGeometry()
+        area = classroom_screen().availableGeometry()
         width = min(int(area.width() * 0.62), 1100)
         height = min(int(area.height() * 0.80), 820)
         self.setFixedSize(width, height)

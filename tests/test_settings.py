@@ -151,6 +151,20 @@ class SettingsTests(unittest.TestCase):
             {"visible": False, "expanded": False, "x": None, "y": 5},
         )
 
+    def test_classroom_screen_round_trips_and_bad_values_are_ignored(self):
+        settings = Settings(self.path)
+        settings.set("classroom_screen", r"\\.\DISPLAY2")
+        self.assertTrue(settings.save())
+
+        loaded = Settings(self.path)
+        loaded.load()
+        self.assertEqual(loaded.get("classroom_screen"), r"\\.\DISPLAY2")
+
+        self.write_raw('{"classroom_screen": 5}')
+        bad = Settings(self.path)
+        bad.load()
+        self.assertEqual(bad.get("classroom_screen"), "")
+
     def test_default_path_is_in_heycam_folder(self):
         with mock.patch.dict(os.environ, {"APPDATA": str(self.folder)}):
             self.assertEqual(

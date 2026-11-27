@@ -6,6 +6,7 @@ from pathlib import Path
 DEFAULTS = {
     "microphone": "",        # nombre del micrófono; vacío = el primero de la lista
     "always_on_top": False,
+    "classroom_screen": "",  # pantalla donde se proyecta (mensajes, marcador, grupos)
     "sound_enabled": True,
     "compact": False,        # modo compacto: solo se ven los números
     "window": {"x": None, "y": None, "width": 380, "height": 580},
@@ -88,6 +89,8 @@ class Settings:
 
         if isinstance(saved.get("microphone"), str):
             self.data["microphone"] = saved["microphone"]
+        if isinstance(saved.get("classroom_screen"), str):
+            self.data["classroom_screen"] = saved["classroom_screen"]
         for key in ("always_on_top", "sound_enabled", "compact"):
             if isinstance(saved.get(key), bool):
                 self.data[key] = saved[key]

@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 
 from interface.command_actions import execute_timer_command
 from interface.help_dialog import HelpDialog
+from interface.screens import classroom_screen, set_classroom_screen
 from interface.tracker_window import TrackerController
 from interface.microphone_widget import MicrophoneWidget
 from interface.timer_widget import TimerWidget
@@ -325,6 +326,9 @@ class Dashboard(QWidget):
             self.pin_btn.blockSignals(False)
 
         self.timer_widget.sound_button.setChecked(self.settings.get("sound_enabled"))
+        set_classroom_screen(self.settings.get("classroom_screen"))
+
+        
 
         saved_microphone = self.settings.get("microphone")
         if saved_microphone:
@@ -404,7 +408,12 @@ class Dashboard(QWidget):
             self.set_compact(False)
             return "Controles visibles"
         return None
-    
+ 
+    def choose_classroom_screen(self, screen):
+        set_classroom_screen(screen.name())
+        self.settings.set("classroom_screen", screen.name())
+        self.settings.save()
+
     def show_help(self):
         # La ventana de ayuda se crea una vez y se reutiliza
         if not hasattr(self, "help_dialog"):
@@ -422,6 +431,8 @@ class Dashboard(QWidget):
         # Se lee la lista de pantallas cada vez, por si el usuario
         # conectó o desconectó un televisor mientras la app estaba abierta
         menu = QMenu(self)
+        header = menu.addAction("Mover Hey Cam a:")
+        header.setEnabled(False)  # solo es un título, en gris
         screens = QGuiApplication.screens()
         primary = QGuiApplication.primaryScreen()
         current = self.screen()
@@ -438,6 +449,20 @@ class Dashboard(QWidget):
             action.setChecked(screen == current)
             action.triggered.connect(
                 lambda checked=False, target=screen: self.move_to_screen(target)
+            )
+
+        menu.addSeparator()
+        classroom_menu = menu.addMenu("Pantalla del aula (marcador, mensajes y grupos)")
+        current_classroom = classroom_screen()
+        for number, screen in enumerate(screens, start=1):
+            size = screen.size()
+            action = classroom_menu.addAction(
+                f"Pantalla {number} - {size.width()}x{size.height()}"
+            )
+            action.setCheckable(True)
+            action.setChecked(screen.name() == current_classroom.name())
+            action.triggered.connect(
+                lambda checked=False, target=screen: self.choose_classroom_screen(target)
             )
 
         below_button = QPoint(0, self.screen_btn.height())

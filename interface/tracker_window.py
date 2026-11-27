@@ -21,6 +21,7 @@ from core.command_processor import set_tracker_students
 from core.tracker_backup import backup_folder, backup_if_needed, start_new_period
 from core.tracker_store import MAX_AMOUNT, TrackerError, TrackerStore
 from interface.leaderboard_window import CelebrationPopup, LeaderboardWindow
+from interface.screens import classroom_screen
 
 STRIP_HEIGHT = 40
 COLLAPSED_WIDTH = 380
@@ -405,7 +406,7 @@ class TrackerWindow(QWidget):
     def show_strip(self):
         """Muestra la franja sin quitarle el teclado a la presentación."""
         if not self._placed:
-            area = QGuiApplication.primaryScreen().availableGeometry()
+            area = classroom_screen().availableGeometry()
             self.move(area.right() - self.width() - 20, area.top() + 20)
             self._placed = True
         self.refresh()
