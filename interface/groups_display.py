@@ -1,9 +1,10 @@
 import math
+import time
+from dataclasses import dataclass
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QRectF, QTimer, Qt
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import (
-    QFrame,
-    QGridLayout,
     QHBoxLayout,
     QLabel,
     QPushButton,
@@ -11,7 +12,16 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from core.group_timeline import CardState, Timeline
 from interface.screens import classroom_screen
+
+FRAME_MS = 16  # unos 60 cuadros por segundo
+
+# ---- medidas de la ventana ----
+MARGIN_X, MARGIN_TOP, MARGIN_BOTTOM = 28, 20, 24
+HEADER_SPACE = 72   # alto de la fila del título y el espacio debajo
+GAP = 18            # espacio entre cajas
+PAD_X, PAD_Y = 18, 14   # margen dentro de cada caja
 
 # (nombre, color de fondo, color del texto)
 TEAM_COLORS = [
@@ -30,7 +40,6 @@ TEAM_COLORS = [
 COLUMNS = {1: 1, 2: 2, 3: 3, 4: 2, 5: 3, 6: 3, 7: 4, 8: 4, 9: 3}
 
 STYLE = """
-#groupsBoard { background-color: #12263A; border: 2px solid #1F8A8A; }
 QLabel#boardTitle { color: #FAF6EC; font-size: 28px; font-weight: bold; }
 QPushButton {
     background-color: #2A4A66;
@@ -54,35 +63,46 @@ def team_color(index):
     return name, background, text
 
 
-def _clear(grid):
-    while grid.count():
-        item = grid.takeAt(0)
-        widget = item.widget()
-        if widget is not None:
-            widget.hide()
-            widget.setParent(None)
-            widget.deleteLater()
+@dataclass
+class _Card:
+    """Una caja: sus líneas de texto (el título primero), sus colores y el
+    lugar donde queda al final."""
+
+    lines: list
+    background: QColor
+    text_color: QColor
+    final: QRectF
 
 
 class GroupsDisplay(QWidget):
     """Los grupos, en grande, en la pantalla del aula.
 
     Solo recibe nombres: no sabe nada de niveles, así que no puede mostrarlos.
+    Todo se dibuja a mano siguiendo un cronograma (core/group_timeline.py), sin
+    efectos de transparencia de Qt.
     """
 
     def __init__(self):
         super().__init__()
-        self.setObjectName("groupsBoard")
-        self.setAttribute(Qt.WA_StyledBackground, True)
+        self._cards = []
+        self._timeline = None
+        self._start = None  # momento en que empezó la animación; None = quieta
+        self._title_font = QFont()
+        self._name_font = QFont()
+        self._spacing = 4
+        self._size = (0, 0)
+
+        self._timer = QTimer(self)
+        self._timer.setInterval(FRAME_MS)
+        self._timer.timeout.connect(self._tick)
+
         self.setAttribute(Qt.WA_ShowWithoutActivating, True)
         self.setWindowTitle("Hey Cam - Grupos")
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
         self.setStyleSheet(STYLE)
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(28, 20, 28, 24)
-        root.setSpacing(14)
-
+        root.setContentsMargins(MARGIN_X, MARGIN_TOP, MARGIN_X, MARGIN_BOTTOM)
         header = QHBoxLayout()
         title = QLabel("Grupos de hoy")
         title.setObjectName("boardTitle")
@@ -91,14 +111,14 @@ class GroupsDisplay(QWidget):
         close_button.clicked.connect(lambda checked=False: self.hide())
         header.addWidget(close_button)
         root.addLayout(header)
+        root.addStretch(1)
 
-        self.grid = QGridLayout()
-        self.grid.setHorizontalSpacing(18)
-        self.grid.setVerticalSpacing(18)
-        root.addLayout(self.grid, 1)
+    # ---------- mostrar ----------
 
-    def show_groups(self, groups):
+    def show_groups(self, groups, animate=True):
         """groups: lista de grupos; cada grupo es una lista de nombres."""
+        self._stop_animation()
+
         area = classroom_screen().availableGeometry()
         width = int(area.width() * 0.86)
         height = int(area.height() * 0.84)
@@ -107,64 +127,151 @@ class GroupsDisplay(QWidget):
             area.center().x() - width // 2,
             area.center().y() - height // 2,
         )
+        self._size = (width, height)
         self._build(groups, width, height)
+
         self.show()
         self.raise_()
+        if animate and self._cards:
+            self._timeline = Timeline([len(card.lines) for card in self._cards])
+            self._start = time.monotonic()
+            self._timer.start()
+        self.update()
 
     def _build(self, groups, width, height):
-        _clear(self.grid)
+        self._cards = []
         count = len(groups)
         if count == 0:
             return
         columns = COLUMNS.get(count, 4)
         rows = math.ceil(count / columns)
 
-        cell_width = (width - 56 - 18 * (columns - 1)) / columns
-        cell_height = (height - 110 - 18 * (rows - 1)) / rows
+        area = QRectF(
+            MARGIN_X,
+            MARGIN_TOP + HEADER_SPACE,
+            width - 2 * MARGIN_X,
+            height - MARGIN_TOP - HEADER_SPACE - MARGIN_BOTTOM,
+        )
+        cell_width = (area.width() - GAP * (columns - 1)) / columns
+        cell_height = (area.height() - GAP * (rows - 1)) / rows
+
+        # Tamaño de letra: que quepan las líneas de la caja más larga y el
+        # nombre más largo
         longest = max((len(name) for group in groups for name in group), default=1)
         biggest = max((len(group) for group in groups), default=1)
-        lines = biggest + 1.4
-        size = min(
-            cell_height / (lines * 1.55),
-            cell_width / (max(longest, 8) * 0.62),
-            44,
-        )
-        size = int(max(14, size))
+        size_by_height = (cell_height - 2 * PAD_Y) / (1.7 + 1.5 * biggest)
+        size_by_width = (cell_width - 2 * PAD_X) / (max(longest, 8) * 0.62)
+        size = int(max(14, min(size_by_height * 0.95, size_by_width, 44)))
+
+        self._name_font = QFont(self.font())
+        self._name_font.setPixelSize(size)
+        self._title_font = QFont(self.font())
+        self._title_font.setPixelSize(int(size * 1.15))
+        self._title_font.setBold(True)
+        self._spacing = max(2, size // 5)
 
         for index, members in enumerate(groups):
+            team, background, text = team_color(index)
             row, column = divmod(index, columns)
-            self.grid.addWidget(self._make_cell(index, members, size), row, column)
-        for column in range(columns):
-            self.grid.setColumnStretch(column, 1)
-        for row in range(rows):
-            self.grid.setRowStretch(row, 1)
+            final = QRectF(
+                area.x() + column * (cell_width + GAP),
+                area.y() + row * (cell_height + GAP),
+                cell_width,
+                cell_height,
+            )
+            self._cards.append(
+                _Card(
+                    [f"Equipo {team}"] + list(members),
+                    QColor(background),
+                    QColor(text),
+                    final,
+                )
+            )
 
-    def _make_cell(self, index, members, size):
-        team, background, text = team_color(index)
-        frame = QFrame()
-        frame.setObjectName("team")
-        frame.setStyleSheet(
-            f"QFrame#team {{ background-color: {background}; border-radius: 16px; }}"
-            f"QFrame#team QLabel {{ color: {text}; background: transparent; }}"
-        )
-        layout = QVBoxLayout(frame)
-        layout.setContentsMargins(18, 14, 18, 14)
-        layout.setSpacing(max(2, size // 5))
+    # ---------- animación ----------
 
-        title = QLabel(f"Equipo {team}")
-        title.setTextFormat(Qt.PlainText)
-        title.setStyleSheet(f"font-size: {int(size * 1.15)}px; font-weight: bold;")
-        layout.addWidget(title)
+    def _elapsed(self):
+        return None if self._start is None else time.monotonic() - self._start
 
-        for name in members:
-            label = QLabel(name)
-            label.setTextFormat(Qt.PlainText)
-            label.setStyleSheet(f"font-size: {size}px;")
-            layout.addWidget(label)
-        layout.addStretch(1)
-        return frame
+    def _tick(self):
+        elapsed = self._elapsed()
+        if elapsed is None or elapsed >= self._timeline.total + 0.05:
+            self._stop_animation()
+        self.update()
+
+    def _stop_animation(self):
+        """Detiene la animación; las cajas quedan completas y en su lugar."""
+        self._timer.stop()
+        self._start = None
+        self.update()
+
+    # ---------- dibujo ----------
+
+    def _card_rect(self, card, slide):
+        """Dónde está la caja: del centro de la ventana a su lugar final."""
+        width, height = self._size
+        center_x = (width - card.final.width()) / 2
+        center_y = (height - card.final.height()) / 2
+        x = center_x + (card.final.x() - center_x) * slide
+        y = center_y + (card.final.y() - center_y) * slide
+        return QRectF(x, y, card.final.width(), card.final.height())
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setRenderHint(QPainter.TextAntialiasing)
+
+        painter.fillRect(self.rect(), QColor("#12263A"))
+        painter.setPen(QPen(QColor("#1F8A8A"), 2))
+        painter.setBrush(Qt.NoBrush)
+        painter.drawRect(self.rect().adjusted(1, 1, -2, -2))
+
+        if not self._cards:
+            return
+
+        elapsed = self._elapsed()
+        for index, card in enumerate(self._cards):
+            if elapsed is None:
+                state = CardState(True, 1.0, tuple(1.0 for _ in card.lines), 1.0)
+            else:
+                state = self._timeline.state_at(index, elapsed)
+            if state.visible:
+                self._paint_card(painter, card, state)
+
+    def _paint_card(self, painter, card, state):
+        rect = self._card_rect(card, state.slide)
+
+        box = QColor(card.background)
+        box.setAlphaF(state.box_alpha)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(box)
+        painter.drawRoundedRect(rect, 16, 16)
+
+        y = rect.top() + PAD_Y
+        for number, text in enumerate(card.lines):
+            font = self._title_font if number == 0 else self._name_font
+            metrics = QFontMetrics(font)
+            color = QColor(card.text_color)
+            color.setAlphaF(state.line_alphas[number])
+            painter.setFont(font)
+            painter.setPen(color)
+            line_rect = QRectF(
+                rect.left() + PAD_X, y, rect.width() - 2 * PAD_X, metrics.height()
+            )
+            shown = metrics.elidedText(text, Qt.ElideRight, int(line_rect.width()))
+            painter.drawText(line_rect, Qt.AlignLeft | Qt.AlignVCenter, shown)
+            y += metrics.height() + self._spacing
+
+    # ---------- eventos ----------
+
+    def hideEvent(self, event):
+        self._stop_animation()
+        super().hideEvent(event)
 
     def mousePressEvent(self, event):
+        if self._start is not None:
+            self._stop_animation()  # un clic salta la animación
+            return
         if event.button() == Qt.LeftButton:
             self.windowHandle().startSystemMove()
         super().mousePressEvent(event)

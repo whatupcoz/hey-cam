@@ -182,6 +182,9 @@ class GroupsPanel(QWidget):
         reshuffle = QPushButton("Mezclar de nuevo")
         reshuffle.clicked.connect(lambda checked=False: self.reshuffle())
         top.addWidget(reshuffle)
+        self.animate_check = QCheckBox("Animación")
+        self.animate_check.setChecked(True)
+        top.addWidget(self.animate_check)
         top.addStretch()
         outer.addLayout(top)
 
@@ -457,7 +460,9 @@ class GroupsPanel(QWidget):
         self.confirmed = False
         self._populate_move_controls()
         self._update_proposal_text()
-        self.display.show_groups(self._named_groups())
+        self.display.show_groups(
+            self._named_groups(), animate=self.animate_check.isChecked()
+        )
 
     def confirm(self):
         if not self.proposal:
