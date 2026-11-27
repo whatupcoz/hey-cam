@@ -9,6 +9,8 @@ DEFAULTS = {
     "sound_enabled": True,
     "compact": False,        # modo compacto: solo se ven los números
     "window": {"x": None, "y": None, "width": 380, "height": 580},
+    # ventana del seguimiento: si estaba abierta, si estaba desplegada y dónde
+    "tracker": {"visible": False, "expanded": False, "x": None, "y": None},
 }
 
 
@@ -36,6 +38,20 @@ def _clean_window(saved):
         if _is_int(saved.get(key)) and saved[key] > 0:
             window[key] = saved[key]
     return window
+
+
+def _clean_tracker(saved):
+    """Se queda solo con valores válidos del estado del seguimiento."""
+    tracker = copy.deepcopy(DEFAULTS["tracker"])
+    if not isinstance(saved, dict):
+        return tracker
+    for key in ("visible", "expanded"):
+        if isinstance(saved.get(key), bool):
+            tracker[key] = saved[key]
+    for key in ("x", "y"):
+        if key in saved and (saved[key] is None or _is_int(saved[key])):
+            tracker[key] = saved[key]
+    return tracker
 
 
 class Settings:
@@ -76,6 +92,7 @@ class Settings:
             if isinstance(saved.get(key), bool):
                 self.data[key] = saved[key]
         self.data["window"] = _clean_window(saved.get("window"))
+        self.data["tracker"] = _clean_tracker(saved.get("tracker"))
 
     def save(self):
         """Guarda la configuración. Devuelve True si salió bien."""

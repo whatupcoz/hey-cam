@@ -1,0 +1,521 @@
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtWidgets import (
+    QComboBox,
+    QDialog,
+    QDialogButtonBox,
+    QGridLayout,
+    QHBoxLayout,
+    QInputDialog,
+    QLabel,
+    QMessageBox,
+    QPlainTextEdit,
+    QPushButton,
+    QSizePolicy,
+    QSpinBox,
+    QVBoxLayout,
+    QWidget,
+)
+
+from core.tracker_store import MAX_AMOUNT, TrackerError, TrackerStore
+
+STRIP_HEIGHT = 40
+COLLAPSED_WIDTH = 320
+EXPANDED_WIDTH = 560
+
+STYLE = """
+#trackerRoot { background-color: #FAF6EC; border: 1px solid #12263A; }
+#trackerStrip { background-color: #12263A; }
+QLabel { color: #12263A; font-size: 13px; }
+QLabel#trackerLast { color: #FAF6EC; font-size: 14px; font-weight: bold; }
+QLabel#hint { font-size: 12px; }
+QPushButton#stripButton {
+    background: transparent;
+    color: #FAF6EC;
+    border: none;
+    font-size: 15px;
+    padding: 4px 10px;
+}
+QPushButton#stripButton:hover { background-color: #2A4A66; }
+QPushButton#action {
+    background-color: #E4DDCB;
+    color: #12263A;
+    border: none;
+    border-radius: 6px;
+    padding: 7px 10px;
+    font-size: 13px;
+}
+QPushButton#action:hover { background-color: #D6CDB6; }
+QComboBox, QSpinBox {
+    background-color: #FFFFFF;
+    color: #12263A;
+    border: 1px solid #12263A;
+    border-radius: 4px;
+    padding: 3px;
+}
+QComboBox QAbstractItemView {
+    background-color: #FFFFFF;
+    color: #12263A;
+    selection-background-color: #1F8A8A;
+    selection-color: #FAF6EC;
+}
+"""
+
+DIALOG_STYLE = """
+QDialog { background-color: #FAF6EC; }
+QLabel { color: #12263A; }
+QPlainTextEdit { background-color: #FFFFFF; color: #12263A; }
+"""
+
+
+def describe(result):
+    """Texto corto de una acción, para la franja."""
+    icon = "🎟" if result.kind == "tickets" else "❄"
+    if result.applied == 0:
+        return f"#{result.number} {result.name} · {icon} ya está en {result.total}"
+    sign = "+" if result.applied > 0 else "−"
+    return (
+        f"#{result.number} {result.name} · {icon} "
+        f"{sign}{abs(result.applied)} → {result.total}"
+    )
+
+
+class AddStudentsDialog(QDialog):
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setWindowTitle("Agregar estudiantes")
+        # El seguimiento va siempre encima, así que sus cuadros también
+        self.setWindowFlag(Qt.WindowStaysOnTopHint, True)
+        self.setStyleSheet(DIALOG_STYLE)
+        self.resize(340, 360)
+
+        layout = QVBoxLayout(self)
+        hint = QLabel(
+            "Pega los nombres, uno por línea (por ejemplo, una columna "
+            "copiada de Google Sheets o Excel). Los números siguen este orden."
+        )
+        hint.setWordWrap(True)
+        layout.addWidget(hint)
+
+        self.edit = QPlainTextEdit()
+        self.edit.setPlaceholderText("Student A\nStudent B\nStudent C")
+        layout.addWidget(self.edit, 1)
+
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok
+            | QDialogButtonBox.StandardButton.Cancel
+        )
+        buttons.button(QDialogButtonBox.StandardButton.Ok).setText("Agregar")
+        buttons.button(QDialogButtonBox.StandardButton.Cancel).setText("Cancelar")
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+
+    def names(self):
+        return self.edit.toPlainText().splitlines()
+
+
+class TrackerWindow(QWidget):
+    """Franja flotante con la última acción y, si se pide, la lista completa."""
+
+    def __init__(self, store):
+        super().__init__()
+        self.store = store
+        self.class_id = None
+        self.expanded = False
+        self._placed = False
+
+        self.setObjectName("trackerRoot")
+        self.setAttribute(Qt.WA_StyledBackground, True)
+        self.setWindowTitle("Hey Cam - Seguimiento")
+        self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
+        self.setStyleSheet(STYLE)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        layout.addWidget(self._build_strip())
+        self.body = self._build_body()
+        layout.addWidget(self.body)
+
+        self._ensure_class()
+        self.set_expanded(False)
+        self.refresh()
+
+    # ---------- construcción ----------
+
+    def _strip_button(self, text, tooltip, handler):
+        button = QPushButton(text)
+        button.setObjectName("stripButton")
+        button.setToolTip(tooltip)
+        button.clicked.connect(lambda checked=False: handler())
+        return button
+
+    def _build_strip(self):
+        strip = QWidget()
+        strip.setObjectName("trackerStrip")
+        strip.setAttribute(Qt.WA_StyledBackground, True)
+        strip.setFixedHeight(STRIP_HEIGHT)
+
+        row = QHBoxLayout(strip)
+        row.setContentsMargins(12, 0, 0, 0)
+        row.setSpacing(0)
+
+        self.last_label = QLabel("")
+        self.last_label.setObjectName("trackerLast")
+        self.last_label.setSizePolicy(
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred
+        )
+        row.addWidget(self.last_label, 1)
+
+        self.expand_button = self._strip_button(
+            "▾", "Mostrar u ocultar la lista", self.toggle_table
+        )
+        row.addWidget(self.expand_button)
+        row.addWidget(
+            self._strip_button("➕", "Agregar estudiantes", self.add_students_dialog)
+        )
+        row.addWidget(self._strip_button("✕", "Ocultar", self.hide))
+        return strip
+
+    def _action_button(self, text, tooltip, handler):
+        button = QPushButton(text)
+        button.setObjectName("action")
+        button.setToolTip(tooltip)
+        button.clicked.connect(lambda checked=False: handler())
+        return button
+
+    def _build_body(self):
+        body = QWidget()
+        layout = QVBoxLayout(body)
+        layout.setContentsMargins(14, 10, 14, 12)
+        layout.setSpacing(10)
+
+        class_row = QHBoxLayout()
+        self.class_combo = QComboBox()
+        self.class_combo.activated.connect(self._on_class_chosen)
+        class_row.addWidget(self.class_combo, 1)
+        class_row.addWidget(
+            self._action_button("＋ Grupo", "Crear un grupo nuevo", self.new_class_dialog)
+        )
+        layout.addLayout(class_row)
+
+        self.grid = QGridLayout()
+        self.grid.setHorizontalSpacing(28)
+        self.grid.setVerticalSpacing(4)
+        self.grid.setColumnStretch(0, 1)
+        self.grid.setColumnStretch(1, 1)
+        layout.addLayout(self.grid)
+
+        self.empty_hint = QLabel(
+            "Aún no hay estudiantes. Pulsa ➕ y pega los nombres, uno por línea."
+        )
+        self.empty_hint.setObjectName("hint")
+        self.empty_hint.setWordWrap(True)
+        layout.addWidget(self.empty_hint)
+
+        entry = QHBoxLayout()
+        entry.addWidget(QLabel("Estudiante #"))
+        self.number_spin = QSpinBox()
+        self.number_spin.setRange(1, 1)
+        entry.addWidget(self.number_spin)
+        entry.addSpacing(12)
+        entry.addWidget(QLabel("Cantidad"))
+        self.amount_spin = QSpinBox()
+        self.amount_spin.setRange(1, MAX_AMOUNT)
+        entry.addWidget(self.amount_spin)
+        entry.addStretch()
+        layout.addLayout(entry)
+
+        buttons = QHBoxLayout()
+        buttons.addWidget(
+            self._action_button("🎟 +", "Dar tickets", lambda: self._manual("tickets", 1))
+        )
+        buttons.addWidget(
+            self._action_button("🎟 −", "Quitar tickets", lambda: self._manual("tickets", -1))
+        )
+        buttons.addWidget(
+            self._action_button("❄ +", "Sumar Spanish freeze", lambda: self._manual("freezes", 1))
+        )
+        buttons.addWidget(
+            self._action_button("❄ −", "Quitar Spanish freeze", lambda: self._manual("freezes", -1))
+        )
+        layout.addLayout(buttons)
+
+        more = QHBoxLayout()
+        more.addWidget(self._action_button("↶ Deshacer", "Deshace la última acción", self.undo))
+        more.addWidget(
+            self._action_button("🗑 Quitar", "Quita al estudiante de la lista", self.remove_student_dialog)
+        )
+        more.addStretch()
+        layout.addLayout(more)
+        return body
+
+    # ---------- grupo y lista ----------
+
+    def _ensure_class(self):
+        if self.store.active_class_id() is None:
+            self.store.set_active_class(self.store.add_class("Grupo 1"))
+        self.class_id = self.store.active_class_id()
+
+    def refresh(self):
+        self._refresh_classes()
+        self._refresh_table()
+        self._refresh_last()
+
+    def _refresh_classes(self):
+        self.class_combo.blockSignals(True)
+        self.class_combo.clear()
+        for info in self.store.classes():
+            self.class_combo.addItem(info.name, info.id)
+        position = self.class_combo.findData(self.class_id)
+        if position >= 0:
+            self.class_combo.setCurrentIndex(position)
+        self.class_combo.blockSignals(False)
+
+    def _refresh_table(self):
+        while self.grid.count():
+            item = self.grid.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.hide()
+                widget.setParent(None)
+                widget.deleteLater()
+
+        students = self.store.students(self.class_id)
+        half = (len(students) + 1) // 2  # dos columnas, la primera un poco más larga
+        for index, student in enumerate(students):
+            column, row = (0, index) if index < half else (1, index - half)
+            label = QLabel(
+                f"{student.number}  {student.name}   "
+                f"🎟 {student.tickets}   ❄ {student.freezes}"
+            )
+            label.setSizePolicy(
+                QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred
+            )
+            self.grid.addWidget(label, row, column)
+
+        self.empty_hint.setVisible(not students)
+        self.number_spin.setRange(1, max((s.number for s in students), default=1))
+        self.adjustSize()
+
+    def _refresh_last(self):
+        if not self.store.students(self.class_id):
+            self._say("Agrega estudiantes con ➕")
+            return
+        result = self.store.last_event(self.class_id)
+        self._say("Sin acciones todavía" if result is None else describe(result))
+
+    def _say(self, text, error=False):
+        self.last_label.setText(("⚠ " if error else "") + text)
+        self.last_label.setStyleSheet("color: #FF9C8F;" if error else "")
+
+    def _on_class_chosen(self, index):
+        class_id = self.class_combo.itemData(index)
+        if class_id is None:
+            return
+        self.store.set_active_class(class_id)
+        self.class_id = class_id
+        self.refresh()
+
+    def apply_state(self, state):
+        """Restaura dónde estaba la ventana y si estaba desplegada."""
+        x, y = state.get("x"), state.get("y")
+        if x is not None and y is not None and self._is_position_visible(x, y):
+            self.move(x, y)
+            self._placed = True
+        self.set_expanded(bool(state.get("expanded")))
+
+    def _is_position_visible(self, x, y):
+        # Un punto de la franja debe quedar dentro de alguna pantalla
+        point = QPoint(x + 60, y + STRIP_HEIGHT // 2)
+        return any(
+            screen.availableGeometry().contains(point)
+            for screen in QGuiApplication.screens()
+        )
+    
+    # ---------- mostrar y ocultar ----------
+
+    def set_expanded(self, expanded):
+        self.expanded = expanded
+        self.body.setVisible(expanded)
+        self.expand_button.setText("▴" if expanded else "▾")
+        self.setFixedWidth(EXPANDED_WIDTH if expanded else COLLAPSED_WIDTH)
+        self.adjustSize()
+
+    def toggle_table(self):
+        self.set_expanded(not self.expanded)
+
+    def show_strip(self):
+        """Muestra la franja sin quitarle el teclado a la presentación."""
+        if not self._placed:
+            area = QGuiApplication.primaryScreen().availableGeometry()
+            self.move(area.right() - self.width() - 20, area.top() + 20)
+            self._placed = True
+        self.refresh()
+        self.setAttribute(Qt.WA_ShowWithoutActivating, True)
+        self.show()
+        self.raise_()
+
+    # ---------- acciones ----------
+
+    def give(self, number, kind, amount):
+        """Suma o resta tickets o congelamientos. Devuelve el texto del resultado."""
+        try:
+            result = self.store.give(self.class_id, number, kind, amount)
+        except TrackerError as error:
+            self._say(str(error), error=True)
+            return None
+        text = describe(result)
+        self._say(text)
+        self._refresh_table()
+        return text
+
+    def _manual(self, kind, sign):
+        self.give(self.number_spin.value(), kind, sign * self.amount_spin.value())
+
+    def undo(self):
+        try:
+            result = self.store.undo(self.class_id)
+        except TrackerError as error:
+            self._say(str(error), error=True)
+            return None
+        if result is None:
+            self._say("No hay nada que deshacer")
+            return "No hay nada que deshacer"
+        text = "↶ " + describe(result)
+        self._say(text)
+        self._refresh_table()
+        return text
+
+    # ---------- cuadros de diálogo ----------
+
+    def add_students_dialog(self):
+        dialog = AddStudentsDialog(self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        try:
+            added = self.store.add_students(self.class_id, dialog.names())
+        except TrackerError as error:
+            self._say(str(error), error=True)
+            return
+        self._say(
+            "Se agregó 1 estudiante" if added == 1 else f"Se agregaron {added} estudiantes"
+        )
+        self._refresh_table()
+        if not self.expanded:
+            self.set_expanded(True)  # para que se vea la lista
+
+    def new_class_dialog(self):
+        dialog = QInputDialog(self)
+        dialog.setWindowFlag(Qt.WindowStaysOnTopHint, True)
+        dialog.setWindowTitle("Nuevo grupo")
+        dialog.setLabelText("Nombre del grupo:")
+        dialog.setOkButtonText("Crear")
+        dialog.setCancelButtonText("Cancelar")
+        dialog.setStyleSheet(
+            DIALOG_STYLE + "QLineEdit { background-color: #FFFFFF; color: #12263A; }"
+        )
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        try:
+            class_id = self.store.add_class(dialog.textValue())
+            self.store.set_active_class(class_id)
+        except TrackerError as error:
+            self._say(str(error), error=True)
+            return
+        self.class_id = class_id
+        self.refresh()
+
+    def remove_student_dialog(self):
+        number = self.number_spin.value()
+        names = {s.number: s.name for s in self.store.students(self.class_id)}
+        if number not in names:
+            self._say(f"No hay un estudiante con el número {number}.", error=True)
+            return
+
+        box = QMessageBox(self)
+        box.setWindowFlag(Qt.WindowStaysOnTopHint, True)
+        box.setIcon(QMessageBox.Icon.Question)
+        box.setWindowTitle("Quitar estudiante")
+        box.setText(f"¿Quitar a #{number} {names[number]} de la lista?")
+        box.setInformativeText("Su historial se conserva.")
+        remove_button = box.addButton("Quitar", QMessageBox.ButtonRole.AcceptRole)
+        box.addButton("Cancelar", QMessageBox.ButtonRole.RejectRole)
+        box.exec()
+        if box.clickedButton() is not remove_button:
+            return
+
+        try:
+            self.store.remove_student(self.class_id, number)
+        except TrackerError as error:
+            self._say(str(error), error=True)
+            return
+        self._say(f"Se quitó a #{number} {names[number]}")
+        self._refresh_table()
+
+    # ---------- mover la ventana ----------
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton and event.position().y() <= STRIP_HEIGHT:
+            self.windowHandle().startSystemMove()
+        super().mousePressEvent(event)
+
+
+class TrackerController:
+    """Abre y cierra la ventana del seguimiento y su archivo de datos.
+
+    Todo se crea la primera vez que se necesita, así que no suma nada al
+    arranque de Hey Cam si el seguimiento no estaba abierto, y un problema
+    con el archivo no afecta al timer.
+    """
+
+    def __init__(self, parent):
+        self._parent = parent
+        self.store = None
+        self.window = None
+        self._state = {"visible": False, "expanded": False, "x": None, "y": None}
+
+    def restore(self, state):
+        """Se llama al arrancar: reabre el seguimiento si estaba abierto."""
+        self._state = dict(state)
+        if self._state.get("visible"):
+            self.show()
+
+    def state(self):
+        """Dónde está y cómo está, para guardarlo. Si nunca se abrió en esta
+        sesión, conserva lo que había guardado."""
+        if self.window is not None:
+            position = self.window.pos()
+            self._state = {
+                "visible": self.window.isVisible(),
+                "expanded": self.window.expanded,
+                "x": position.x(),
+                "y": position.y(),
+            }
+        return dict(self._state)
+
+    def toggle(self):
+        if self.window is not None and self.window.isVisible():
+            self.window.hide()
+        else:
+            self.show()
+
+    def show(self):
+        if self.window is None:
+            try:
+                self.store = TrackerStore()
+            except TrackerError as error:
+                QMessageBox.warning(self._parent, "Hey Cam", str(error))
+                return
+            self.window = TrackerWindow(self.store)
+            self.window.apply_state(self._state)
+        self.window.show_strip()
+
+    def close(self):
+        if self.window is not None:
+            self.window.close()
+        if self.store is not None:
+            self.store.close()
+        self.window = None
+        self.store = None

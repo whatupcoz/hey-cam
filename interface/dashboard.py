@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 
 from interface.command_actions import execute_timer_command
 from interface.help_dialog import HelpDialog
+from interface.tracker_window import TrackerController
 from interface.microphone_widget import MicrophoneWidget
 from interface.timer_widget import TimerWidget
 from interface.voice_widget import WAKE_PHRASE, VoiceWidget
@@ -114,6 +115,7 @@ class Dashboard(QWidget):
         super().__init__()
         self.settings = settings
         self.compact = False
+        self.tracker = TrackerController(self)
         self._full_size = self.DEFAULT_SIZE  # tamaño al salir del modo compacto
 
         self.setObjectName("root")
@@ -161,6 +163,7 @@ class Dashboard(QWidget):
         self._dot_timer.start()
 
         self.restore_settings()
+        self.tracker.restore(self.settings.get("tracker"))
 
     def _build_title_bar(self):
         bar = QWidget()
@@ -197,6 +200,12 @@ class Dashboard(QWidget):
         self.screen_btn.setToolTip("Elegir pantalla")
         self.screen_btn.clicked.connect(self.show_screen_menu)
         row.addWidget(self.screen_btn)
+        
+        self.tracker_btn = QPushButton("🎟")
+        self.tracker_btn.setObjectName("winButton")
+        self.tracker_btn.setToolTip("Seguimiento de tickets y Spanish freezes")
+        self.tracker_btn.clicked.connect(self.tracker.toggle)
+        row.addWidget(self.tracker_btn)
 
         self.help_btn = QPushButton("❓")
         self.help_btn.setObjectName("winButton")
@@ -226,6 +235,7 @@ class Dashboard(QWidget):
             self.title_label,
             self.screen_btn,
             self.help_btn,
+            self.tracker_btn,
             self.pin_btn,
             self.minimize_btn,
             self.close_btn,
@@ -441,6 +451,8 @@ class Dashboard(QWidget):
 
     def closeEvent(self, event):
         # Guarda la configuración, suelta el micrófono y espera a los hilos
+        self.settings.set("tracker", self.tracker.state())
+        self.tracker.close()
         self.save_settings()
         self.voice_widget.shutdown()
         self.microphone_widget.shutdown()

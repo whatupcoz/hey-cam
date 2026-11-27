@@ -132,6 +132,24 @@ class SettingsTests(unittest.TestCase):
         loaded = Settings(self.path)
         loaded.load()
         self.assertTrue(loaded.get("compact"))
+    
+    def test_tracker_state_round_trips_and_bad_values_are_ignored(self):
+        settings = Settings(self.path)
+        state = {"visible": True, "expanded": True, "x": 40, "y": 60}
+        settings.set("tracker", state)
+        self.assertTrue(settings.save())
+
+        loaded = Settings(self.path)
+        loaded.load()
+        self.assertEqual(loaded.get("tracker"), state)
+
+        self.write_raw('{"tracker": {"visible": "si", "x": "izquierda", "y": 5}}')
+        bad = Settings(self.path)
+        bad.load()
+        self.assertEqual(
+            bad.get("tracker"),
+            {"visible": False, "expanded": False, "x": None, "y": 5},
+        )
 
     def test_default_path_is_in_heycam_folder(self):
         with mock.patch.dict(os.environ, {"APPDATA": str(self.folder)}):
