@@ -1,7 +1,7 @@
 import math
 import time
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QApplication,
     QWidget,
@@ -52,6 +52,7 @@ def parse_duration(text):
 
 
 class TimerWidget(QWidget):
+    finished = Signal()  # se emite una vez cuando el timer llega a cero
     PRESET_MINUTES = (1, 3, 5, 10)
     ALERT_COLOR = "#C0392B"
     NORMAL_COLOR = "#12263A"
@@ -238,6 +239,7 @@ class TimerWidget(QWidget):
         if state == CountdownTimer.FINISHED:
             if not self._finished_notified:
                 self._finished_notified = True
+                self.finished.emit()
                 self.play_alarm()
             # Parpadeo: cambia de color dos veces por segundo
             blink_on = int(time.monotonic() * 2) % 2 == 0

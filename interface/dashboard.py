@@ -1,3 +1,6 @@
+import ctypes
+from ctypes import wintypes
+
 from PySide6.QtCore import QPoint, Qt, QTimer
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
@@ -72,6 +75,29 @@ STYLE = """
 #presetButton:hover { background-color: #12263A; color: #FAF6EC; }
 """
 
+def _foreground_window():
+    """La ventana que tiene el teclado ahora mismo (por ejemplo, la presentación)."""
+    try:
+        user32 = ctypes.windll.user32
+        user32.GetForegroundWindow.restype = wintypes.HWND
+        return user32.GetForegroundWindow()
+    except Exception:
+        return None
+
+
+def _give_focus_back(hwnd, own_hwnd):
+    """Devuelve el teclado a la ventana que lo tenía antes."""
+    if not hwnd or hwnd == own_hwnd:
+        return
+    try:
+        user32 = ctypes.windll.user32
+        user32.IsWindow.argtypes = [wintypes.HWND]
+        user32.SetForegroundWindow.argtypes = [wintypes.HWND]
+        if user32.IsWindow(hwnd):
+            user32.SetForegroundWindow(hwnd)
+    except Exception:
+        pass  # si Windows no lo permite, la ventana queda restaurada sin más
+    
 QWIDGETSIZE_MAX = 16777215
 
 
@@ -106,7 +132,8 @@ class Dashboard(QWidget):
 
         self.timer_widget = TimerWidget()
         layout.addWidget(self.timer_widget, 1)
-
+        self.timer_widget.finished.connect(self.on_timer_finished)
+        
         self.microphone_widget = MicrophoneWidget()
         self.voice_widget = VoiceWidget(self.microphone_widget, self.timer_widget)
         layout.addWidget(self.voice_widget)
@@ -327,6 +354,19 @@ class Dashboard(QWidget):
             print(self.settings.problem)
 
     # ---------- ventana ----------
+
+    def on_timer_finished(self):
+        """Si el timer termina con la ventana minimizada, la trae de vuelta
+        sin quitarle el teclado a la ventana que lo tenía (la presentación)."""
+        if not self.isMinimized():
+            return
+        previous = _foreground_window()
+        self.showNormal()
+        self.raise_()
+        if previous:
+            own = int(self.winId())
+            # Un instante después, cuando Windows ya terminó de activar la ventana
+            QTimer.singleShot(150, lambda: _give_focus_back(previous, own))
 
     def show_help(self):
         # La ventana de ayuda se crea una vez y se reutiliza
