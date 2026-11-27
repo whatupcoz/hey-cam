@@ -4,10 +4,12 @@ from core.command_processor import (
     ALIASES,
     CANONICAL,
     COMMANDS,
+    TRACKER_HELP_PATTERNS,
     Command,
     command_help,
     normalize,
     parse_command,
+    set_tracker_students,
     vosk_grammar,
 )
 
@@ -76,7 +78,7 @@ class CommandHelpTests(unittest.TestCase):
         for phrase in CANONICAL:
             matches = [e for e in shown if e == phrase or e.startswith(phrase + " (")]
             self.assertEqual(len(matches), 1, phrase)
-        self.assertEqual(len(shown), len(CANONICAL))
+        self.assertEqual(len(shown), len(CANONICAL) + len(TRACKER_HELP_PATTERNS))
 
     def test_groups_have_a_title_and_phrases(self):
         for title, phrases in command_help():
@@ -128,6 +130,87 @@ class CombinedAndExtraDurationTests(unittest.TestCase):
         self.assertEqual(parse_command("set twenty minutes"), Command("timer.set", 1200))
         self.assertEqual(parse_command("add two minutes"), Command("timer.add", 120))
         self.assertEqual(parse_command("add five minutes"), Command("timer.add", 300))
+
+
+class TrackerCommandTests(unittest.TestCase):
+    def tearDown(self):
+        set_tracker_students([])  # que un test no afecte a los demás
+
+    def test_tracker_and_leaderboard_commands_are_always_available(self):
+        self.assertEqual(parse_command("show tracker"), Command("tracker.show"))
+        self.assertEqual(parse_command("hide tracker"), Command("tracker.hide"))
+        self.assertEqual(
+            parse_command("display leaderboard"), Command("tracker.board_show")
+        )
+        self.assertEqual(
+            parse_command("leaderboard on"), Command("tracker.board_show")
+        )
+        self.assertEqual(
+            parse_command("hide leaderboard"), Command("tracker.board_hide")
+        )
+        self.assertEqual(
+            parse_command("leaderboard off"), Command("tracker.board_hide")
+        )
+
+    def test_show_leaderboard_is_not_a_command(self):
+        # Vosk la confundía con "show me the board", que se dice en clase
+        self.assertIsNone(parse_command("show leaderboard"))
+        self.assertIsNone(parse_command("show me the board"))
+
+    def test_ticket_phrases_exist_only_while_the_tracker_is_open(self):
+        phrase = "give three tickets to number seven"
+        self.assertIsNone(parse_command(phrase))
+        set_tracker_students([7])
+        self.assertEqual(parse_command(phrase), Command("tracker.tickets", 3, 7))
+        set_tracker_students([])
+        self.assertIsNone(parse_command(phrase))
+
+    def test_only_active_student_numbers_have_phrases(self):
+        set_tracker_students([1, 3])
+        self.assertIsNotNone(parse_command("freeze number three"))
+        self.assertIsNone(parse_command("freeze number two"))
+
+    def test_every_amount_from_one_to_ten(self):
+        set_tracker_students([1])
+        words = ["one", "two", "three", "four", "five",
+                 "six", "seven", "eight", "nine", "ten"]
+        for amount, word in enumerate(words, start=1):
+            noun = "ticket" if amount == 1 else "tickets"
+            self.assertEqual(
+                parse_command(f"give {word} {noun} to number one"),
+                Command("tracker.tickets", amount, 1),
+            )
+
+    def test_singular_and_plural_of_ticket(self):
+        set_tracker_students([1])
+        self.assertIsNotNone(parse_command("give one ticket to number one"))
+        self.assertIsNone(parse_command("give one tickets to number one"))
+        self.assertIsNone(parse_command("give three ticket to number one"))
+
+    def test_freeze_unfreeze_and_undo(self):
+        set_tracker_students([2])
+        self.assertEqual(
+            parse_command("freeze number two"), Command("tracker.freeze", 1, 2)
+        )
+        self.assertEqual(
+            parse_command("unfreeze number two"), Command("tracker.unfreeze", 1, 2)
+        )
+        self.assertEqual(parse_command("undo"), Command("tracker.undo"))
+
+    def test_numbers_above_twenty_have_no_voice_phrases(self):
+        before = vosk_grammar()
+        set_tracker_students([21, 25])
+        self.assertEqual(vosk_grammar(), before)
+        self.assertIsNone(parse_command("undo"))
+
+    def test_grammar_with_a_full_class_has_no_duplicates(self):
+        base = len(vosk_grammar())
+        set_tracker_students(list(range(1, 19)))
+        grammar = vosk_grammar()
+        self.assertEqual(len(grammar), len(set(grammar)))
+        self.assertIn("give ten tickets to number eighteen", grammar)
+        # 18 estudiantes: 10 cantidades + freeze + unfreeze cada uno, más "undo"
+        self.assertEqual(len(grammar), base + 18 * 12 + 1)
 
 
 if __name__ == "__main__":

@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from core.command_processor import set_tracker_students
 from core.tracker_store import MAX_AMOUNT, TrackerError, TrackerStore
 from interface.leaderboard_window import CelebrationPopup, LeaderboardWindow
 
@@ -307,6 +308,7 @@ class TrackerWindow(QWidget):
 
         self.empty_hint.setVisible(not students)
         self.number_spin.setRange(1, max((s.number for s in students), default=1))
+        set_tracker_students([s.number for s in students])
         self.adjustSize()
         self._refresh_board()
 
@@ -499,6 +501,7 @@ class TrackerWindow(QWidget):
     # ---------- cierre y mover la ventana ----------
 
     def closeEvent(self, event):
+        set_tracker_students([])  # sin seguimiento no hay frases de tickets
         self.board.close()
         self.celebration.close()
         super().closeEvent(event)
@@ -542,6 +545,48 @@ class TrackerController:
             }
         return dict(self._state)
 
+    def handle_command(self, command):
+        """Ejecuta un comando de voz del seguimiento. Devuelve el mensaje que
+        se muestra en el panel de voz, o None si no se pudo."""
+        action = command.action
+
+        if action == "tracker.show":
+            self.show()
+            return "Seguimiento visible" if self.window is not None else None
+
+        if action == "tracker.board_show":
+            self.show()  # lo abre si todavía no estaba abierto
+            if self.window is None:
+                return None
+            self.window.show_board()
+            return "Marcador visible"
+
+        if self.window is None:
+            return "El seguimiento no está abierto"
+
+        if action == "tracker.hide":
+            self.window.hide_board()
+            self.window.hide()
+            return "Seguimiento oculto"
+        if action == "tracker.board_hide":
+            self.window.hide_board()
+            return "Marcador oculto"
+        if action == "tracker.tickets":
+            return self.window.give(command.target, "tickets", command.value) or (
+                "No se pudo dar los tickets"
+            )
+        if action == "tracker.freeze":
+            return self.window.give(command.target, "freezes", 1) or (
+                "No se pudo sumar el congelamiento"
+            )
+        if action == "tracker.unfreeze":
+            return self.window.give(command.target, "freezes", -1) or (
+                "No se pudo quitar el congelamiento"
+            )
+        if action == "tracker.undo":
+            return self.window.undo()
+        return None
+    
     def toggle(self):
         if self.window is not None and self.window.isVisible():
             self.window.hide()

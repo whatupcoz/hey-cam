@@ -141,6 +141,7 @@ class Dashboard(QWidget):
         self.voice_widget = VoiceWidget(self.microphone_widget, self.timer_widget)
         self.voice_widget.router.register("timer", self.handle_timer_command)
         self.voice_widget.router.register("window", self.handle_window_command)
+        self.voice_widget.router.register("tracker", self.tracker.handle_command)
         layout.addWidget(self.voice_widget)
         layout.addWidget(self.microphone_widget)
 

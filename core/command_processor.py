@@ -5,8 +5,9 @@ from dataclasses import dataclass
 class Command:
     """Una acción de Hey Cam ya validada."""
 
-    action: str     # por ejemplo "timer.start"
-    value: int = 0  # segundos, cuando la acción lo necesita
+    action: str      # por ejemplo "timer.start"
+    value: int = 0   # segundos o cantidad, cuando la acción lo necesita
+    target: int = 0  # número de estudiante, cuando la acción lo necesita
 
 
 # Frases principales de la lista blanca.
@@ -37,6 +38,10 @@ CANONICAL = {
     "hide timer": Command("window.hide"),
     "hide controls": Command("window.compact"),
     "show controls": Command("window.full"),
+    "show tracker": Command("tracker.show"),
+    "hide tracker": Command("tracker.hide"),
+    "display leaderboard": Command("tracker.board_show"),
+    "hide leaderboard": Command("tracker.board_hide"),
 }
 
 # Versiones cortas: hacen exactamente lo mismo que la frase principal.
@@ -45,13 +50,59 @@ ALIASES = {
     "pause timer": "pause the timer",
     "resume timer": "resume the timer",
     "reset timer": "reset the timer",
+    "leaderboard on": "display leaderboard",
+    "leaderboard off": "hide leaderboard",
 }
 
-# Lista blanca completa: frases principales y sus versiones cortas.
+# Lista blanca fija: frases principales y sus versiones cortas.
 COMMANDS = {
     **CANONICAL,
     **{alias: CANONICAL[target] for alias, target in ALIASES.items()},
 }
+
+# ---------- comandos del seguimiento (dependen de los estudiantes) ----------
+
+NUMBER_WORDS = [
+    "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
+    "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen",
+    "sixteen", "seventeen", "eighteen", "nineteen", "twenty",
+]
+MAX_VOICE_NUMBER = len(NUMBER_WORDS)  # por voz solo se puede nombrar del 1 al 20
+MAX_TICKETS = 10
+
+_tracker_commands = {}
+
+
+def tracker_commands(numbers):
+    """Frases de tickets y congelamientos para los estudiantes dados.
+
+    Solo se incluyen los números que se pueden decir (1 a 20). Si no hay
+    ninguno, no hay frases.
+    """
+    commands = {}
+    for number in numbers:
+        if not 1 <= number <= MAX_VOICE_NUMBER:
+            continue
+        word = NUMBER_WORDS[number - 1]
+        commands[f"freeze number {word}"] = Command("tracker.freeze", 1, number)
+        commands[f"unfreeze number {word}"] = Command("tracker.unfreeze", 1, number)
+        for amount in range(1, MAX_TICKETS + 1):
+            noun = "ticket" if amount == 1 else "tickets"
+            phrase = f"give {NUMBER_WORDS[amount - 1]} {noun} to number {word}"
+            commands[phrase] = Command("tracker.tickets", amount, number)
+    if commands:
+        commands["undo"] = Command("tracker.undo")
+    return commands
+
+
+def set_tracker_students(numbers):
+    """Se llama cuando el seguimiento está abierto (con los números de sus
+    estudiantes) o se cierra (con una lista vacía)."""
+    global _tracker_commands
+    _tracker_commands = tracker_commands(list(numbers))
+
+
+# ---------- reconocimiento ----------
 
 
 def normalize(text):
@@ -63,13 +114,19 @@ def parse_command(text):
     """Devuelve el Command si el texto coincide EXACTAMENTE con la lista
     blanca. En cualquier otro caso (vacío, [unk], fragmentos) devuelve None.
     """
-    return COMMANDS.get(normalize(text))
+    phrase = normalize(text)
+    command = COMMANDS.get(phrase)
+    if command is not None:
+        return command
+    return _tracker_commands.get(phrase)
 
 
 def vosk_grammar():
     """Frases que se le entregan a Vosk, más [unk] para 'no es un comando'."""
-    return list(COMMANDS) + ["[unk]"]
+    return list(COMMANDS) + list(_tracker_commands) + ["[unk]"]
 
+
+# ---------- lista de ayuda ----------
 
 # Grupos para la lista de ayuda que se muestra en pantalla
 HELP_GROUPS = [
@@ -84,6 +141,22 @@ HELP_GROUPS = [
         "Mostrar u ocultar la ventana",
         ("window.show", "window.hide", "window.compact", "window.full"),
     ),
+    (
+        "Seguimiento: abrir y mostrar el marcador",
+        (
+            "tracker.show",
+            "tracker.hide",
+            "tracker.board_show",
+            "tracker.board_hide",
+        ),
+    ),
+]
+
+# Frases que solo existen con el seguimiento abierto (se muestran como ejemplo)
+TRACKER_HELP_PATTERNS = [
+    "give three tickets to number seven  (de 1 a 10 tickets; estudiantes 1 a 20)",
+    "freeze number seven   /   unfreeze number seven",
+    "undo  (deshace la última acción)",
 ]
 
 
@@ -112,4 +185,6 @@ def command_help():
     others = [label(p) for p in CANONICAL if p not in grouped]
     if others:
         groups.append(("Otros", others))
+
+    groups.append(("Con el seguimiento abierto", list(TRACKER_HELP_PATTERNS)))
     return groups
