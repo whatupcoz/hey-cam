@@ -6,17 +6,15 @@ Asistente de aula para Windows controlado por voz. Funciona sin internet y se us
 
 ## Estado actual
 
-- Dashboard flotante: mover, redimensionar, minimizar, siempre visible (📌) y elegir pantalla (🖥)
-- Timer completo: presets, ajuste en minutos y segundos, duración personalizada y aviso al terminar (parpadeo y sonido opcional)
-- Micrófono: selección por nombre y medidor de nivel
-- Comandos de voz del timer con **F8**, que funciona desde cualquier ventana (también con PowerPoint en pantalla completa)
-- Activación por voz opcional (apagada por defecto): di la frase, espera el pitido y di un comando
+- **Timer** con presets, ajuste en minutos y segundos, duración personalizada y aviso al terminar (parpadeo, sonido y, si estaba minimizado, la ventana reaparece sin quitarle el teclado a la presentación)
+- **Seguimiento de tickets y Spanish freezes** por estudiante, con marcador grande para la clase, mensajes de celebración y copias de seguridad automáticas
+- **Voz**: comandos con **F8** (desde cualquier ventana) o con una frase de activación opcional
 - **Modo compacto** (▭): solo se ven los números del timer, con un punto rojo si el micrófono está abierto
-- Ayuda con la lista de comandos (❓)
+- Dashboard flotante: mover, siempre visible (📌), elegir pantalla (🖥), ayuda con la lista de comandos (❓)
 - Registro de errores y aviso si Hey Cam no puede iniciar
-- La configuración se recuerda entre sesiones
+- La configuración y los datos se recuerdan entre sesiones
 
-Todavía no hecho: marcador de equipos, biblioteca de vocabulario, agrupación inteligente, ícono propio y frase de activación propia («Hey Cam»).
+Todavía no hecho: canje de tickets por premios, renombrar estudiantes, exportar a CSV, biblioteca de vocabulario, agrupación inteligente, ícono propio y frase de activación propia («Hey Cam»).
 
 ## Usar la versión empaquetada
 
@@ -33,7 +31,56 @@ Lo que puede pasar:
 - La **primera apertura es lenta** (Windows analiza los archivos). Las siguientes son más rápidas.
 - Si el micrófono no funciona, activa **Configuración → Privacidad y seguridad → Micrófono** y permite que las aplicaciones de escritorio lo usen.
 
-La configuración vive fuera de la carpeta del programa, así que al actualizar no se pierde.
+Tus datos (configuración, estudiantes y copias de seguridad) viven fuera de la carpeta del programa, así que al actualizar no se pierden.
+
+## Seguimiento de tickets y Spanish freezes
+
+Cada estudiante tiene un **número** (el orden en que pegaste la lista), **tickets** y **Spanish freezes**. Ambos contadores suben o bajan de 1 a 10 por acción y **nunca bajan de cero**. Los totales se acumulan hasta que empieces un periodo nuevo.
+
+### Primeros pasos
+
+1. Pulsa **🎟** en la barra superior: aparece una franja flotante que muestra la última acción.
+2. Pulsa **➕** y pega los nombres, uno por línea (por ejemplo, una columna copiada de Google Sheets o Excel). Los números siguen ese orden.
+3. Pulsa **▾** para desplegar la lista y los controles manuales: número de estudiante, cantidad y los botones 🎟 + / − y ❄ + / −.
+4. **↶ Deshacer** revierte la última acción, una por una y en orden.
+
+### Marcador grande y mensajes
+
+- **🏆** abre un marcador grande, centrado, para toda la clase: ordenado por tickets (🥇🥈🥉 para los tres primeros con tickets), con tickets y freezes de todos. El botón de arriba cambia entre orden por tickets y por número. Se actualiza solo y se puede arrastrar.
+- Cada vez que se da o se quita algo aparece un **mensaje grande en el centro** unos segundos: dorado para tickets, azul para un freeze, verde si se quita un freeze, gris al quitar tickets o deshacer. No se puede hacer clic en él ni le quita el teclado a la presentación.
+
+### Grupos, quitar estudiantes y periodos
+
+- **＋ Grupo** crea otro grupo; el selector cambia entre ellos.
+- **🗑 Quitar** saca a un estudiante de la lista. Su historial se conserva y su número no se reutiliza.
+- **🔄 Nuevo periodo** (con confirmación) pone en cero los tickets y freezes del grupo activo. **Antes guarda una copia completa y, si la copia falla, no reinicia nada.** Deshacer no revierte un periodo nuevo: para volver atrás, restaura la copia (ver más abajo).
+
+## Datos y privacidad
+
+Todo se guarda **en el computador de cada profesor**, en `%APPDATA%\HeyCam`. Los nombres de los estudiantes **no están en el repositorio ni en el `.zip`**, y Hey Cam no envía datos por internet.
+
+| Archivo | Contenido |
+|---|---|
+| `settings.json` | micrófono elegido, posición y tamaño de las ventanas, siempre visible, sonido, modo compacto |
+| `tracker.db` | grupos, estudiantes, tickets, freezes e historial |
+| `backups\` | copias de seguridad (ver abajo) |
+| `heycam.log` | registro de eventos y errores; no contiene audio ni lo que se dice |
+
+El audio del micrófono se analiza en memoria y no se guarda.
+
+### Copias de seguridad
+
+- **Automática:** al cerrar Hey Cam, si hubo cambios, guarda `tracker-auto-AAAAMMDD.db`: una copia por día de uso, y se conservan las 8 más recientes. No se hace al abrir, así que no suma tiempo de arranque.
+- **De periodo:** `tracker-period-AAAAMMDD-HHMMSS.db`, al empezar un periodo nuevo. **Estas no se borran solas.**
+
+### Restaurar una copia
+
+1. Cierra Hey Cam.
+2. En `%APPDATA%\HeyCam`, renombra el `tracker.db` actual (por ejemplo, a `tracker-viejo.db`).
+3. Copia la copia elegida desde `backups` a `%APPDATA%\HeyCam` y renómbrala a `tracker.db`.
+4. Abre Hey Cam.
+
+No se borra nada en ningún paso: puedes deshacer el cambio renombrando de vuelta.
 
 ## Para desarrollo
 
@@ -80,7 +127,7 @@ python main.py
 ### Pruebas
 
 ```
-python -m unittest tests.test_timer_logic tests.test_command_processor tests.test_settings -v
+python -m unittest tests.test_timer_logic tests.test_command_processor tests.test_command_actions tests.test_command_router tests.test_settings tests.test_tracker_store tests.test_tracker_backup tests.test_ranking -v
 ```
 
 ### Construir el paquete
@@ -103,53 +150,51 @@ package.bat
 
 Requiere el entorno `.venv` con PyInstaller instalado (`python -m pip install pyinstaller`) y los modelos de voz en la carpeta `models`. PyInstaller es solo una herramienta de construcción: no debe quedar en `requirements.txt`.
 
-## Cómo se usa
+## Cómo se usa la voz
 
-### Botones de la barra superior
-
-- **▭ / ⤢**: modo compacto (solo los números) y volver a la ventana completa
-- **🖥**: elegir en qué pantalla aparece
-- **❓**: lista de comandos de voz
-- **📌**: mantener Hey Cam por encima de las demás ventanas
-- **–** y **✕**: minimizar y cerrar
-
-En modo compacto puedes mover la ventana arrastrando los números. El punto rojo indica que la activación por voz está encendida y el micrófono está abierto.
-
-### Voz con F8
+### Con F8
 
 Pulsa **F8** (en cualquier ventana) o el botón 🎤 y di un comando.
 
-### Voz con la activación por voz
+### Con la activación por voz
 
-1. Pulsa el botón **👂 Activación por voz**. Se pone rojo mientras el micrófono está abierto.
+1. Pulsa el botón **👂 Activación por voz**. Se pone rojo mientras el micrófono está abierto (en modo compacto, un punto rojo lo indica).
 2. Di la frase de activación. Por ahora es **«hey jarvis»**, un modelo ya entrenado que sirve como marcador de posición hasta tener uno propio para «Hey Cam».
 3. Espera el pitido y di un comando.
 
-La activación está apagada al abrir Hey Cam y no se recuerda entre sesiones, a propósito. El audio se analiza en memoria y no se guarda.
+La activación está apagada al abrir Hey Cam y no se recuerda entre sesiones, a propósito. El interruptor 🔔 / 🔕 del timer silencia **todos** los sonidos de Hey Cam.
+
+### Botones de la barra superior
+
+**▭ / ⤢** modo compacto · **🎟** seguimiento · **🖥** elegir pantalla · **❓** lista de comandos · **📌** siempre visible · **–** y **✕** minimizar y cerrar. En modo compacto puedes mover la ventana arrastrando los números.
 
 ## Comandos de voz (en inglés)
 
-Solo se ejecutan frases que coincidan exactamente con esta lista:
+Solo se ejecutan frases que coincidan exactamente con esta lista. El botón **❓** muestra la lista al día.
 
 **Timer**
 
-- `start the timer`, `pause the timer`, `resume the timer`, `reset the timer`
-- `add one minute`, `subtract one minute`, `add thirty seconds`, `subtract thirty seconds`
-- `set one minute`, `set two minutes`, `set three minutes`, `set five minutes`, `set ten minutes`
+- `start the timer`, `pause the timer`, `resume the timer`, `reset the timer` (también las versiones cortas: `start timer`, `pause timer`, `resume timer`, `reset timer`)
+- `start a one / two / three / five / ten minute timer`
+- `add one minute`, `add two minutes`, `add five minutes`, `add thirty seconds`
+- `subtract one minute`, `subtract thirty seconds`
+- `set one / two / three / five / ten / fifteen / twenty minutes`
 
 **Ventana**
 
-- `hide controls`: modo compacto (solo los números)
-- `show controls`: vuelve a la ventana completa
-- `hide timer`: minimiza la ventana; el timer sigue corriendo
-- `show timer`: la restaura y la trae al frente
+- `hide controls`: modo compacto · `show controls`: vuelve a la ventana completa
+- `hide timer`: minimiza la ventana (el timer sigue corriendo) · `show timer`: la restaura
 
-## Dónde se guardan los datos
+**Seguimiento**
 
-En `%APPDATA%\HeyCam`, fuera de la carpeta del programa:
+- `show tracker` · `hide tracker`
+- `display leaderboard` (o `leaderboard on`) · `hide leaderboard` (o `leaderboard off`)
 
-- `settings.json`: micrófono elegido, posición y tamaño de la ventana, siempre visible, sonido del timer y modo compacto
-- `heycam.log`: registro de eventos y errores. Si algo falla, este es el archivo que hay que mirar. No contiene audio ni lo que se dice.
+Con el seguimiento **abierto**, además (solo existen para los estudiantes del grupo activo, números del 1 al 20):
+
+- `give three tickets to number seven` (de 1 a 10 tickets)
+- `freeze number seven` · `unfreeze number seven`
+- `undo`
 
 ## Licencias
 
