@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from interface.command_actions import execute_timer_command
 from interface.help_dialog import HelpDialog
 from interface.microphone_widget import MicrophoneWidget
 from interface.timer_widget import TimerWidget
@@ -136,6 +137,8 @@ class Dashboard(QWidget):
         
         self.microphone_widget = MicrophoneWidget()
         self.voice_widget = VoiceWidget(self.microphone_widget, self.timer_widget)
+        self.voice_widget.router.register("timer", self.handle_timer_command)
+        self.voice_widget.router.register("window", self.handle_window_command)
         layout.addWidget(self.voice_widget)
         layout.addWidget(self.microphone_widget)
 
@@ -368,6 +371,29 @@ class Dashboard(QWidget):
             # Un instante después, cuando Windows ya terminó de activar la ventana
             QTimer.singleShot(150, lambda: _give_focus_back(previous, own))
 
+    def handle_timer_command(self, command):
+        return execute_timer_command(self.timer_widget, command)
+
+    def handle_window_command(self, command):
+        action = command.action
+        if action == "window.hide":
+            self.showMinimized()
+            return "Ventana minimizada"
+        if action == "window.show":
+            self.showNormal()
+            self.raise_()
+            self.activateWindow()
+            return "Ventana visible"
+        if action == "window.compact":
+            self.set_compact(True)
+            return "Modo compacto"
+        if action == "window.full":
+            if self.isMinimized():
+                self.showNormal()
+            self.set_compact(False)
+            return "Controles visibles"
+        return None
+    
     def show_help(self):
         # La ventana de ayuda se crea una vez y se reutiliza
         if not hasattr(self, "help_dialog"):

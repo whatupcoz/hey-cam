@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (
 
 from core.global_hotkey import GlobalHotkey
 from core.sounds import play
-from interface.command_actions import execute_timer_command
+from core.command_router import CommandRouter
 from voice.microphone import MicrophoneError, find_device_index
 from voice.speech_recognition import CommandRecognizer, SpeechRecognitionError
 from voice.wake_word import WakeWordDetector, WakeWordError
@@ -136,6 +136,7 @@ class VoiceWidget(QWidget):
         self.microphone_widget = microphone_widget
         self.timer_widget = timer_widget
 
+        self.router = CommandRouter()  # cada función registra aquí sus comandos
         self.recognizer = None
         self.worker = None
         self._busy = False  # True mientras se está escuchando un comando
@@ -361,35 +362,11 @@ class VoiceWidget(QWidget):
 
         play("ok", sound_on)  # entendió el comando
 
-        if command.action.startswith("window."):
-            self.handle_window_command(text, command)
-            return
-
-        message = execute_timer_command(self.timer_widget, command)
+        message = self.router.dispatch(command)
         if message:
             self.set_status(f'✓ "{text}" → {message}')
         else:
             self.set_status(f'Comando "{text}" todavía no disponible.', error=True)
-
-    def handle_window_command(self, text, command):
-        window = self.window()  # la ventana principal de Hey Cam
-        action = command.action
-        if action == "window.hide":
-            window.showMinimized()
-            self.set_status(f'✓ "{text}" → Ventana minimizada')
-        elif action == "window.show":
-            window.showNormal()
-            window.raise_()
-            window.activateWindow()
-            self.set_status(f'✓ "{text}" → Ventana visible')
-        elif action == "window.compact":
-            window.set_compact(True)
-            self.set_status(f'✓ "{text}" → Modo compacto')
-        elif action == "window.full":
-            if window.isMinimized():
-                window.showNormal()
-            window.set_compact(False)
-            self.set_status(f'✓ "{text}" → Controles visibles')
 
     def on_listen_failed(self, message):
         self.set_status(message, error=True)
