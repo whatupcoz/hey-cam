@@ -257,6 +257,13 @@ class TrackerWindow(QWidget):
         more = QHBoxLayout()
         more.addWidget(self._action_button("↶ Deshacer", "Deshace la última acción", self.undo))
         more.addWidget(
+            self._action_button(
+                "✏ Renombrar",
+                "Cambia el nombre del estudiante elegido",
+                self.rename_student_dialog,
+            )
+        )
+        more.addWidget(
             self._action_button("🗑 Quitar", "Quita al estudiante de la lista", self.remove_student_dialog)
         )
         more.addWidget(
@@ -505,6 +512,39 @@ class TrackerWindow(QWidget):
             return
         self._say(f"Se quitó a #{number} {names[number]}")
         self._refresh_table()
+
+    def rename_student_dialog(self):
+        number = self.number_spin.value()
+        names = {s.number: s.name for s in self.store.students(self.class_id)}
+        if number not in names:
+            self._say(f"No hay un estudiante con el número {number}.", error=True)
+            return
+
+        dialog = QInputDialog(self)
+        dialog.setWindowFlag(Qt.WindowStaysOnTopHint, True)
+        dialog.setWindowTitle("Renombrar estudiante")
+        dialog.setLabelText(f"Nuevo nombre para #{number}:")
+        dialog.setTextValue(names[number])
+        dialog.setOkButtonText("Guardar")
+        dialog.setCancelButtonText("Cancelar")
+        dialog.setStyleSheet(
+            DIALOG_STYLE + "QLineEdit { background-color: #FFFFFF; color: #12263A; }"
+        )
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+
+        try:
+            self.store.rename_student(self.class_id, number, dialog.textValue())
+        except TrackerError as error:
+            self._say(str(error), error=True)
+            return
+
+        self._refresh_table()  # también actualiza el marcador grande
+        new_name = next(
+            (s.name for s in self.store.students(self.class_id) if s.number == number),
+            "",
+        )
+        self._say(f"#{number} ahora es {new_name}")
 
     def new_period_dialog(self):
         box = QMessageBox(self)
