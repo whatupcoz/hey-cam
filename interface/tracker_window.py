@@ -706,6 +706,8 @@ class TrackerController:
             return panel.voice_confirm()
         if action == "groups.show":
             return panel.voice_show()
+        if action == "groups.team":
+            return panel.voice_team(command.value)
         if action == "groups.hide":
             return panel.voice_hide()
         return None

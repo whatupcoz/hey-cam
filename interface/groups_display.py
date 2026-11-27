@@ -115,8 +115,12 @@ class GroupsDisplay(QWidget):
 
     # ---------- mostrar ----------
 
-    def show_groups(self, groups, animate=True):
-        """groups: lista de grupos; cada grupo es una lista de nombres."""
+    def show_groups(self, groups, animate=True, only=None):
+        """groups: lista de grupos; cada grupo es una lista de nombres.
+
+        only: número de un equipo (0 = el primero). Si se da, se muestra solo
+        ese equipo, grande y en el centro, sin animación.
+        """
         self._stop_animation()
 
         area = classroom_screen().availableGeometry()
@@ -128,7 +132,12 @@ class GroupsDisplay(QWidget):
             area.center().y() - height // 2,
         )
         self._size = (width, height)
-        self._build(groups, width, height)
+
+        if only is not None:
+            self._build([groups[only]], width, height, [only])
+            animate = False
+        else:
+            self._build(groups, width, height)
 
         self.show()
         self.raise_()
@@ -138,11 +147,13 @@ class GroupsDisplay(QWidget):
             self._timer.start()
         self.update()
 
-    def _build(self, groups, width, height):
+    def _build(self, groups, width, height, team_indexes=None):
         self._cards = []
         count = len(groups)
         if count == 0:
             return
+        if team_indexes is None:
+            team_indexes = list(range(count))
         columns = COLUMNS.get(count, 4)
         rows = math.ceil(count / columns)
 
@@ -155,13 +166,20 @@ class GroupsDisplay(QWidget):
         cell_width = (area.width() - GAP * (columns - 1)) / columns
         cell_height = (area.height() - GAP * (rows - 1)) / rows
 
+        single = count == 1
+        if single:
+            # Un equipo solo: una caja centrada, no tan ancha
+            cell_width = min(cell_width, area.width() * 0.55)
+            cell_height = min(cell_height, area.height() * 0.9)
+
         # Tamaño de letra: que quepan las líneas de la caja más larga y el
         # nombre más largo
         longest = max((len(name) for group in groups for name in group), default=1)
         biggest = max((len(group) for group in groups), default=1)
         size_by_height = (cell_height - 2 * PAD_Y) / (1.7 + 1.5 * biggest)
         size_by_width = (cell_width - 2 * PAD_X) / (max(longest, 8) * 0.62)
-        size = int(max(14, min(size_by_height * 0.95, size_by_width, 44)))
+        limit = 64 if single else 44
+        size = int(max(14, min(size_by_height * 0.95, size_by_width, limit)))
 
         self._name_font = QFont(self.font())
         self._name_font.setPixelSize(size)
@@ -171,14 +189,15 @@ class GroupsDisplay(QWidget):
         self._spacing = max(2, size // 5)
 
         for index, members in enumerate(groups):
-            team, background, text = team_color(index)
+            team, background, text = team_color(team_indexes[index])
             row, column = divmod(index, columns)
-            final = QRectF(
-                area.x() + column * (cell_width + GAP),
-                area.y() + row * (cell_height + GAP),
-                cell_width,
-                cell_height,
-            )
+            if single:
+                x = area.x() + (area.width() - cell_width) / 2
+                y = area.y() + (area.height() - cell_height) / 2
+            else:
+                x = area.x() + column * (cell_width + GAP)
+                y = area.y() + row * (cell_height + GAP)
+            final = QRectF(x, y, cell_width, cell_height)
             self._cards.append(
                 _Card(
                     [f"Team {team}"] + list(members),
@@ -187,7 +206,7 @@ class GroupsDisplay(QWidget):
                     final,
                 )
             )
-
+            
     # ---------- animación ----------
 
     def _elapsed(self):

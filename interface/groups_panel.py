@@ -656,6 +656,16 @@ class GroupsPanel(QWidget):
         self.display.show_groups(self._named_groups(), animate=False)
         return "Grupos visibles"
 
+    def voice_team(self, position):
+        self._sync()
+        if not self.proposal:
+            return "Todavía no hay grupos"
+        name = team_color(position)[0]
+        if position >= len(self.proposal):
+            return f"No hay un equipo {name} en este reparto"
+        self.display.show_groups(self._named_groups(), only=position)
+        return f"Mostrando el equipo {name}"
+    
     def voice_hide(self):
         self.display.hide()
         return "Grupos ocultos"

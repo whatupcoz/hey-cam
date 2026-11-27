@@ -75,6 +75,12 @@ GROUP_SIZES = {"two": 2, "three": 3, "four": 4, "five": 5, "six": 6}
 _tracker_commands = {}
 
 
+# Mismo orden que los colores de los equipos en interface/groups_display.py
+TEAM_COLOR_NAMES = [
+    "blue", "green", "orange", "purple", "red",
+    "yellow", "turquoise", "pink", "gray",
+]
+
 def group_commands():
     """Frases para crear y manejar los grupos."""
     commands = {}
@@ -86,8 +92,11 @@ def group_commands():
     commands["display groups"] = Command("groups.show")
     commands["show me the groups again"] = Command("groups.show")
     commands["hide groups"] = Command("groups.hide")
+    # Ver un solo equipo: el valor es la posición del color (0 = blue)
+    for position, color in enumerate(TEAM_COLOR_NAMES):
+        commands[f"show me {color} team"] = Command("groups.team", position)
+        commands[f"display {color} team"] = Command("groups.team", position)
     return commands
-
 
 def tracker_commands(numbers):
     """Frases de tickets, congelamientos y grupos para los estudiantes dados.

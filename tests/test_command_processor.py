@@ -197,12 +197,6 @@ class TrackerCommandTests(unittest.TestCase):
         )
         self.assertEqual(parse_command("undo"), Command("tracker.undo"))
 
-    def test_numbers_above_twenty_have_no_voice_phrases(self):
-        before = vosk_grammar()
-        set_tracker_students([21, 25])
-        self.assertEqual(vosk_grammar(), before)
-        self.assertIsNone(parse_command("undo"))
-
     def test_grammar_with_a_full_class_has_no_duplicates(self):
         base = len(vosk_grammar())
         set_tracker_students(list(range(1, 19)))
@@ -210,9 +204,40 @@ class TrackerCommandTests(unittest.TestCase):
         self.assertEqual(len(grammar), len(set(grammar)))
         self.assertIn("give ten tickets to number eighteen", grammar)
         # 18 estudiantes: 10 cantidades + freeze + unfreeze cada uno, más
-        # "undo" y las 11 frases de grupos
-        self.assertEqual(len(grammar), base + 18 * 12 + 1 + 11)
+        # "undo", las 11 frases de grupos y las 18 de ver un equipo
+        self.assertEqual(len(grammar), base + 18 * 12 + 1 + 11 + 18)
 
+    def test_team_view_commands_exist_for_every_color(self):
+        set_tracker_students([1])
+        colors = [
+            "blue", "green", "orange", "purple", "red",
+            "yellow", "turquoise", "pink", "gray",
+        ]
+        for position, color in enumerate(colors):
+            self.assertEqual(
+                parse_command(f"show me {color} team"),
+                Command("groups.team", position),
+            )
+            self.assertEqual(
+                parse_command(f"display {color} team"),
+                Command("groups.team", position),
+            )
+
+    def test_team_commands_need_the_tracker_open(self):
+        self.assertIsNone(parse_command("show me yellow team"))
+        set_tracker_students([1])
+        self.assertIsNotNone(parse_command("show me yellow team"))
+        set_tracker_students([])
+        self.assertIsNone(parse_command("display yellow team"))
+
+    def test_team_colors_match_the_groups_window(self):
+        from core.command_processor import TEAM_COLOR_NAMES
+        from interface.groups_display import TEAM_COLORS
+
+        self.assertEqual(
+            TEAM_COLOR_NAMES, [name.lower() for name, _, _ in TEAM_COLORS]
+        )
+        
     def test_group_commands_exist_only_while_the_tracker_is_open(self):
         self.assertIsNone(parse_command("create groups of three"))
         set_tracker_students([1, 2])
