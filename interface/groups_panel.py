@@ -9,12 +9,14 @@ from PySide6.QtWidgets import (
     QLabel,
     QPushButton,
     QScrollArea,
+    QSpinBox,
     QVBoxLayout,
     QWidget,
 )
 
-from core.grouping import HIGH, LOW, MEDIUM, NONE
+from core.grouping import HIGH, LOW, MEDIUM, NONE, generate_groups
 from core.tracker_store import TrackerError
+from interface.groups_display import GroupsDisplay, team_color
 from interface.screens import has_private_screen, private_screen
 
 LEVEL_NAMES = [
@@ -34,10 +36,17 @@ QLabel#privacyOk {
 QLabel#privacyWarn {
     color: #7A3E00; background-color: #FFE9C7; border-radius: 6px; padding: 8px;
 }
+QLabel#problem {
+    color: #7A3E00; background-color: #FFE9C7; border-radius: 6px; padding: 8px;
+}
+QLabel#proposal {
+    background-color: #FFFFFF; border: 1px solid #D6CDB6;
+    border-radius: 6px; padding: 8px;
+}
 QLabel#summary { font-weight: bold; }
 QLabel#header { font-weight: bold; }
 QCheckBox { color: #12263A; }
-QComboBox {
+QComboBox, QSpinBox {
     background-color: #FFFFFF;
     color: #12263A;
     border: 1px solid #12263A;
@@ -58,13 +67,16 @@ QPushButton {
     padding: 7px 12px;
 }
 QPushButton:hover { background-color: #D6CDB6; }
+QPushButton#primary { background-color: #1F8A8A; color: #FAF6EC; font-weight: bold; }
+QPushButton#primary:hover { background-color: #187272; }
 QScrollArea { border: none; background: transparent; }
 """
 
 
 class GroupsPanel(QWidget):
-    """Panel privado del profesor: quién está presente hoy y el nivel de cada
-    estudiante. Se abre en la pantalla que no es la del aula."""
+    """Panel privado del profesor: presentes de hoy, niveles y creación de
+    grupos. Se abre en la pantalla que no es la del aula. Los grupos se
+    muestran a la clase en GroupsDisplay, que solo recibe nombres."""
 
     def __init__(self, store):
         super().__init__()
@@ -74,11 +86,16 @@ class GroupsPanel(QWidget):
         self._rows = {}  # número -> (casilla de presente, selector de nivel)
         self._placed = False
 
+        self.display = GroupsDisplay()
+        self.proposal = None   # reparto actual: lista de grupos con números
+        self.confirmed = False
+        self._options = {"enforce_rules": True, "group_total": None}
+
         self.setObjectName("groupsPanel")
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.setWindowTitle("Hey Cam - Grupos (privado)")
         self.setStyleSheet(STYLE)
-        self.resize(480, 600)
+        self.resize(560, 720)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(16, 14, 16, 14)
@@ -96,6 +113,18 @@ class GroupsPanel(QWidget):
         self.summary_label.setObjectName("summary")
         self.summary_label.setWordWrap(True)
         layout.addWidget(self.summary_label)
+
+        layout.addWidget(self._build_creator())
+
+        self.problems_box = QVBoxLayout()
+        layout.addLayout(self.problems_box)
+
+        self.proposal_label = QLabel("")
+        self.proposal_label.setObjectName("proposal")
+        self.proposal_label.setTextFormat(Qt.PlainText)
+        self.proposal_label.setWordWrap(True)
+        self.proposal_label.hide()
+        layout.addWidget(self.proposal_label)
 
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
@@ -116,6 +145,40 @@ class GroupsPanel(QWidget):
         close_button.clicked.connect(lambda checked=False: self.close())
         buttons.addWidget(close_button)
         layout.addLayout(buttons)
+
+    def _build_creator(self):
+        box = QWidget()
+        outer = QVBoxLayout(box)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(6)
+
+        top = QHBoxLayout()
+        top.addWidget(QLabel("Tamaño del grupo:"))
+        self.size_spin = QSpinBox()
+        self.size_spin.setRange(2, 10)
+        self.size_spin.setValue(3)
+        top.addWidget(self.size_spin)
+        create = QPushButton("Crear grupos")
+        create.setObjectName("primary")
+        create.clicked.connect(lambda checked=False: self.create_groups())
+        top.addWidget(create)
+        reshuffle = QPushButton("Mezclar de nuevo")
+        reshuffle.clicked.connect(lambda checked=False: self.reshuffle())
+        top.addWidget(reshuffle)
+        top.addStretch()
+        outer.addLayout(top)
+
+        bottom = QHBoxLayout()
+        confirm = QPushButton("Confirmar")
+        confirm.setObjectName("primary")
+        confirm.clicked.connect(lambda checked=False: self.confirm())
+        bottom.addWidget(confirm)
+        hide_button = QPushButton("Ocultar grupos")
+        hide_button.clicked.connect(lambda checked=False: self.display.hide())
+        bottom.addWidget(hide_button)
+        bottom.addStretch()
+        outer.addLayout(bottom)
+        return box
 
     # ---------- mostrar ----------
 
@@ -141,11 +204,32 @@ class GroupsPanel(QWidget):
                 widget.setParent(None)
                 widget.deleteLater()
 
+    def _clear_layout(self, layout):
+        while layout.count():
+            item = layout.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.hide()
+                widget.setParent(None)
+                widget.deleteLater()
+            else:
+                child = item.layout()
+                if child is not None:
+                    self._clear_layout(child)
+
     def refresh(self):
         self._loading = True
         self._clear_grid()
         self._rows = {}
+        previous_class = self.class_id
         self.class_id = self.store.active_class_id()
+        if self.class_id != previous_class:
+            # Se cambió de grupo: el reparto anterior ya no corresponde
+            self.proposal = None
+            self.confirmed = False
+            self._clear_layout(self.problems_box)
+            self.proposal_label.hide()
+            self.display.hide()
 
         if has_private_screen():
             self.privacy_label.setObjectName("privacyOk")
@@ -219,7 +303,7 @@ class GroupsPanel(QWidget):
         self._loading = False
         self._update_texts()
 
-    # ---------- cambios ----------
+    # ---------- presentes y niveles ----------
 
     def _on_present(self, number, checked):
         if self._loading:
@@ -270,3 +354,121 @@ class GroupsPanel(QWidget):
             f"Medio: {counts[MEDIUM]}  ·  Bajo: {counts[LOW]}  ·  "
             f"Sin clasificar: {counts[NONE]}"
         )
+
+    # ---------- crear, mezclar y confirmar grupos ----------
+
+    def create_groups(self, enforce_rules=True, group_total=None, size=None):
+        """Arma un reparto nuevo con los presentes de hoy."""
+        if size:
+            self.size_spin.setValue(size)
+        self._options = {"enforce_rules": enforce_rules, "group_total": group_total}
+        self._run_generation(avoid_current=False)
+
+    def reshuffle(self):
+        """Otro reparto distinto al actual, con las mismas opciones."""
+        if self.proposal is None:
+            self.create_groups()
+            return
+        self._run_generation(avoid_current=True)
+
+    def _run_generation(self, avoid_current):
+        if self.class_id is None:
+            self._show_message("Primero crea un grupo y agrega estudiantes.")
+            return
+        levels = self.store.present_levels(self.class_id)
+        history = self.store.grouping_history(self.class_id)
+        avoid = [self.proposal] if (avoid_current and self.proposal) else []
+        try:
+            result = generate_groups(
+                levels,
+                self.size_spin.value(),
+                history=history,
+                avoid=avoid,
+                enforce_rules=self._options["enforce_rules"],
+                group_total=self._options["group_total"],
+            )
+        except ValueError as error:
+            self._show_message(f"No se pudo crear: {error}")
+            return
+
+        if not result.ok:
+            self._show_problems(result)
+            return
+
+        self._clear_layout(self.problems_box)
+        self.proposal = result.groups
+        self.confirmed = False
+        self._update_proposal_text()
+        self.display.show_groups(self._named_groups())
+
+    def confirm(self):
+        if not self.proposal:
+            self._show_message("Todavía no hay grupos que confirmar.")
+            return
+        if self.confirmed:
+            return
+        try:
+            self.store.save_grouping(self.class_id, self.proposal)
+        except TrackerError as error:
+            self._show_message(f"No se pudo confirmar: {error}")
+            return
+        self.confirmed = True
+        self._update_proposal_text()
+
+    def _named_groups(self):
+        names = {s.number: s.name for s in self.store.students(self.class_id)}
+        return [[names.get(n, f"#{n}") for n in group] for group in self.proposal]
+
+    def _update_proposal_text(self):
+        lines = []
+        if not self._options["enforce_rules"]:
+            lines.append("Esta vez se ignoraron las reglas de nivel.")
+        for index, members in enumerate(self._named_groups()):
+            team = team_color(index)[0]
+            lines.append(f"Equipo {team}: " + ", ".join(members))
+        lines.append("")
+        lines.append(
+            "✓ Confirmado: cuenta para no repetir parejas."
+            if self.confirmed
+            else "Sin confirmar: pulsa Confirmar para guardarlo en el historial."
+        )
+        self.proposal_label.setText("\n".join(lines))
+        self.proposal_label.show()
+
+    def _show_message(self, text):
+        self.proposal_label.setText(text)
+        self.proposal_label.show()
+
+    def _show_problems(self, result):
+        self._clear_layout(self.problems_box)
+        for problem in result.problems:
+            label = QLabel("⚠ " + problem.message)
+            label.setObjectName("problem")
+            label.setWordWrap(True)
+            self.problems_box.addWidget(label)
+
+        row = QHBoxLayout()
+        suggested = next(
+            (p.suggested_groups for p in result.problems if p.suggested_groups), 0
+        )
+        if suggested:
+            use = QPushButton(f"Usar {suggested} grupos")
+            use.clicked.connect(
+                lambda checked=False, n=suggested: self.create_groups(group_total=n)
+            )
+            row.addWidget(use)
+        if any(p.code != "no_students" for p in result.problems):
+            ignore = QPushButton("Ignorar los niveles esta vez")
+            ignore.clicked.connect(
+                lambda checked=False: self.create_groups(enforce_rules=False)
+            )
+            row.addWidget(ignore)
+        row.addStretch()
+        self.problems_box.addLayout(row)
+        self.proposal_label.hide()
+
+    # ---------- cierre ----------
+
+    def closeEvent(self, event):
+        self.display.close()
+        super().closeEvent(event)

@@ -130,7 +130,20 @@ class RulesTests(unittest.TestCase):
             [(0, "two_low"), (0, "low_without_high"), (2, "low_without_high")],
         )
 
+class ExplicitGroupCountTests(unittest.TestCase):
+    def test_a_fixed_number_of_groups_can_solve_a_problem(self):
+        levels = too_many_low_levels()  # 5 de nivel bajo: con 4 grupos no se puede
+        result = generate_groups(
+            levels, 3, group_total=5, rng=random.Random(1), tries=100
+        )
+        self.assertTrue(result.ok)
+        self.assertEqual(sorted(len(group) for group in result.groups), [2, 2, 2, 3, 3])
+        self.assertEqual(violations(result.groups, levels), [])
 
+    def test_group_total_must_fit_the_students(self):
+        with self.assertRaises(ValueError):
+            generate_groups(too_many_low_levels(), 3, group_total=13)
+            
 class HistoryTests(unittest.TestCase):
     def test_pair_penalties_weigh_recent_classes_more(self):
         history = [[[1, 2], [3, 4]], [[1, 2], [3, 5]]]  # del más antiguo al reciente

@@ -185,6 +185,7 @@ def generate_groups(
     enforce_rules=True,
     decay=0.8,
     tolerance=0.5,
+    group_total=None,
 ):
     """Arma los grupos.
 
@@ -207,8 +208,11 @@ def generate_groups(
 
     rng = rng if rng is not None else random.Random()
     numbers = sorted(levels)
-    sizes = group_sizes(len(numbers), group_count(len(numbers), size))
-
+    count = group_total if group_total else group_count(len(numbers), size)
+    if count < 1 or count > len(numbers):
+        raise ValueError("El número de grupos debe estar entre 1 y la cantidad de estudiantes.")
+    sizes = group_sizes(len(numbers), count)
+    
     problems = check_feasibility(levels, sizes) if enforce_rules else []
     if problems:
         return GroupingResult([], problems)
