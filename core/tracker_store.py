@@ -177,7 +177,7 @@ class TrackerStore:
     def add_class(self, name):
         name = _clean(name)
         if not name:
-            raise TrackerError("El nombre del grupo no puede estar vacío.")
+            raise TrackerError("The group name cannot be empty.")
         with self._db:
             cursor = self._db.execute(
                 "INSERT INTO classes (name, created_at) VALUES (?, ?)",
@@ -259,14 +259,14 @@ class TrackerStore:
             (class_id, number),
         ).fetchone()
         if row is None:
-            raise TrackerError(f"No hay un estudiante con el número {number}.")
+            raise TrackerError(f"There is no student number {number}.")
         return row
 
     def rename_student(self, class_id, number, new_name):
         student = self._student(class_id, number)
         name = _clean(new_name)
         if not name:
-            raise TrackerError("El nombre no puede estar vacío.")
+            raise TrackerError("The name cannot be empty.")
         with self._db:
             self._db.execute(
                 "UPDATE students SET name = ? WHERE id = ?", (name, student["id"])

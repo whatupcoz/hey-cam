@@ -494,7 +494,7 @@ class GroupsPanel(QWidget):
             lines.append("Esta vez se ignoraron las reglas de nivel.")
         for index, members in enumerate(self._named_groups()):
             team = team_color(index)[0]
-            lines.append(f"Equipo {team}: " + ", ".join(members))
+            lines.append(f"Team {team}: " + ", ".join(members))
 
         # Avisos de reglas: solo aquí, en el panel privado
         levels = self.store.present_levels(self.class_id)
@@ -503,7 +503,7 @@ class GroupsPanel(QWidget):
             if (index, code) in seen:
                 continue
             seen.add((index, code))
-            lines.append(f"⚠ Equipo {team_color(index)[0]} {RULE_TEXT[code]}.")
+            lines.append(f"⚠ Team {team_color(index)[0]} {RULE_TEXT[code]}.")
 
         lines.append("")
         lines.append(
@@ -571,7 +571,7 @@ class GroupsPanel(QWidget):
                     self.move_student_combo, self.swap_a_combo, self.swap_b_combo
                 ):
                     combo.addItem(label, number)
-            self.move_team_combo.addItem(f"Equipo {team}", index)
+            self.move_team_combo.addItem(f"Team {team}", index)
 
         for combo, value in zip(combos, chosen):
             if value is not None:
@@ -611,7 +611,7 @@ class GroupsPanel(QWidget):
         self._populate_move_controls()
         self._update_proposal_text()
         self.display.show_groups(self._named_groups())
-        
+
     # ---------- comandos de voz ----------
 
     def _sync(self):

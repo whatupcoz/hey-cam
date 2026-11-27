@@ -134,7 +134,7 @@ class LeaderboardWindow(QWidget):
         self.setObjectName("board")
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.setAttribute(Qt.WA_ShowWithoutActivating, True)
-        self.setWindowTitle("Hey Cam - Marcador")
+        self.setWindowTitle("Hey Cam - Leaderboard")
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
         self.setStyleSheet(BOARD_STYLE)
 
@@ -199,11 +199,11 @@ class LeaderboardWindow(QWidget):
             f"{self._title}   ·   🎟 Tickets   ·   ❄ Spanish freezes"
         )
         self.order_button.setText(
-            "Orden: 🏆 por tickets" if self.ranked else "Orden: por número"
+            "Order: 🏆 by tickets" if self.ranked else "Order: by number"
         )
 
         if not self._students:
-            empty = QLabel("Aún no hay estudiantes.")
+            empty = QLabel("No students yet.")
             empty.setStyleSheet("font-size: 22px;")
             self.grid.addWidget(empty, 0, 0)
             return

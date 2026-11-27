@@ -25,15 +25,15 @@ PAD_X, PAD_Y = 18, 14   # margen dentro de cada caja
 
 # (nombre, color de fondo, color del texto)
 TEAM_COLORS = [
-    ("Azul", "#2E86DE", "#FFFFFF"),
-    ("Verde", "#2E9E6B", "#FFFFFF"),
-    ("Naranja", "#F28C28", "#12263A"),
-    ("Morado", "#8E5BD9", "#FFFFFF"),
-    ("Rojo", "#E0453A", "#FFFFFF"),
-    ("Amarillo", "#F2B705", "#12263A"),
-    ("Turquesa", "#1AA6B7", "#FFFFFF"),
-    ("Rosa", "#E8629A", "#FFFFFF"),
-    ("Gris", "#64748B", "#FFFFFF"),
+    ("Blue", "#2E86DE", "#FFFFFF"),
+    ("Green", "#2E9E6B", "#FFFFFF"),
+    ("Orange", "#F28C28", "#12263A"),
+    ("Purple", "#8E5BD9", "#FFFFFF"),
+    ("Red", "#E0453A", "#FFFFFF"),
+    ("Yellow", "#F2B705", "#12263A"),
+    ("Turquoise", "#1AA6B7", "#FFFFFF"),
+    ("Pink", "#E8629A", "#FFFFFF"),
+    ("Gray", "#64748B", "#FFFFFF"),
 ]
 
 # Cuántas columnas usar según el número de grupos
@@ -97,14 +97,14 @@ class GroupsDisplay(QWidget):
         self._timer.timeout.connect(self._tick)
 
         self.setAttribute(Qt.WA_ShowWithoutActivating, True)
-        self.setWindowTitle("Hey Cam - Grupos")
+        self.setWindowTitle("Hey Cam - Groups")
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
         self.setStyleSheet(STYLE)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(MARGIN_X, MARGIN_TOP, MARGIN_X, MARGIN_BOTTOM)
         header = QHBoxLayout()
-        title = QLabel("Grupos de hoy")
+        title = QLabel("Today's groups")
         title.setObjectName("boardTitle")
         header.addWidget(title, 1)
         close_button = QPushButton("✕")
@@ -181,7 +181,7 @@ class GroupsDisplay(QWidget):
             )
             self._cards.append(
                 _Card(
-                    [f"Equipo {team}"] + list(members),
+                    [f"Team {team}"] + list(members),
                     QColor(background),
                     QColor(text),
                     final,

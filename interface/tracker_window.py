@@ -77,7 +77,7 @@ def describe(result):
     """Texto corto de una acción, para la franja."""
     icon = "🎟" if result.kind == "tickets" else "❄"
     if result.applied == 0:
-        return f"#{result.number} {result.name} · {icon} ya está en {result.total}"
+        return f"#{result.number} {result.name} · {icon} is already at {result.total}"
     sign = "+" if result.applied > 0 else "−"
     return (
         f"#{result.number} {result.name} · {icon} "
@@ -136,7 +136,7 @@ class TrackerWindow(QWidget):
 
         self.setObjectName("trackerRoot")
         self.setAttribute(Qt.WA_StyledBackground, True)
-        self.setWindowTitle("Hey Cam - Seguimiento")
+        self.setWindowTitle("Hey Cam - Tracker")
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
         self.setStyleSheet(STYLE)
 
@@ -283,7 +283,7 @@ class TrackerWindow(QWidget):
 
     def _ensure_class(self):
         if self.store.active_class_id() is None:
-            self.store.set_active_class(self.store.add_class("Grupo 1"))
+            self.store.set_active_class(self.store.add_class("Group 1"))
         self.class_id = self.store.active_class_id()
 
     def refresh(self):
@@ -331,10 +331,10 @@ class TrackerWindow(QWidget):
 
     def _refresh_last(self):
         if not self.store.students(self.class_id):
-            self._say("Agrega estudiantes con ➕")
+            self._say("Add students with ➕")
             return
         result = self.store.last_event(self.class_id)
-        self._say("Sin acciones todavía" if result is None else describe(result))
+        self._say("No actions yet" if result is None else describe(result))
 
     def _say(self, text, error=False):
         self.last_label.setText(("⚠ " if error else "") + text)
@@ -441,8 +441,8 @@ class TrackerWindow(QWidget):
             self._say(str(error), error=True)
             return None
         if result is None:
-            self._say("No hay nada que deshacer")
-            return "No hay nada que deshacer"
+            self._say("Nothing to undo")
+            return "Nothing to undo"
         text = "↶ " + describe(result)
         self._say(text)
         self._refresh_table()
@@ -460,9 +460,7 @@ class TrackerWindow(QWidget):
         except TrackerError as error:
             self._say(str(error), error=True)
             return
-        self._say(
-            "Se agregó 1 estudiante" if added == 1 else f"Se agregaron {added} estudiantes"
-        )
+        self._say("1 student added" if added == 1 else f"{added} students added")
         self._refresh_table()
         if not self.expanded:
             self.set_expanded(True)  # para que se vea la lista
@@ -492,7 +490,7 @@ class TrackerWindow(QWidget):
         number = self.number_spin.value()
         names = {s.number: s.name for s in self.store.students(self.class_id)}
         if number not in names:
-            self._say(f"No hay un estudiante con el número {number}.", error=True)
+            self._say(f"There is no student number {number}.", error=True)
             return
 
         box = QMessageBox(self)
@@ -512,14 +510,14 @@ class TrackerWindow(QWidget):
         except TrackerError as error:
             self._say(str(error), error=True)
             return
-        self._say(f"Se quitó a #{number} {names[number]}")
+        self._say(f"#{number} {names[number]} removed")
         self._refresh_table()
 
     def rename_student_dialog(self):
         number = self.number_spin.value()
         names = {s.number: s.name for s in self.store.students(self.class_id)}
         if number not in names:
-            self._say(f"No hay un estudiante con el número {number}.", error=True)
+            self._say(f"There is no student number {number}.", error=True)
             return
 
         dialog = QInputDialog(self)
@@ -546,7 +544,7 @@ class TrackerWindow(QWidget):
             (s.name for s in self.store.students(self.class_id) if s.number == number),
             "",
         )
-        self._say(f"#{number} ahora es {new_name}")
+        self._say(f"#{number} is now {new_name}")
 
     def new_period_dialog(self):
         box = QMessageBox(self)
@@ -569,9 +567,9 @@ class TrackerWindow(QWidget):
         try:
             period, path = start_new_period(self.store, self.class_id)
         except TrackerError as error:
-            self._say(f"No se reinició: {error}", error=True)
+            self._say(f"Not reset: {error}", error=True)
             return
-        self._say(f"Periodo {period} empezado. Copia: {path.name}")
+        self._say(f"Period {period} started. Backup: {path.name}")
         self._refresh_table()
 
     # ---------- cierre y mover la ventana ----------
@@ -711,7 +709,7 @@ class TrackerController:
         if action == "groups.hide":
             return panel.voice_hide()
         return None
-    
+
     def open_groups_panel(self):
         """Abre el panel privado de presentes y niveles."""
         store = self._ensure_store()
