@@ -135,6 +135,11 @@ class TrackerStore:
     def close(self):
         self._db.close()
 
+    @property
+    def has_changes(self):
+        """True si algo se agregó, cambió o quitó desde que se abrió el archivo."""
+        return self._db.total_changes > 0
+
     # ---------- grupos ----------
 
     def add_class(self, name):

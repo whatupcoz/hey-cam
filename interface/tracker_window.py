@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.command_processor import set_tracker_students
+from core.tracker_backup import backup_folder, backup_if_needed, start_new_period
 from core.tracker_store import MAX_AMOUNT, TrackerError, TrackerStore
 from interface.leaderboard_window import CelebrationPopup, LeaderboardWindow
 
@@ -257,6 +258,13 @@ class TrackerWindow(QWidget):
         more.addWidget(self._action_button("↶ Deshacer", "Deshace la última acción", self.undo))
         more.addWidget(
             self._action_button("🗑 Quitar", "Quita al estudiante de la lista", self.remove_student_dialog)
+        )
+        more.addWidget(
+            self._action_button(
+                "🔄 Nuevo periodo",
+                "Reinicia los totales a cero (guarda una copia antes)",
+                self.new_period_dialog,
+            )
         )
         more.addStretch()
         layout.addLayout(more)
@@ -498,6 +506,32 @@ class TrackerWindow(QWidget):
         self._say(f"Se quitó a #{number} {names[number]}")
         self._refresh_table()
 
+    def new_period_dialog(self):
+        box = QMessageBox(self)
+        box.setWindowFlag(Qt.WindowStaysOnTopHint, True)
+        box.setIcon(QMessageBox.Icon.Warning)
+        box.setWindowTitle("Nuevo periodo")
+        box.setText("¿Empezar un periodo nuevo en este grupo?")
+        box.setInformativeText(
+            "Los tickets y Spanish freezes de todos vuelven a 0. "
+            "Antes se guarda una copia completa en:\n" + str(backup_folder())
+        )
+        start_button = box.addButton(
+            "Empezar de cero", QMessageBox.ButtonRole.AcceptRole
+        )
+        box.addButton("Cancelar", QMessageBox.ButtonRole.RejectRole)
+        box.exec()
+        if box.clickedButton() is not start_button:
+            return
+
+        try:
+            period, path = start_new_period(self.store, self.class_id)
+        except TrackerError as error:
+            self._say(f"No se reinició: {error}", error=True)
+            return
+        self._say(f"Periodo {period} empezado. Copia: {path.name}")
+        self._refresh_table()
+
     # ---------- cierre y mover la ventana ----------
 
     def closeEvent(self, event):
@@ -608,6 +642,10 @@ class TrackerController:
         if self.window is not None:
             self.window.close()
         if self.store is not None:
+            try:
+                backup_if_needed(self.store)  # copia del día, solo si hubo cambios
+            except (TrackerError, OSError):
+                pass  # una copia que falla nunca debe impedir cerrar
             self.store.close()
-        self.window = None
+            self.window = None
         self.store = None
