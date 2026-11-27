@@ -689,6 +689,29 @@ class TrackerController:
             self.window.apply_state(self._state)
         self.window.show_strip()
 
+    def handle_groups_command(self, command):
+        """Ejecuta un comando de voz de los grupos. Devuelve el mensaje que se
+        muestra en el panel de voz, o None si no se pudo."""
+        store = self._ensure_store()
+        if store is None:
+            return None
+        if self.groups_panel is None:
+            self.groups_panel = GroupsPanel(store)
+        panel = self.groups_panel
+
+        action = command.action
+        if action == "groups.create":
+            return panel.voice_create(command.value)
+        if action == "groups.reshuffle":
+            return panel.voice_reshuffle()
+        if action == "groups.confirm":
+            return panel.voice_confirm()
+        if action == "groups.show":
+            return panel.voice_show()
+        if action == "groups.hide":
+            return panel.voice_hide()
+        return None
+    
     def open_groups_panel(self):
         """Abre el panel privado de presentes y niveles."""
         store = self._ensure_store()

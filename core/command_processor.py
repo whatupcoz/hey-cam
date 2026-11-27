@@ -6,7 +6,7 @@ class Command:
     """Una acción de Hey Cam ya validada."""
 
     action: str      # por ejemplo "timer.start"
-    value: int = 0   # segundos o cantidad, cuando la acción lo necesita
+    value: int = 0   # segundos, cantidad o tamaño, cuando la acción lo necesita
     target: int = 0  # número de estudiante, cuando la acción lo necesita
 
 
@@ -70,11 +70,27 @@ NUMBER_WORDS = [
 MAX_VOICE_NUMBER = len(NUMBER_WORDS)  # por voz solo se puede nombrar del 1 al 20
 MAX_TICKETS = 10
 
+GROUP_SIZES = {"two": 2, "three": 3, "four": 4, "five": 5, "six": 6}
+
 _tracker_commands = {}
 
 
+def group_commands():
+    """Frases para crear y manejar los grupos."""
+    commands = {}
+    for word, size in GROUP_SIZES.items():
+        commands[f"create groups of {word}"] = Command("groups.create", size)
+    commands["make pairs"] = Command("groups.create", 2)
+    commands["reshuffle the groups"] = Command("groups.reshuffle")
+    commands["confirm the groups"] = Command("groups.confirm")
+    commands["display groups"] = Command("groups.show")
+    commands["show me the groups again"] = Command("groups.show")
+    commands["hide groups"] = Command("groups.hide")
+    return commands
+
+
 def tracker_commands(numbers):
-    """Frases de tickets y congelamientos para los estudiantes dados.
+    """Frases de tickets, congelamientos y grupos para los estudiantes dados.
 
     Solo se incluyen los números que se pueden decir (1 a 20). Si no hay
     ninguno, no hay frases.
@@ -92,6 +108,7 @@ def tracker_commands(numbers):
             commands[phrase] = Command("tracker.tickets", amount, number)
     if commands:
         commands["undo"] = Command("tracker.undo")
+        commands.update(group_commands())
     return commands
 
 
@@ -157,6 +174,9 @@ TRACKER_HELP_PATTERNS = [
     "give three tickets to number seven  (de 1 a 10 tickets; estudiantes 1 a 20)",
     "freeze number seven   /   unfreeze number seven",
     "undo  (deshace la última acción)",
+    "create groups of three  (de dos a seis; o: make pairs)",
+    "reshuffle the groups   /   confirm the groups",
+    "display groups (o: show me the groups again)   /   hide groups",
 ]
 
 

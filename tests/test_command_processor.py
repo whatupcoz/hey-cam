@@ -209,9 +209,45 @@ class TrackerCommandTests(unittest.TestCase):
         grammar = vosk_grammar()
         self.assertEqual(len(grammar), len(set(grammar)))
         self.assertIn("give ten tickets to number eighteen", grammar)
-        # 18 estudiantes: 10 cantidades + freeze + unfreeze cada uno, más "undo"
-        self.assertEqual(len(grammar), base + 18 * 12 + 1)
+        # 18 estudiantes: 10 cantidades + freeze + unfreeze cada uno, más
+        # "undo" y las 11 frases de grupos
+        self.assertEqual(len(grammar), base + 18 * 12 + 1 + 11)
 
+    def test_group_commands_exist_only_while_the_tracker_is_open(self):
+        self.assertIsNone(parse_command("create groups of three"))
+        set_tracker_students([1, 2])
+        self.assertEqual(
+            parse_command("create groups of three"), Command("groups.create", 3)
+        )
+        self.assertEqual(parse_command("make pairs"), Command("groups.create", 2))
+        self.assertEqual(
+            parse_command("reshuffle the groups"), Command("groups.reshuffle")
+        )
+        self.assertEqual(
+            parse_command("confirm the groups"), Command("groups.confirm")
+        )
+        self.assertEqual(parse_command("display groups"), Command("groups.show"))
+        self.assertEqual(
+            parse_command("show me the groups again"), Command("groups.show")
+        )
+        self.assertEqual(parse_command("hide groups"), Command("groups.hide"))
+        set_tracker_students([])
+        self.assertIsNone(parse_command("hide groups"))
+
+    def test_every_group_size_from_two_to_six(self):
+        set_tracker_students([1])
+        for word, size in (
+            ("two", 2), ("three", 3), ("four", 4), ("five", 5), ("six", 6)
+        ):
+            self.assertEqual(
+                parse_command(f"create groups of {word}"),
+                Command("groups.create", size),
+            )
+
+    def test_singular_group_is_not_a_command(self):
+        set_tracker_students([1])
+        self.assertIsNone(parse_command("create a group of three"))
+        self.assertIsNone(parse_command("create groups of seven"))
 
 if __name__ == "__main__":
     unittest.main()

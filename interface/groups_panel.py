@@ -611,7 +611,56 @@ class GroupsPanel(QWidget):
         self._populate_move_controls()
         self._update_proposal_text()
         self.display.show_groups(self._named_groups())
+        
+    # ---------- comandos de voz ----------
 
+    def _sync(self):
+        """Pone al día el grupo activo antes de un comando de voz."""
+        if self.store.active_class_id() != self.class_id:
+            self.refresh()
+
+    def _voice_result(self, before):
+        """Mensaje para el panel de voz después de crear o mezclar grupos."""
+        if self.proposal is before:
+            # No se pudo: el panel explica por qué y el profesor decide
+            self.show_panel()
+            return "No se pudieron crear los grupos: mira el panel en tu pantalla"
+        return f"{len(self.proposal)} grupos creados"
+
+    def voice_create(self, size):
+        self._sync()
+        before = self.proposal
+        self.create_groups(size=size)
+        return self._voice_result(before)
+
+    def voice_reshuffle(self):
+        self._sync()
+        before = self.proposal
+        self.reshuffle()
+        return self._voice_result(before)
+
+    def voice_confirm(self):
+        self._sync()
+        if not self.proposal:
+            return "Todavía no hay grupos que confirmar"
+        if self.confirmed:
+            return "Los grupos ya estaban confirmados"
+        self.confirm()
+        return "Grupos confirmados" if self.confirmed else "No se pudieron confirmar"
+
+    def voice_show(self):
+        self._sync()
+        if not self.proposal:
+            return "Todavía no hay grupos"
+        self.display.show_groups(
+            self._named_groups(), animate=self.animate_check.isChecked()
+        )
+        return "Grupos visibles"
+
+    def voice_hide(self):
+        self.display.hide()
+        return "Grupos ocultos"
+    
     # ---------- cierre ----------
 
     def closeEvent(self, event):
