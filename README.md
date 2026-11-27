@@ -8,13 +8,17 @@ Asistente de aula para Windows controlado por voz. Funciona sin internet y se us
 
 - **Timer** con presets, ajuste en minutos y segundos, duración personalizada y aviso al terminar (parpadeo, sonido y, si estaba minimizado, la ventana reaparece sin quitarle el teclado a la presentación)
 - **Seguimiento de tickets y Spanish freezes** por estudiante, con marcador grande para la clase, mensajes de celebración y copias de seguridad automáticas
+- **Grupos inteligentes**: arma grupos con reglas por nivel, evita repetir parejas, permite ajustar a mano y los presenta a la clase con una animación; también por voz
 - **Voz**: comandos con **F8** (desde cualquier ventana) o con una frase de activación opcional
 - **Modo compacto** (▭): solo se ven los números del timer, con un punto rojo si el micrófono está abierto
 - Dashboard flotante: mover, siempre visible (📌), elegir pantalla (🖥), ayuda con la lista de comandos (❓)
+- **Pantalla del aula**: lo que ven los estudiantes aparece en la pantalla que elijas, y lo privado del profesor en la otra
 - Registro de errores y aviso si Hey Cam no puede iniciar
 - La configuración y los datos se recuerdan entre sesiones
 
-Todavía no hecho: canje de tickets por premios, renombrar estudiantes, exportar a CSV, biblioteca de vocabulario, agrupación inteligente, ícono propio y frase de activación propia («Hey Cam»).
+**Idioma:** todo lo que ven los estudiantes en la pantalla del aula está en inglés (marcador, mensajes, equipos, grupos). Los paneles y cuadros que solo ve el profesor están en español.
+
+Todavía no hecho: canje de tickets por premios, exportar a CSV, renombrar un grupo, biblioteca de vocabulario, ícono propio, frase de activación propia («Hey Cam») y otros estilos de animación.
 
 ## Usar la versión empaquetada
 
@@ -31,7 +35,18 @@ Lo que puede pasar:
 - La **primera apertura es lenta** (Windows analiza los archivos). Las siguientes son más rápidas.
 - Si el micrófono no funciona, activa **Configuración → Privacidad y seguridad → Micrófono** y permite que las aplicaciones de escritorio lo usen.
 
-Tus datos (configuración, estudiantes y copias de seguridad) viven fuera de la carpeta del programa, así que al actualizar no se pierden.
+Tus datos (configuración, estudiantes, niveles y copias de seguridad) viven fuera de la carpeta del programa, así que al actualizar no se pierden.
+
+## Pantalla del aula
+
+Con una pantalla extendida (por ejemplo, un televisor o proyector), Hey Cam separa lo que ven los estudiantes de lo que ves tú:
+
+- **Pantalla del aula**: el mensaje grande de tickets, el marcador, la franja del seguimiento y los grupos.
+- **Tu pantalla**: el panel privado de grupos (con los niveles).
+
+Para elegirla, pulsa **🖥** y, en el submenú **«Pantalla del aula»**, marca la pantalla que ven los estudiantes. Hey Cam recuerda la elección; si esa pantalla se desconecta, usa la principal.
+
+Si solo hay una pantalla, el panel privado muestra un aviso: los estudiantes podrían ver los niveles, así que úsalo antes de clase.
 
 ## Seguimiento de tickets y Spanish freezes
 
@@ -51,22 +66,57 @@ Cada estudiante tiene un **número** (el orden en que pegaste la lista), **ticke
 
 ### Grupos, quitar estudiantes y periodos
 
-- **＋ Grupo** crea otro grupo; el selector cambia entre ellos.
+- **＋ Grupo** crea otro grupo de estudiantes; el selector cambia entre ellos.
+- **✏ Renombrar** cambia el nombre del estudiante elegido (su número e historial no cambian).
 - **🗑 Quitar** saca a un estudiante de la lista. Su historial se conserva y su número no se reutiliza.
-- **🔄 Nuevo periodo** (con confirmación) pone en cero los tickets y freezes del grupo activo. **Antes guarda una copia completa y, si la copia falla, no reinicia nada.** Deshacer no revierte un periodo nuevo: para volver atrás, restaura la copia (ver más abajo).
+- **🔄 Nuevo periodo** (con confirmación) pone en cero los tickets y freezes del grupo activo. **Antes guarda una copia completa y, si la copia falla, no reinicia nada.** Deshacer no revierte un periodo nuevo: para volver atrás, restaura la copia (ver más abajo). También empieza un historial nuevo de parejas para los grupos inteligentes.
+
+## Grupos inteligentes
+
+Arma grupos de trabajo para la clase con reglas por nivel de cada estudiante, sin repetir parejas, y los presenta en la pantalla del aula.
+
+### El panel privado
+
+Pulsa **👥** en la barra superior. El panel se abre en **tu pantalla** (la que no es la del aula) y tiene:
+
+- **Presente** de cada estudiante: se guarda por día. Los ausentes no entran en los grupos. **Todos presentes** limpia las ausencias del día.
+- **Nivel** de cada estudiante: Alto, Medio, Bajo o Sin clasificar. Solo lo ves tú: los niveles nunca aparecen en el marcador, en los mensajes ni en la ventana de grupos.
+- Un resumen: presentes y cuántos hay de cada nivel.
+- **Tamaño del grupo** y los botones **Crear grupos**, **Mezclar de nuevo**, **Confirmar** y **Ocultar grupos**, además de la casilla **Animación**.
+
+### Las reglas
+
+- Como máximo **un estudiante de nivel bajo por grupo**.
+- Todo grupo con uno de nivel bajo tiene **uno de nivel alto**.
+- Los grupos son parejos en tamaño (se diferencian como máximo en uno). Con 17 estudiantes en grupos de 3, salen cinco de 3 y uno de 2.
+- **Evita repetir parejas**: mira los repartos que confirmaste en el periodo actual, y los más recientes pesan más. El resultado tiene azar entre las mejores opciones.
+- **Si las reglas no se pueden cumplir**, no rompe nada: te explica por qué (con cantidades, nunca nombres) y te deja elegir **Usar N grupos** o **Ignorar los niveles esta vez**.
+
+### Crear, mezclar, ajustar y confirmar
+
+- **Crear grupos** y **Mezclar de nuevo** presentan los grupos a la clase con una animación de unos 14 segundos como máximo: cada equipo aparece al centro, sus nombres entran uno por uno y la caja se desliza a su lugar. Un clic sobre la ventana de la clase salta la animación. La casilla **Animación** la apaga.
+- **Mover** pasa a un estudiante a otro equipo; **Intercambiar** cambia a dos estudiantes de equipo. Los cambios se ven al instante en la pantalla del aula y no repiten la animación. Si un cambio rompe una regla, el aviso aparece solo en tu panel.
+- **Confirmar** guarda el reparto en el historial. Después de confirmar no se puede editar: crea o mezcla de nuevo.
+- Los equipos se llaman **Team Blue, Green, Orange, Purple, Red, Yellow, Turquoise, Pink y Gray**.
+
+### Por voz
+
+Los comandos de grupos solo existen **con el seguimiento abierto** (🎟), y se dicen después de la frase de activación o de F8. Si no se pueden crear los grupos, el panel privado se abre en tu pantalla para que decidas.
 
 ## Datos y privacidad
 
-Todo se guarda **en el computador de cada profesor**, en `%APPDATA%\HeyCam`. Los nombres de los estudiantes **no están en el repositorio ni en el `.zip`**, y Hey Cam no envía datos por internet.
+Todo se guarda **en el computador de cada profesor**, en `%APPDATA%\HeyCam`. Los nombres de los estudiantes y sus niveles **no están en el repositorio ni en el `.zip`**, y Hey Cam no envía datos por internet.
 
 | Archivo | Contenido |
 |---|---|
-| `settings.json` | micrófono elegido, posición y tamaño de las ventanas, siempre visible, sonido, modo compacto |
-| `tracker.db` | grupos, estudiantes, tickets, freezes e historial |
+| `settings.json` | micrófono elegido, posición y tamaño de las ventanas, siempre visible, sonido, modo compacto, pantalla del aula |
+| `tracker.db` | grupos, estudiantes, tickets, freezes, historial, **niveles**, asistencia y repartos confirmados |
 | `backups\` | copias de seguridad (ver abajo) |
 | `heycam.log` | registro de eventos y errores; no contiene audio ni lo que se dice |
 
 El audio del micrófono se analiza en memoria y no se guarda.
+
+**Los niveles son información privada.** Están dentro de `tracker.db` y de **todas las copias de seguridad**, así que trata esos archivos como privados: no los compartas ni los subas a ningún sitio.
 
 ### Copias de seguridad
 
@@ -81,6 +131,8 @@ El audio del micrófono se analiza en memoria y no se guarda.
 4. Abre Hey Cam.
 
 No se borra nada en ningún paso: puedes deshacer el cambio renombrando de vuelta.
+
+El archivo de datos se actualiza solo a la versión nueva la primera vez que se abre; **una versión vieja de Hey Cam no podrá abrir un `tracker.db` ya actualizado**.
 
 ## Para desarrollo
 
@@ -127,8 +179,10 @@ python main.py
 ### Pruebas
 
 ```
-python -m unittest tests.test_timer_logic tests.test_command_processor tests.test_command_actions tests.test_command_router tests.test_settings tests.test_tracker_store tests.test_tracker_backup tests.test_ranking -v
+python -m unittest tests.test_timer_logic tests.test_command_processor tests.test_command_actions tests.test_command_router tests.test_settings tests.test_tracker_store tests.test_tracker_backup tests.test_tracker_groups tests.test_ranking tests.test_grouping tests.test_group_timeline -v
 ```
+
+La animación y las ventanas no tienen pruebas automáticas: se comprueban a ojo. Lo que sí está probado es la lógica: reglas de los grupos, el cronograma de la animación, los datos y los comandos.
 
 ### Construir el paquete
 
@@ -166,7 +220,7 @@ La activación está apagada al abrir Hey Cam y no se recuerda entre sesiones, a
 
 ### Botones de la barra superior
 
-**▭ / ⤢** modo compacto · **🎟** seguimiento · **🖥** elegir pantalla · **❓** lista de comandos · **📌** siempre visible · **–** y **✕** minimizar y cerrar. En modo compacto puedes mover la ventana arrastrando los números.
+**▭ / ⤢** modo compacto · **👥** grupos (privado) · **🎟** seguimiento · **🖥** elegir pantalla · **❓** lista de comandos · **📌** siempre visible · **–** y **✕** minimizar y cerrar. En modo compacto puedes mover la ventana arrastrando los números.
 
 ## Comandos de voz (en inglés)
 
@@ -190,11 +244,19 @@ Solo se ejecutan frases que coincidan exactamente con esta lista. El botón **�
 - `show tracker` · `hide tracker`
 - `display leaderboard` (o `leaderboard on`) · `hide leaderboard` (o `leaderboard off`)
 
-Con el seguimiento **abierto**, además (solo existen para los estudiantes del grupo activo, números del 1 al 20):
+**Con el seguimiento abierto**, además (solo existen para los estudiantes del grupo activo, números del 1 al 20):
 
 - `give three tickets to number seven` (de 1 a 10 tickets)
 - `freeze number seven` · `unfreeze number seven`
 - `undo`
+
+**Grupos** (también solo con el seguimiento abierto):
+
+- `create groups of two / three / four / five / six` · `make pairs`
+- `reshuffle the groups` · `confirm the groups`
+- `display groups` (o `show me the groups again`): muestra los grupos completos, sin repetir la animación
+- `show me yellow team` o `display yellow team`: muestra un solo equipo. Colores: blue, green, orange, purple, red, yellow, turquoise, pink, gray
+- `hide groups`
 
 ## Licencias
 
