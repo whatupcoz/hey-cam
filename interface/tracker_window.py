@@ -18,9 +18,10 @@ from PySide6.QtWidgets import (
 )
 
 from core.tracker_store import MAX_AMOUNT, TrackerError, TrackerStore
+from interface.leaderboard_window import CelebrationPopup, LeaderboardWindow
 
 STRIP_HEIGHT = 40
-COLLAPSED_WIDTH = 320
+COLLAPSED_WIDTH = 380
 EXPANDED_WIDTH = 560
 
 STYLE = """
@@ -125,6 +126,10 @@ class TrackerWindow(QWidget):
         self.expanded = False
         self._placed = False
 
+        # Ventanas auxiliares: el mensaje grande y el marcador para la clase
+        self.celebration = CelebrationPopup()
+        self.board = LeaderboardWindow()
+
         self.setObjectName("trackerRoot")
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.setWindowTitle("Hey Cam - Seguimiento")
@@ -172,6 +177,11 @@ class TrackerWindow(QWidget):
             "▾", "Mostrar u ocultar la lista", self.toggle_table
         )
         row.addWidget(self.expand_button)
+        row.addWidget(
+            self._strip_button(
+                "🏆", "Mostrar u ocultar el marcador grande", self.toggle_board
+            )
+        )
         row.addWidget(
             self._strip_button("➕", "Agregar estudiantes", self.add_students_dialog)
         )
@@ -298,6 +308,7 @@ class TrackerWindow(QWidget):
         self.empty_hint.setVisible(not students)
         self.number_spin.setRange(1, max((s.number for s in students), default=1))
         self.adjustSize()
+        self._refresh_board()
 
     def _refresh_last(self):
         if not self.store.students(self.class_id):
@@ -318,6 +329,34 @@ class TrackerWindow(QWidget):
         self.class_id = class_id
         self.refresh()
 
+    # ---------- marcador grande ----------
+
+    def _board_title(self):
+        for info in self.store.classes():
+            if info.id == self.class_id:
+                return info.name
+        return ""
+
+    def show_board(self):
+        self.board.show_board(self._board_title(), self.store.students(self.class_id))
+
+    def hide_board(self):
+        self.board.hide()
+
+    def toggle_board(self):
+        if self.board.isVisible():
+            self.hide_board()
+        else:
+            self.show_board()
+
+    def _refresh_board(self):
+        if self.board.isVisible():
+            self.board.set_data(
+                self._board_title(), self.store.students(self.class_id)
+            )
+
+    # ---------- posición y estado recordados ----------
+
     def apply_state(self, state):
         """Restaura dónde estaba la ventana y si estaba desplegada."""
         x, y = state.get("x"), state.get("y")
@@ -333,7 +372,7 @@ class TrackerWindow(QWidget):
             screen.availableGeometry().contains(point)
             for screen in QGuiApplication.screens()
         )
-    
+
     # ---------- mostrar y ocultar ----------
 
     def set_expanded(self, expanded):
@@ -369,6 +408,8 @@ class TrackerWindow(QWidget):
         text = describe(result)
         self._say(text)
         self._refresh_table()
+        if result.applied != 0:
+            self.celebration.show_result(result)
         return text
 
     def _manual(self, kind, sign):
@@ -386,6 +427,7 @@ class TrackerWindow(QWidget):
         text = "↶ " + describe(result)
         self._say(text)
         self._refresh_table()
+        self.celebration.show_result(result, undone=True)
         return text
 
     # ---------- cuadros de diálogo ----------
@@ -454,7 +496,12 @@ class TrackerWindow(QWidget):
         self._say(f"Se quitó a #{number} {names[number]}")
         self._refresh_table()
 
-    # ---------- mover la ventana ----------
+    # ---------- cierre y mover la ventana ----------
+
+    def closeEvent(self, event):
+        self.board.close()
+        self.celebration.close()
+        super().closeEvent(event)
 
     def mousePressEvent(self, event):
         if event.button() == Qt.LeftButton and event.position().y() <= STRIP_HEIGHT:
