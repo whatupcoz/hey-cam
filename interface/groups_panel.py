@@ -652,9 +652,8 @@ class GroupsPanel(QWidget):
         self._sync()
         if not self.proposal:
             return "Todavía no hay grupos"
-        self.display.show_groups(
-            self._named_groups(), animate=self.animate_check.isChecked()
-        )
+        # Al volver a mostrarlos no se repite la animación: aparecen completos
+        self.display.show_groups(self._named_groups(), animate=False)
         return "Grupos visibles"
 
     def voice_hide(self):
