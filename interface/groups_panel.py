@@ -14,7 +14,16 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from core.grouping import HIGH, LOW, MEDIUM, NONE, generate_groups
+from core.grouping import (
+    HIGH,
+    LOW,
+    MEDIUM,
+    NONE,
+    generate_groups,
+    move_student,
+    swap_students,
+    violations,
+)
 from core.tracker_store import TrackerError
 from interface.groups_display import GroupsDisplay, team_color
 from interface.screens import has_private_screen, private_screen
@@ -25,6 +34,11 @@ LEVEL_NAMES = [
     (MEDIUM, "Medio"),
     (LOW, "Bajo"),
 ]
+
+RULE_TEXT = {
+    "two_low": "tiene a dos estudiantes de nivel bajo",
+    "low_without_high": "tiene a alguien de nivel bajo sin nadie de nivel alto",
+}
 
 STYLE = """
 QWidget#groupsPanel { background-color: #FAF6EC; }
@@ -95,7 +109,7 @@ class GroupsPanel(QWidget):
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.setWindowTitle("Hey Cam - Grupos (privado)")
         self.setStyleSheet(STYLE)
-        self.resize(560, 720)
+        self.resize(620, 780)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(16, 14, 16, 14)
@@ -125,6 +139,9 @@ class GroupsPanel(QWidget):
         self.proposal_label.setWordWrap(True)
         self.proposal_label.hide()
         layout.addWidget(self.proposal_label)
+
+        self.move_box = self._build_move_controls()
+        layout.addWidget(self.move_box)
 
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
@@ -180,6 +197,45 @@ class GroupsPanel(QWidget):
         outer.addLayout(bottom)
         return box
 
+    def _new_combo(self):
+        combo = QComboBox()
+        combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        combo.setMinimumContentsLength(12)
+        return combo
+
+    def _build_move_controls(self):
+        box = QWidget()
+        outer = QVBoxLayout(box)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(6)
+
+        move_row = QHBoxLayout()
+        move_row.addWidget(QLabel("Mover:"))
+        self.move_student_combo = self._new_combo()
+        move_row.addWidget(self.move_student_combo, 1)
+        move_row.addWidget(QLabel("→"))
+        self.move_team_combo = self._new_combo()
+        move_row.addWidget(self.move_team_combo, 1)
+        move_button = QPushButton("Mover")
+        move_button.clicked.connect(lambda checked=False: self.move_selected())
+        move_row.addWidget(move_button)
+        outer.addLayout(move_row)
+
+        swap_row = QHBoxLayout()
+        swap_row.addWidget(QLabel("Intercambiar:"))
+        self.swap_a_combo = self._new_combo()
+        swap_row.addWidget(self.swap_a_combo, 1)
+        swap_row.addWidget(QLabel("⇄"))
+        self.swap_b_combo = self._new_combo()
+        swap_row.addWidget(self.swap_b_combo, 1)
+        swap_button = QPushButton("Intercambiar")
+        swap_button.clicked.connect(lambda checked=False: self.swap_selected())
+        swap_row.addWidget(swap_button)
+        outer.addLayout(swap_row)
+
+        box.hide()
+        return box
+
     # ---------- mostrar ----------
 
     def show_panel(self):
@@ -229,6 +285,7 @@ class GroupsPanel(QWidget):
             self.confirmed = False
             self._clear_layout(self.problems_box)
             self.proposal_label.hide()
+            self.move_box.hide()
             self.display.hide()
 
         if has_private_screen():
@@ -398,6 +455,7 @@ class GroupsPanel(QWidget):
         self._clear_layout(self.problems_box)
         self.proposal = result.groups
         self.confirmed = False
+        self._populate_move_controls()
         self._update_proposal_text()
         self.display.show_groups(self._named_groups())
 
@@ -415,17 +473,33 @@ class GroupsPanel(QWidget):
         self.confirmed = True
         self._update_proposal_text()
 
+    def _names(self):
+        return {s.number: s.name for s in self.store.students(self.class_id)}
+
     def _named_groups(self):
-        names = {s.number: s.name for s in self.store.students(self.class_id)}
+        names = self._names()
         return [[names.get(n, f"#{n}") for n in group] for group in self.proposal]
 
-    def _update_proposal_text(self):
+    def _update_proposal_text(self, note=None):
         lines = []
+        if note:
+            lines.append(note)
+            lines.append("")
         if not self._options["enforce_rules"]:
             lines.append("Esta vez se ignoraron las reglas de nivel.")
         for index, members in enumerate(self._named_groups()):
             team = team_color(index)[0]
             lines.append(f"Equipo {team}: " + ", ".join(members))
+
+        # Avisos de reglas: solo aquí, en el panel privado
+        levels = self.store.present_levels(self.class_id)
+        seen = set()
+        for index, code in violations(self.proposal, levels):
+            if (index, code) in seen:
+                continue
+            seen.add((index, code))
+            lines.append(f"⚠ Equipo {team_color(index)[0]} {RULE_TEXT[code]}.")
+
         lines.append("")
         lines.append(
             "✓ Confirmado: cuenta para no repetir parejas."
@@ -434,6 +508,7 @@ class GroupsPanel(QWidget):
         )
         self.proposal_label.setText("\n".join(lines))
         self.proposal_label.show()
+        self.move_box.show()
 
     def _show_message(self, text):
         self.proposal_label.setText(text)
@@ -466,6 +541,71 @@ class GroupsPanel(QWidget):
         row.addStretch()
         self.problems_box.addLayout(row)
         self.proposal_label.hide()
+
+    # ---------- mover estudiantes a mano ----------
+
+    def _populate_move_controls(self):
+        """Llena los selectores con el reparto actual, conservando lo elegido."""
+        combos = (
+            self.move_student_combo,
+            self.swap_a_combo,
+            self.swap_b_combo,
+            self.move_team_combo,
+        )
+        chosen = [combo.currentData() for combo in combos]
+        for combo in combos:
+            combo.blockSignals(True)
+            combo.clear()
+
+        names = self._names()
+        for index, group in enumerate(self.proposal):
+            team = team_color(index)[0]
+            for number in group:
+                label = f"{names.get(number, f'#{number}')} ({team})"
+                for combo in (
+                    self.move_student_combo, self.swap_a_combo, self.swap_b_combo
+                ):
+                    combo.addItem(label, number)
+            self.move_team_combo.addItem(f"Equipo {team}", index)
+
+        for combo, value in zip(combos, chosen):
+            if value is not None:
+                position = combo.findData(value)
+                if position >= 0:
+                    combo.setCurrentIndex(position)
+            combo.blockSignals(False)
+
+    def move_selected(self):
+        number = self.move_student_combo.currentData()
+        target = self.move_team_combo.currentData()
+        self._apply_edit(lambda groups: move_student(groups, number, target))
+
+    def swap_selected(self):
+        first = self.swap_a_combo.currentData()
+        second = self.swap_b_combo.currentData()
+        self._apply_edit(lambda groups: swap_students(groups, first, second))
+
+    def _apply_edit(self, edit):
+        if not self.proposal:
+            return
+        if self.confirmed:
+            self._update_proposal_text(
+                note="Estos grupos ya están confirmados. Para cambiarlos, "
+                "crea o mezcla de nuevo."
+            )
+            return
+        try:
+            new_groups = edit(self.proposal)
+        except ValueError as error:
+            self._update_proposal_text(note=f"No se hizo el cambio: {error}")
+            return
+        if new_groups == self.proposal:
+            self._update_proposal_text(note="Ese cambio no modifica nada.")
+            return
+        self.proposal = new_groups
+        self._populate_move_controls()
+        self._update_proposal_text()
+        self.display.show_groups(self._named_groups())
 
     # ---------- cierre ----------
 

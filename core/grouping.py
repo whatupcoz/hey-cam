@@ -212,7 +212,7 @@ def generate_groups(
     if count < 1 or count > len(numbers):
         raise ValueError("El número de grupos debe estar entre 1 y la cantidad de estudiantes.")
     sizes = group_sizes(len(numbers), count)
-    
+
     problems = check_feasibility(levels, sizes) if enforce_rules else []
     if problems:
         return GroupingResult([], problems)
@@ -233,3 +233,41 @@ def generate_groups(
     pool = [item for item in candidates if item[0] <= best + tolerance]
     score, groups = rng.choice(pool)  # al azar entre los casi mejores
     return GroupingResult([sorted(group) for group in groups], [], score)
+
+def move_student(groups, number, target_index):
+    """Pasa a un estudiante a otro equipo. Devuelve un reparto nuevo; el
+    original no se modifica. Un equipo no puede quedarse vacío."""
+    if not 0 <= target_index < len(groups):
+        raise ValueError("Ese equipo no existe.")
+    source = next((i for i, group in enumerate(groups) if number in group), None)
+    if source is None:
+        raise ValueError("Ese estudiante no está en el reparto.")
+    result = [list(group) for group in groups]
+    if source == target_index:
+        return result
+    if len(groups[source]) == 1:
+        raise ValueError("Ese equipo se quedaría vacío.")
+    result[source].remove(number)
+    result[target_index].append(number)
+    result[target_index].sort()
+    return result
+
+
+def swap_students(groups, first, second):
+    """Intercambia de equipo a dos estudiantes. Devuelve un reparto nuevo."""
+    if first == second:
+        raise ValueError("Elige a dos estudiantes distintos.")
+    a = next((i for i, group in enumerate(groups) if first in group), None)
+    b = next((i for i, group in enumerate(groups) if second in group), None)
+    if a is None or b is None:
+        raise ValueError("Ese estudiante no está en el reparto.")
+    result = [list(group) for group in groups]
+    if a == b:
+        return result
+    result[a].remove(first)
+    result[b].remove(second)
+    result[a].append(second)
+    result[b].append(first)
+    result[a].sort()
+    result[b].sort()
+    return result

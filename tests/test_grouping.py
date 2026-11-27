@@ -10,6 +10,8 @@ from core.grouping import (
     group_count,
     group_sizes,
     pair_penalties,
+    move_student,
+    swap_students,
     violations,
 )
 
@@ -143,7 +145,7 @@ class ExplicitGroupCountTests(unittest.TestCase):
     def test_group_total_must_fit_the_students(self):
         with self.assertRaises(ValueError):
             generate_groups(too_many_low_levels(), 3, group_total=13)
-            
+
 class HistoryTests(unittest.TestCase):
     def test_pair_penalties_weigh_recent_classes_more(self):
         history = [[[1, 2], [3, 4]], [[1, 2], [3, 5]]]  # del más antiguo al reciente
@@ -188,6 +190,54 @@ class HistoryTests(unittest.TestCase):
         second = generate_groups(levels, 3, rng=random.Random(7), tries=100)
         self.assertEqual(first.groups, second.groups)
 
+class ManualEditTests(unittest.TestCase):
+    GROUPS = [[1, 2, 3], [4, 5, 6], [7, 8]]
+
+    def test_move_student_changes_only_that_student(self):
+        result = move_student(self.GROUPS, 2, 2)
+        self.assertEqual(result, [[1, 3], [4, 5, 6], [2, 7, 8]])
+
+    def test_edits_do_not_modify_the_original(self):
+        original = [list(group) for group in self.GROUPS]
+        move_student(self.GROUPS, 2, 2)
+        swap_students(self.GROUPS, 1, 4)
+        self.assertEqual(self.GROUPS, original)
+
+    def test_a_group_cannot_be_left_empty(self):
+        with self.assertRaises(ValueError):
+            move_student([[1], [2, 3]], 1, 1)
+
+    def test_move_rejects_unknown_student_or_group(self):
+        with self.assertRaises(ValueError):
+            move_student(self.GROUPS, 99, 0)
+        with self.assertRaises(ValueError):
+            move_student(self.GROUPS, 1, 5)
+        with self.assertRaises(ValueError):
+            move_student(self.GROUPS, 1, -1)
+
+    def test_moving_to_the_same_group_changes_nothing(self):
+        self.assertEqual(move_student(self.GROUPS, 1, 0), self.GROUPS)
+
+    def test_swap_keeps_group_sizes(self):
+        result = swap_students(self.GROUPS, 1, 7)
+        self.assertEqual(result, [[2, 3, 7], [4, 5, 6], [1, 8]])
+        self.assertEqual([len(group) for group in result], [3, 3, 2])
+
+    def test_swap_inside_the_same_group_changes_nothing(self):
+        self.assertEqual(swap_students(self.GROUPS, 1, 2), self.GROUPS)
+
+    def test_swap_rejects_bad_input(self):
+        with self.assertRaises(ValueError):
+            swap_students(self.GROUPS, 1, 1)
+        with self.assertRaises(ValueError):
+            swap_students(self.GROUPS, 1, 99)
+
+    def test_a_manual_move_can_break_a_rule_and_violations_report_it(self):
+        levels = {1: HIGH, 2: LOW, 3: NONE, 4: LOW, 5: HIGH, 6: NONE, 7: MEDIUM, 8: NONE}
+        groups = [[1, 2, 3], [4, 5, 6], [7, 8]]
+        self.assertEqual(violations(groups, levels), [])
+        moved = move_student(groups, 4, 0)  # un estudiante de nivel bajo al equipo 0
+        self.assertEqual(violations(moved, levels), [(0, "two_low")])
 
 class InputTests(unittest.TestCase):
     def test_unknown_level_is_rejected(self):
