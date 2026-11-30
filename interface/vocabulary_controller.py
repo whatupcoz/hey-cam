@@ -1,16 +1,41 @@
+from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QMessageBox
 
+from interface.background_task import run_in_background
 from interface.vocabulary_display import VocabularyDisplay
 from interface.vocabulary_panel import VocabularyPanel
+from modules.vocabulary.auto_flow import AutoWordFlow
+from modules.vocabulary.auto_lookup import clear_pending
+from modules.vocabulary.gemini_provider import ENV_NAME as GEMINI_ENV_NAME
+from modules.vocabulary.gemini_provider import GeminiProvider
+from modules.vocabulary.gemini_provider import default_key_path as gemini_key_path
 from modules.vocabulary.image_search import fetch_image, search_with_previews
 from modules.vocabulary.pixabay_key import KeyStore
 from modules.vocabulary.pixabay_provider import PixabayProvider
 from modules.vocabulary.vocabulary_library import LibraryError, VocabularyLibrary
 
 
+class _Timer:
+    """Un temporizador de una sola vez que se puede cancelar."""
+
+    def __init__(self, milliseconds, callback):
+        self._timer = QTimer()
+        self._timer.setSingleShot(True)
+        self._timer.timeout.connect(callback)
+        self._timer.start(milliseconds)
+
+    def stop(self):
+        self._timer.stop()
+
+
+def _schedule(milliseconds, callback):
+    return _Timer(milliseconds, callback)
+
+
 class VocabularyController:
     """Abre y cierra el vocabulario: la biblioteca, las ventanas para la clase,
-    la búsqueda de imágenes y el panel privado del profesor.
+    la búsqueda de imágenes, las definiciones automáticas y el panel privado
+    del profesor.
 
     Todo se crea la primera vez que se necesita, así que no suma nada al
     arranque de Hey Cam si no se usa, y un problema con la biblioteca no afecta
@@ -23,6 +48,8 @@ class VocabularyController:
         self.library = None
         self.display = None
         self.panel = None
+        self.flow = None
+        self._pending_folder = None
 
     def _ensure(self):
         """Crea todo la primera vez. Devuelve False si no se pudo."""
@@ -40,18 +67,45 @@ class VocabularyController:
             self.display.set_ambient_position(saved["cx"], saved["top"])
         self.display.on_ambient_moved = self._remember_position
 
-        # La clave vive en un archivo del computador (o en la variable de
-        # entorno PIXABAY_API_KEY): nunca en el código ni en Git
-        key_store = KeyStore()
-        provider = PixabayProvider(key_store.get, self.library.folder / "api_cache")
+        # Las claves viven en archivos del computador (o en variables de
+        # entorno): nunca en el código ni en Git
+        pixabay_keys = KeyStore()
+        gemini_keys = KeyStore(gemini_key_path(), env_name=GEMINI_ENV_NAME)
+        pixabay = PixabayProvider(pixabay_keys.get, self.library.folder / "api_cache")
+        gemini = GeminiProvider(gemini_keys.get)
 
-        def search(word, meaning):
-            return search_with_previews(provider, word, meaning)
+        # Las imágenes de palabras que todavía no se guardan viven aquí
+        self._pending_folder = self.library.folder / "pending"
+        clear_pending(self._pending_folder)  # restos de una ejecución anterior
 
+        def search_previews(word, meaning):
+            return search_with_previews(pixabay, word, meaning)
+
+        self.flow = AutoWordFlow(
+            self.library,
+            self.display,
+            pixabay.search,
+            gemini.define,
+            fetch_image,
+            self._pending_folder,
+            run_in_background,
+            _schedule,
+            on_status=self._report,
+        )
         self.panel = VocabularyPanel(
-            self.library, self.display, key_store, search, fetch_image
+            self.library,
+            self.display,
+            pixabay_keys,
+            search_previews,
+            fetch_image,
+            flow=self.flow,
+            gemini_key_store=gemini_keys,
         )
         return True
+
+    def _report(self, text, error=False):
+        if self.panel is not None:
+            self.panel.report(text, error)
 
     def _remember_position(self, cx, top):
         self._settings.set("vocabulary_widget", {"cx": cx, "top": top})
@@ -63,12 +117,18 @@ class VocabularyController:
             self.panel.show_panel()
 
     def close(self):
+        if self.flow is not None:
+            self.flow.close()
         if self.panel is not None:
             self.panel.close()
         if self.display is not None:
             self.display.shutdown()
+        if self._pending_folder is not None:
+            clear_pending(self._pending_folder)
         if self.library is not None:
             self.library.close()
+        self.flow = None
         self.panel = None
         self.display = None
         self.library = None
+        self._pending_folder = None

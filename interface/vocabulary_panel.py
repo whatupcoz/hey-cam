@@ -2,6 +2,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QTimer, Qt
 from PySide6.QtWidgets import (
+    QCheckBox,
     QDialog,
     QFileDialog,
     QHBoxLayout,
@@ -45,6 +46,7 @@ QLabel#message {
     padding: 8px;
 }
 QLabel#section { font-weight: bold; font-size: 14px; }
+QCheckBox { color: #12263A; font-size: 13px; }
 QLineEdit, QPlainTextEdit, QListWidget {
     background-color: #FFFFFF;
     color: #12263A;
@@ -79,38 +81,110 @@ def _error_text(error):
     return "Ocurrió un error inesperado al buscar la imagen."
 
 
+class KeySection:
+    """La sección de un servicio con clave (Pixabay, Gemini...): su estado, un
+    campo para pegarla y los botones para guardarla o borrarla. Solo muestra la
+    clave enmascarada."""
+
+    def __init__(self, panel, title, store, empty_text, placeholder):
+        self._panel = panel
+        self._store = store
+        self._empty_text = empty_text
+
+        self.title = panel._section(title)
+        self.status = QLabel("")
+        self.status.setTextFormat(Qt.PlainText)
+        self.status.setWordWrap(True)
+
+        self.edit = QLineEdit()
+        self.edit.setEchoMode(QLineEdit.EchoMode.Password)
+        self.edit.setPlaceholderText(placeholder)
+        self.edit.returnPressed.connect(self.save)
+
+        self.row = QHBoxLayout()
+        self.row.addWidget(self.edit, 1)
+        self.row.addWidget(panel._button("Guardar clave", self.save))
+        self.row.addWidget(panel._button("Borrar clave", self.clear))
+        self.update_status()
+
+    def update_status(self):
+        source = self._store.source()
+        key = self._store.get()
+        if source == "file":
+            text = f"Clave guardada en este computador: {mask(key)}"
+        elif source == "environment":
+            text = f"Se está usando la clave de una variable de entorno: {mask(key)}"
+        else:
+            text = self._empty_text
+        self.status.setText(text)
+
+    def save(self):
+        try:
+            self._store.save(self.edit.text())
+        except KeyStoreError as error:
+            self._panel._say(str(error), error=True)
+            return
+        self.edit.clear()
+        self.update_status()
+        self._panel._say("Clave guardada en este computador.")
+
+    def clear(self):
+        try:
+            self._store.clear()
+        except KeyStoreError as error:
+            self._panel._say(str(error), error=True)
+            return
+        self.edit.clear()
+        self.update_status()
+        self._panel._say("Se borró la clave guardada.")
+
+
 class VocabularyPanel(QWidget):
     """Panel privado del profesor para el vocabulario: buscar o agregar una
     palabra, manejar la clase de hoy y ver la biblioteca. Se abre en la
     pantalla que no es la del aula.
 
-    key_store, search y fetch son opcionales: con ellos aparecen el botón
-    "Buscar en Pixabay" y la sección de la clave; sin ellos el panel funciona
-    solo con imágenes del computador.
-        search(palabra, sentido) -> lista de Preview
-        fetch(candidato) -> (bytes, extensión)
+    Todo lo que sigue es opcional:
+        key_store, search, fetch: la búsqueda de imágenes en Pixabay
+            search(palabra, sentido) -> lista de Preview
+            fetch(candidato) -> (bytes, extensión)
+        gemini_key_store: la sección de la clave de Gemini
+        flow: el modo automático (una palabra nueva se arma sola); sin él, el
+            panel funciona con el formulario de siempre
     """
 
-    def __init__(self, library, display, key_store=None, search=None, fetch=None):
+    def __init__(
+        self,
+        library,
+        display,
+        key_store=None,
+        search=None,
+        fetch=None,
+        flow=None,
+        gemini_key_store=None,
+    ):
         super().__init__()
         self.library = library
         self.display = display
         self.key_store = key_store
+        self.gemini_key_store = gemini_key_store
+        self.flow = flow
         self._search = search
         self._fetch = fetch
         self._entries = {}              # id -> entrada de la biblioteca
         self._pending = ("", "")        # palabra y sentido del formulario abierto
         self._image_source = ""         # imagen del computador elegida
         self._pixabay_choice = None     # (bytes, extensión, candidato) de Pixabay
-        self._busy = False              # buscando o descargando
+        self._busy = False              # buscando o descargando en el formulario
         self._token = 0                 # para ignorar resultados que llegan tarde
         self._placed = False
+        self.key_sections = []
 
         self.setObjectName("vocabPanel")
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.setWindowTitle("Hey Cam - Vocabulario (privado)")
         self.setStyleSheet(STYLE)
-        self.resize(560, 760)
+        self.resize(560, 800)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(16, 14, 16, 14)
@@ -130,6 +204,14 @@ class VocabularyPanel(QWidget):
         lookup.addWidget(self._button("Mostrar", self.lookup, primary=True))
         root.addLayout(lookup)
 
+        self.auto_check = QCheckBox(
+            "Modo automático: las palabras nuevas se arman solas "
+            "(imagen, definición y ejemplo)"
+        )
+        self.auto_check.setChecked(True)
+        self.auto_check.setVisible(self.flow is not None)
+        root.addWidget(self.auto_check)
+
         self.message = QLabel("")
         self.message.setObjectName("message")
         self.message.setTextFormat(Qt.PlainText)
@@ -148,13 +230,18 @@ class VocabularyPanel(QWidget):
         root.addWidget(self.session_label)
 
         display = self.display
+        first_row = [
+            ("◀ Anterior", display.previous),
+            ("Siguiente ▶", display.next),
+            ("Repetir", display.repeat),
+        ]
+        if self.flow is not None:
+            first_row.append(("Cambiar imagen", self.change_image))
+            first_row.append(("Quitar la actual", self.remove_word))
+        else:
+            first_row.append(("Quitar la actual", display.remove))
         for buttons in (
-            (
-                ("◀ Anterior", display.previous),
-                ("Siguiente ▶", display.next),
-                ("Repetir", display.repeat),
-                ("Quitar la actual", display.remove),
-            ),
+            first_row,
             (
                 ("Pausa", display.pause),
                 ("Reanudar", display.resume),
@@ -183,23 +270,23 @@ class VocabularyPanel(QWidget):
         row.addStretch()
         root.addLayout(row)
 
-        # ---- la clave de Pixabay ----
+        # ---- las claves ----
         if self.key_store is not None:
-            root.addWidget(self._section("Clave de Pixabay"))
-            self.key_status = QLabel("")
-            self.key_status.setTextFormat(Qt.PlainText)
-            self.key_status.setWordWrap(True)
-            root.addWidget(self.key_status)
-            key_row = QHBoxLayout()
-            self.key_edit = QLineEdit()
-            self.key_edit.setEchoMode(QLineEdit.EchoMode.Password)
-            self.key_edit.setPlaceholderText("Pega aquí tu clave de Pixabay")
-            self.key_edit.returnPressed.connect(self.save_key)
-            key_row.addWidget(self.key_edit, 1)
-            key_row.addWidget(self._button("Guardar clave", self.save_key))
-            key_row.addWidget(self._button("Borrar clave", self.clear_key))
-            root.addLayout(key_row)
-            self._update_key_status()
+            self._add_key_section(
+                root,
+                "Clave de Pixabay (imágenes)",
+                self.key_store,
+                "Todavía no hay clave: sin ella no se pueden buscar imágenes.",
+                "Pega aquí tu clave de Pixabay",
+            )
+        if self.gemini_key_store is not None:
+            self._add_key_section(
+                root,
+                "Clave de Gemini (definiciones y ejemplos)",
+                self.gemini_key_store,
+                "Todavía no hay clave: sin ella no se pueden armar definiciones solas.",
+                "Pega aquí tu clave de Gemini",
+            )
 
         self._timer = QTimer(self)
         self._timer.setInterval(400)
@@ -218,6 +305,13 @@ class VocabularyPanel(QWidget):
             button.setObjectName("primary")
         button.clicked.connect(lambda checked=False: handler())
         return button
+
+    def _add_key_section(self, root, title, store, empty_text, placeholder):
+        section = KeySection(self, title, store, empty_text, placeholder)
+        root.addWidget(section.title)
+        root.addWidget(section.status)
+        root.addLayout(section.row)
+        self.key_sections.append(section)
 
     def _build_form(self):
         box = QWidget()
@@ -269,6 +363,24 @@ class VocabularyPanel(QWidget):
         self.message.setStyleSheet(ERROR_STYLE if error else "")
         self.message.setVisible(bool(text))
 
+    def report(self, text, error=False):
+        """Aviso de algo que terminó más tarde (por ejemplo, una palabra que se
+        armó sola). También pone al día la lista de la biblioteca, por si se
+        guardó o se borró algo."""
+        self._say(text, error)
+        self._refresh_library()
+
+    # ---------- modo automático ----------
+
+    def change_image(self):
+        if self.flow is not None:
+            self._say(self.flow.change_image())
+
+    def remove_word(self):
+        if self.flow is not None:
+            self._say(self.flow.remove_word())
+            self._refresh_library()
+
     # ---------- buscar y mostrar ----------
 
     def lookup(self):
@@ -288,7 +400,13 @@ class VocabularyPanel(QWidget):
             matches = [exact] if exact else self.library.find(word)
 
         if not matches:
-            self._open_form(word, meaning)
+            if self.flow is not None and self.auto_check.isChecked():
+                self._say(self.flow.show_word(word, meaning))
+                if self.flow.busy:  # empezó a armarse: se vacían los campos
+                    self.word_edit.clear()
+                    self.meaning_edit.clear()
+            else:
+                self._open_form(word, meaning)
         elif len(matches) == 1:
             self._show_entry(matches[0])
         else:
@@ -344,7 +462,7 @@ class VocabularyPanel(QWidget):
             self._pixabay_choice = None
             self.image_label.setText(Path(path).name)
 
-    # ---------- buscar la imagen en Pixabay ----------
+    # ---------- buscar la imagen en Pixabay (formulario manual) ----------
 
     def search_images(self):
         word, meaning = self._pending
@@ -416,7 +534,7 @@ class VocabularyPanel(QWidget):
             "«Guardar y mostrar»."
         )
 
-    # ---------- guardar la palabra nueva ----------
+    # ---------- guardar la palabra nueva (formulario manual) ----------
 
     def save_form(self):
         word, meaning = self._pending
@@ -501,48 +619,6 @@ class VocabularyPanel(QWidget):
         self._refresh_library()
         self._say(f"Se borró «{_label_of(entry)}» de la biblioteca.")
 
-    # ---------- la clave de Pixabay ----------
-
-    def _update_key_status(self):
-        if self.key_store is None:
-            return
-        source = self.key_store.source()
-        key = self.key_store.get()
-        if source == "file":
-            text = f"Clave guardada en este computador: {mask(key)}"
-        elif source == "environment":
-            text = (
-                "Se está usando la clave de la variable de entorno "
-                f"PIXABAY_API_KEY: {mask(key)}"
-            )
-        else:
-            text = "Todavía no hay clave: sin ella no se pueden buscar imágenes."
-        self.key_status.setText(text)
-
-    def save_key(self):
-        if self.key_store is None:
-            return
-        try:
-            self.key_store.save(self.key_edit.text())
-        except KeyStoreError as error:
-            self._say(str(error), error=True)
-            return
-        self.key_edit.clear()
-        self._update_key_status()
-        self._say("Clave guardada en este computador.")
-
-    def clear_key(self):
-        if self.key_store is None:
-            return
-        try:
-            self.key_store.clear()
-        except KeyStoreError as error:
-            self._say(str(error), error=True)
-            return
-        self.key_edit.clear()
-        self._update_key_status()
-        self._say("Se borró la clave guardada.")
-
     # ---------- la clase de hoy ----------
 
     def _update_session(self):
@@ -562,10 +638,11 @@ class VocabularyPanel(QWidget):
 
     def show_panel(self):
         self._refresh_library()
-        self._update_key_status()
+        for section in self.key_sections:
+            section.update_status()
         if not self._placed:
             area = private_screen().availableGeometry()
-            self.resize(560, min(760, area.height() - 80))
+            self.resize(560, min(800, area.height() - 80))
             self.move(
                 area.center().x() - self.width() // 2,
                 area.center().y() - self.height() // 2,
