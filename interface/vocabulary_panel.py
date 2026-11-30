@@ -2,6 +2,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QTimer, Qt
 from PySide6.QtWidgets import (
+    QDialog,
     QFileDialog,
     QHBoxLayout,
     QLabel,
@@ -15,7 +16,13 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from interface.background_task import run_in_background
+from interface.image_picker import ImagePicker
 from interface.screens import private_screen
+from modules.vocabulary.image_download import DownloadError
+from modules.vocabulary.image_search import library_fields
+from modules.vocabulary.pixabay_key import KeyStoreError, mask
+from modules.vocabulary.pixabay_provider import ImageSearchError
 from modules.vocabulary.vocabulary_library import LibraryError
 
 IMAGE_FILTER = "Imágenes (*.png *.jpg *.jpeg *.webp *.bmp *.gif)"
@@ -54,6 +61,7 @@ QPushButton {
     padding: 7px 12px;
 }
 QPushButton:hover { background-color: #D6CDB6; }
+QPushButton:disabled { color: #9A9484; }
 QPushButton#primary { background-color: #1F8A8A; color: #FAF6EC; font-weight: bold; }
 QPushButton#primary:hover { background-color: #187272; }
 """
@@ -63,25 +71,46 @@ def _label_of(entry):
     return entry.word if not entry.meaning else f"{entry.word} — {entry.meaning}"
 
 
+def _error_text(error):
+    """El mensaje para el profesor. Los errores conocidos ya traen un texto
+    claro; de cualquier otro no se muestra ningún detalle."""
+    if isinstance(error, (ImageSearchError, DownloadError)):
+        return str(error)
+    return "Ocurrió un error inesperado al buscar la imagen."
+
+
 class VocabularyPanel(QWidget):
     """Panel privado del profesor para el vocabulario: buscar o agregar una
     palabra, manejar la clase de hoy y ver la biblioteca. Se abre en la
-    pantalla que no es la del aula."""
+    pantalla que no es la del aula.
 
-    def __init__(self, library, display):
+    key_store, search y fetch son opcionales: con ellos aparecen el botón
+    "Buscar en Pixabay" y la sección de la clave; sin ellos el panel funciona
+    solo con imágenes del computador.
+        search(palabra, sentido) -> lista de Preview
+        fetch(candidato) -> (bytes, extensión)
+    """
+
+    def __init__(self, library, display, key_store=None, search=None, fetch=None):
         super().__init__()
         self.library = library
         self.display = display
+        self.key_store = key_store
+        self._search = search
+        self._fetch = fetch
         self._entries = {}              # id -> entrada de la biblioteca
         self._pending = ("", "")        # palabra y sentido del formulario abierto
-        self._image_source = ""         # imagen elegida en el formulario
+        self._image_source = ""         # imagen del computador elegida
+        self._pixabay_choice = None     # (bytes, extensión, candidato) de Pixabay
+        self._busy = False              # buscando o descargando
+        self._token = 0                 # para ignorar resultados que llegan tarde
         self._placed = False
 
         self.setObjectName("vocabPanel")
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.setWindowTitle("Hey Cam - Vocabulario (privado)")
         self.setStyleSheet(STYLE)
-        self.resize(560, 720)
+        self.resize(560, 760)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(16, 14, 16, 14)
@@ -154,6 +183,24 @@ class VocabularyPanel(QWidget):
         row.addStretch()
         root.addLayout(row)
 
+        # ---- la clave de Pixabay ----
+        if self.key_store is not None:
+            root.addWidget(self._section("Clave de Pixabay"))
+            self.key_status = QLabel("")
+            self.key_status.setTextFormat(Qt.PlainText)
+            self.key_status.setWordWrap(True)
+            root.addWidget(self.key_status)
+            key_row = QHBoxLayout()
+            self.key_edit = QLineEdit()
+            self.key_edit.setEchoMode(QLineEdit.EchoMode.Password)
+            self.key_edit.setPlaceholderText("Pega aquí tu clave de Pixabay")
+            self.key_edit.returnPressed.connect(self.save_key)
+            key_row.addWidget(self.key_edit, 1)
+            key_row.addWidget(self._button("Guardar clave", self.save_key))
+            key_row.addWidget(self._button("Borrar clave", self.clear_key))
+            root.addLayout(key_row)
+            self._update_key_status()
+
         self._timer = QTimer(self)
         self._timer.setInterval(400)
         self._timer.timeout.connect(self._update_session)
@@ -193,6 +240,11 @@ class VocabularyPanel(QWidget):
         layout.addWidget(self.example_edit)
 
         image_row = QHBoxLayout()
+        self.pixabay_button = self._button("Buscar en Pixabay", self.search_images)
+        self.pixabay_button.setVisible(
+            self._search is not None and self._fetch is not None
+        )
+        image_row.addWidget(self.pixabay_button)
         image_row.addWidget(self._button("Elegir imagen...", self.choose_image))
         self.image_label = QLabel("Sin imagen")
         self.image_label.setTextFormat(Qt.PlainText)
@@ -258,6 +310,7 @@ class VocabularyPanel(QWidget):
     def _open_form(self, word, meaning):
         self._pending = (word, meaning)
         self._image_source = ""
+        self._pixabay_choice = None
         self.image_label.setText("Sin imagen")
         self.definition_edit.clear()
         self.example_edit.clear()
@@ -273,6 +326,14 @@ class VocabularyPanel(QWidget):
     def _hide_form(self):
         self.form.hide()
         self._pending = ("", "")
+        self._pixabay_choice = None
+        # Lo que esté buscándose o descargándose ya no importa
+        self._token += 1
+        self._finish_busy()
+
+    def _finish_busy(self):
+        self._busy = False
+        self.pixabay_button.setEnabled(True)
 
     def choose_image(self):
         path, _ = QFileDialog.getOpenFileName(
@@ -280,28 +341,106 @@ class VocabularyPanel(QWidget):
         )
         if path:
             self._image_source = path
+            self._pixabay_choice = None
             self.image_label.setText(Path(path).name)
+
+    # ---------- buscar la imagen en Pixabay ----------
+
+    def search_images(self):
+        word, meaning = self._pending
+        if not word or self._busy or self._search is None or self._fetch is None:
+            return
+        self._busy = True
+        self._token += 1
+        token = self._token
+        self.pixabay_button.setEnabled(False)
+        self._say(f"Buscando imágenes de «{word}»...")
+        search = self._search
+        run_in_background(
+            lambda: search(word, meaning),
+            lambda result, error: self._on_search_done(token, word, result, error),
+        )
+
+    def _on_search_done(self, token, word, result, error):
+        if token != self._token:
+            return  # se canceló el formulario o se empezó otra cosa
+        self._finish_busy()
+        if error is not None:
+            self._say(_error_text(error), error=True)
+            return
+        if not result:
+            self._say(
+                f"No se encontraron imágenes para «{word}». Prueba con otra "
+                "palabra o elige una imagen de tu computador."
+            )
+            return
+
+        picker = ImagePicker(self, result, word)
+        accepted = picker.exec() == QDialog.DialogCode.Accepted
+        candidate = picker.selected_candidate() if accepted else None
+        if candidate is None:
+            self._say("No se eligió ninguna imagen.")
+            return
+        self._download(candidate)
+
+    def _download(self, candidate):
+        self._busy = True
+        self._token += 1
+        token = self._token
+        self.pixabay_button.setEnabled(False)
+        self._say("Descargando la imagen...")
+        fetch = self._fetch
+        run_in_background(
+            lambda: fetch(candidate),
+            lambda result, error: self._on_download_done(
+                token, candidate, result, error
+            ),
+        )
+
+    def _on_download_done(self, token, candidate, result, error):
+        if token != self._token:
+            return
+        self._finish_busy()
+        if error is not None:
+            self._say(_error_text(error), error=True)
+            return
+        data, extension = result
+        self._pixabay_choice = (data, extension, candidate)
+        self._image_source = ""
+        author = candidate.author
+        self.image_label.setText(
+            f"Pixabay · foto de {author}" if author else "Pixabay"
+        )
+        self._say(
+            "Imagen lista. Revisa la definición y el ejemplo, y pulsa "
+            "«Guardar y mostrar»."
+        )
+
+    # ---------- guardar la palabra nueva ----------
 
     def save_form(self):
         word, meaning = self._pending
         if not word:
             return
+        if self._busy:
+            self._say("Espera a que termine la búsqueda o la descarga.", error=True)
+            return
         definition = " ".join(self.definition_edit.toPlainText().split())
         example = " ".join(self.example_edit.toPlainText().split())
         try:
-            image_file, provider, license_info = "", "", ""
-            if self._image_source:
+            image_file, fields = "", {}
+            if self._pixabay_choice is not None:
+                data, extension, candidate = self._pixabay_choice
+                image_file = self.library.import_image_data(data, extension, word)
+                fields = library_fields(candidate)
+            elif self._image_source:
                 image_file = self.library.import_image(self._image_source, word)
-                provider = "local"
-                license_info = "Imagen elegida por el profesor"
+                fields = {
+                    "provider": "local",
+                    "license_info": "Imagen elegida por el profesor",
+                }
             entry = self.library.save(
-                word,
-                meaning,
-                definition,
-                example,
-                image_file=image_file,
-                provider=provider,
-                license_info=license_info,
+                word, meaning, definition, example, image_file=image_file, **fields
             )
         except LibraryError as error:
             self._say(str(error), error=True)
@@ -362,6 +501,48 @@ class VocabularyPanel(QWidget):
         self._refresh_library()
         self._say(f"Se borró «{_label_of(entry)}» de la biblioteca.")
 
+    # ---------- la clave de Pixabay ----------
+
+    def _update_key_status(self):
+        if self.key_store is None:
+            return
+        source = self.key_store.source()
+        key = self.key_store.get()
+        if source == "file":
+            text = f"Clave guardada en este computador: {mask(key)}"
+        elif source == "environment":
+            text = (
+                "Se está usando la clave de la variable de entorno "
+                f"PIXABAY_API_KEY: {mask(key)}"
+            )
+        else:
+            text = "Todavía no hay clave: sin ella no se pueden buscar imágenes."
+        self.key_status.setText(text)
+
+    def save_key(self):
+        if self.key_store is None:
+            return
+        try:
+            self.key_store.save(self.key_edit.text())
+        except KeyStoreError as error:
+            self._say(str(error), error=True)
+            return
+        self.key_edit.clear()
+        self._update_key_status()
+        self._say("Clave guardada en este computador.")
+
+    def clear_key(self):
+        if self.key_store is None:
+            return
+        try:
+            self.key_store.clear()
+        except KeyStoreError as error:
+            self._say(str(error), error=True)
+            return
+        self.key_edit.clear()
+        self._update_key_status()
+        self._say("Se borró la clave guardada.")
+
     # ---------- la clase de hoy ----------
 
     def _update_session(self):
@@ -381,9 +562,10 @@ class VocabularyPanel(QWidget):
 
     def show_panel(self):
         self._refresh_library()
+        self._update_key_status()
         if not self._placed:
             area = private_screen().availableGeometry()
-            self.resize(560, min(720, area.height() - 80))
+            self.resize(560, min(760, area.height() - 80))
             self.move(
                 area.center().x() - self.width() // 2,
                 area.center().y() - self.height() // 2,
