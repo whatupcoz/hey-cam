@@ -124,6 +124,24 @@ class VocabularySession:
         self._show_spotlight(found)
         return found
 
+    def update(self, entry):
+        """Cambia los datos de una palabra que ya está (misma palabra y mismo
+        sentido), por ejemplo su imagen, y la vuelve a mostrar en grande. Si no
+        estaba, la agrega. Devuelve su posición en la lista."""
+        if not normalize(entry.word):
+            raise ValueError("La palabra no puede estar vacía.")
+        found = next(
+            (i for i, item in enumerate(self.entries) if item.key == entry.key),
+            None,
+        )
+        if found is None:
+            self.entries.append(entry)
+            found = len(self.entries) - 1
+        else:
+            self.entries[found] = entry
+        self._show_spotlight(found)
+        return found
+
     def tick(self):
         """Hace avanzar el tiempo. Devuelve True si cambió lo que se ve."""
         now = self._clock()

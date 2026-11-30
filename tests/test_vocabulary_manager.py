@@ -256,6 +256,54 @@ class SessionTests(unittest.TestCase):
         with self.assertRaises(IndexError):
             self.session.remove(5)
 
+    def test_update_replaces_the_data_of_an_existing_word(self):
+        s = self.session
+        self.add_and_settle("a", "b")
+        updated = VocabEntry("A", "new definition", "new example", "new.png")
+        self.assertEqual(s.update(updated), 0)
+        self.assertEqual(s.words(), ["A", "b"])
+        self.assertEqual(s.entries[0], updated)
+        self.assertEqual(s.phase, SPOTLIGHT)
+        self.assertEqual(s.index, 0)
+        self.assertEqual(s.previous_index, 1)
+        self.assertEqual(s.change_kind, "spotlight")
+
+    def test_update_adds_a_word_that_is_not_there(self):
+        s = self.session
+        self.assertEqual(s.update(entry("z")), 0)
+        self.assertEqual(s.words(), ["z"])
+        self.assertEqual(s.phase, SPOTLIGHT)
+
+    def test_update_matches_by_word_and_meaning(self):
+        s = self.session
+        s.add(entry("bank", "money"))
+        s.add(entry("bank", "river"))
+        updated = VocabEntry("bank", "new definition", "", "", "river")
+        self.assertEqual(s.update(updated), 1)
+        self.assertEqual(len(s.entries), 2)
+        self.assertEqual(s.entries[1].definition, "new definition")
+        self.assertEqual(s.entries[0].definition, "Definition of bank")
+
+    def test_update_pauses_rotation_like_add(self):
+        s = self.session
+        self.add_and_settle("a", "b")
+        s.update(VocabEntry("a", "new definition"))
+        self.clock.advance(9.9)
+        self.assertFalse(s.tick())  # sigue la tarjeta grande: no rota
+        self.assertEqual(s.index, 0)
+        self.clock.advance(0.2)
+        self.assertTrue(s.tick())
+        self.assertEqual(s.phase, AMBIENT)
+        self.assertEqual(s.index, 0)
+
+    def test_update_rejects_an_empty_word(self):
+        s = self.session
+        self.add_and_settle("a")
+        with self.assertRaises(ValueError):
+            s.update(VocabEntry("   "))
+        self.assertEqual(s.words(), ["a"])
+        self.assertEqual(s.phase, AMBIENT)
+
     def test_a_new_session_clears_everything(self):
         s = self.session
         self.add_and_settle("a", "b")
