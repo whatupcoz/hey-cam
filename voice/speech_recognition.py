@@ -27,6 +27,14 @@ class CommandRecognizer:
                 f"No se pudo cargar el modelo de voz en '{model_path}': {error}"
             ) from error
 
+    def knows_word(self, word):
+        """True si el modelo de voz conoce la palabra. Si no la conoce, no se
+        podría reconocer aunque estuviera en la lista de frases."""
+        try:
+            return self._model.vosk_model_find_word(word) >= 0
+        except Exception:
+            return True  # ante la duda, la palabra no se descarta
+
     def listen_once(self, device_index, timeout=5.0):
         """Escucha un comando. Devuelve (texto, Command o None).
 
