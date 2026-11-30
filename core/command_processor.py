@@ -1,3 +1,4 @@
+import re
 from dataclasses import dataclass
 
 
@@ -8,6 +9,7 @@ class Command:
     action: str      # por ejemplo "timer.start"
     value: int = 0   # segundos, cantidad o tamaño, cuando la acción lo necesita
     target: int = 0  # número de estudiante, cuando la acción lo necesita
+    text: str = ""   # una palabra, cuando la acción lo necesita
 
 
 # Frases principales de la lista blanca.
@@ -74,12 +76,12 @@ GROUP_SIZES = {"two": 2, "three": 3, "four": 4, "five": 5, "six": 6}
 
 _tracker_commands = {}
 
-
 # Mismo orden que los colores de los equipos en interface/groups_display.py
 TEAM_COLOR_NAMES = [
     "blue", "green", "orange", "purple", "red",
     "yellow", "turquoise", "pink", "gray",
 ]
+
 
 def group_commands():
     """Frases para crear y manejar los grupos."""
@@ -97,6 +99,7 @@ def group_commands():
         commands[f"show me {color} team"] = Command("groups.team", position)
         commands[f"display {color} team"] = Command("groups.team", position)
     return commands
+
 
 def tracker_commands(numbers):
     """Frases de tickets, congelamientos y grupos para los estudiantes dados.
@@ -128,6 +131,63 @@ def set_tracker_students(numbers):
     _tracker_commands = tracker_commands(list(numbers))
 
 
+# ---------- comandos del vocabulario (dependen de las palabras) ----------
+
+MAX_VOCABULARY_WORDS = 300  # tope para que la lista de voz no crezca sin control
+VOCABULARY_WORD = re.compile(r"[a-z][a-z' -]{0,39}")
+
+VOCABULARY_CONTROLS = {
+    "next word": Command("vocabulary.next"),
+    "previous word": Command("vocabulary.previous"),
+    "pause vocabulary": Command("vocabulary.pause"),
+    "resume vocabulary": Command("vocabulary.resume"),
+    "hide definitions": Command("vocabulary.compact"),
+    "show definitions": Command("vocabulary.full"),
+    "repeat the example": Command("vocabulary.repeat"),
+    "change image": Command("vocabulary.change_image"),
+    "remove word": Command("vocabulary.remove"),
+}
+
+_vocabulary_commands = {}
+
+
+def clean_vocabulary_word(text):
+    """La palabra lista para la lista de voz (minúsculas, sin espacios de más,
+    solo letras, apóstrofes, guiones y espacios), o '' si no sirve."""
+    word = " ".join(str(text).lower().split())
+    return word if VOCABULARY_WORD.fullmatch(word) else ""
+
+
+def vocabulary_commands(words):
+    """Frases de vocabulario para las palabras dadas. Si no hay ninguna
+    palabra, no hay frases."""
+    clean = []
+    for word in words:
+        cleaned = clean_vocabulary_word(word)
+        if cleaned and cleaned not in clean:
+            clean.append(cleaned)
+        if len(clean) >= MAX_VOCABULARY_WORDS:
+            break
+    if not clean:
+        return {}
+
+    commands = dict(VOCABULARY_CONTROLS)
+    for word in clean:
+        command = Command("vocabulary.show", text=word)
+        commands[f"what's the meaning of {word}"] = command
+        commands[f"what is the meaning of {word}"] = command
+        commands[f"what does {word} mean"] = command
+        commands[f"define {word}"] = command
+    return commands
+
+
+def set_vocabulary_words(words):
+    """Se llama con las palabras que se pueden pedir por voz (las de la
+    biblioteca y las de la lista de la clase). Sin palabras, no hay frases."""
+    global _vocabulary_commands
+    _vocabulary_commands = vocabulary_commands(list(words))
+
+
 # ---------- reconocimiento ----------
 
 
@@ -144,12 +204,20 @@ def parse_command(text):
     command = COMMANDS.get(phrase)
     if command is not None:
         return command
-    return _tracker_commands.get(phrase)
+    command = _tracker_commands.get(phrase)
+    if command is not None:
+        return command
+    return _vocabulary_commands.get(phrase)
 
 
 def vosk_grammar():
     """Frases que se le entregan a Vosk, más [unk] para 'no es un comando'."""
-    return list(COMMANDS) + list(_tracker_commands) + ["[unk]"]
+    return (
+        list(COMMANDS)
+        + list(_tracker_commands)
+        + list(_vocabulary_commands)
+        + ["[unk]"]
+    )
 
 
 # ---------- lista de ayuda ----------
@@ -186,6 +254,18 @@ TRACKER_HELP_PATTERNS = [
     "create groups of three  (de dos a seis; o: make pairs)",
     "reshuffle the groups   /   confirm the groups",
     "display groups (o: show me the groups again)   /   hide groups",
+    "show me yellow team  (o: display yellow team; con los nueve colores)",
+]
+
+# Frases que solo existen si hay palabras de vocabulario (se muestran como ejemplo)
+VOCABULARY_HELP_PATTERNS = [
+    "what's the meaning of harbor  (o: what is the meaning of harbor, "
+    "what does harbor mean, define harbor)",
+    "next word   /   previous word",
+    "pause vocabulary   /   resume vocabulary",
+    "hide definitions   /   show definitions",
+    "repeat the example",
+    "change image   /   remove word",
 ]
 
 
@@ -216,4 +296,8 @@ def command_help():
         groups.append(("Otros", others))
 
     groups.append(("Con el seguimiento abierto", list(TRACKER_HELP_PATTERNS)))
+    groups.append(
+        ("Vocabulario (palabras de la biblioteca o de la clase)",
+         list(VOCABULARY_HELP_PATTERNS))
+    )
     return groups

@@ -5,6 +5,11 @@ from core.command_processor import (
     CANONICAL,
     COMMANDS,
     TRACKER_HELP_PATTERNS,
+    VOCABULARY_HELP_PATTERNS,
+    MAX_VOCABULARY_WORDS,
+    clean_vocabulary_word,
+    set_vocabulary_words,
+    vocabulary_commands,
     Command,
     command_help,
     normalize,
@@ -78,7 +83,10 @@ class CommandHelpTests(unittest.TestCase):
         for phrase in CANONICAL:
             matches = [e for e in shown if e == phrase or e.startswith(phrase + " (")]
             self.assertEqual(len(matches), 1, phrase)
-        self.assertEqual(len(shown), len(CANONICAL) + len(TRACKER_HELP_PATTERNS))
+        self.assertEqual(
+            len(shown),
+            len(CANONICAL) + len(TRACKER_HELP_PATTERNS) + len(VOCABULARY_HELP_PATTERNS),
+        )
 
     def test_groups_have_a_title_and_phrases(self):
         for title, phrases in command_help():
@@ -273,6 +281,131 @@ class TrackerCommandTests(unittest.TestCase):
         set_tracker_students([1])
         self.assertIsNone(parse_command("create a group of three"))
         self.assertIsNone(parse_command("create groups of seven"))
+
+class VocabularyCommandTests(unittest.TestCase):
+    def tearDown(self):
+        set_vocabulary_words([])  # que un test no afecte a los demás
+        set_tracker_students([])
+
+    def test_a_command_has_no_word_by_default(self):
+        self.assertEqual(Command("timer.start").text, "")
+
+    def test_without_words_there_are_no_vocabulary_phrases(self):
+        before = vosk_grammar()
+        self.assertIsNone(parse_command("next word"))
+        self.assertIsNone(parse_command("what's the meaning of harbor"))
+        set_vocabulary_words([])
+        self.assertEqual(vosk_grammar(), before)
+
+    def test_every_way_of_asking_for_a_word(self):
+        set_vocabulary_words(["harbor"])
+        expected = Command("vocabulary.show", text="harbor")
+        for phrase in (
+            "what's the meaning of harbor",
+            "what is the meaning of harbor",
+            "what does harbor mean",
+            "define harbor",
+        ):
+            self.assertEqual(parse_command(phrase), expected, phrase)
+
+    def test_only_listed_words_can_be_asked_for(self):
+        set_vocabulary_words(["harbor"])
+        self.assertIsNone(parse_command("define lantern"))
+        self.assertIsNone(parse_command("what does lantern mean"))
+
+    def test_the_control_commands(self):
+        set_vocabulary_words(["harbor"])
+        expected = {
+            "next word": "vocabulary.next",
+            "previous word": "vocabulary.previous",
+            "pause vocabulary": "vocabulary.pause",
+            "resume vocabulary": "vocabulary.resume",
+            "hide definitions": "vocabulary.compact",
+            "show definitions": "vocabulary.full",
+            "repeat the example": "vocabulary.repeat",
+            "change image": "vocabulary.change_image",
+            "remove word": "vocabulary.remove",
+        }
+        for phrase, action in expected.items():
+            self.assertEqual(parse_command(phrase), Command(action), phrase)
+
+    def test_clean_vocabulary_word(self):
+        self.assertEqual(clean_vocabulary_word("  Harbor "), "harbor")
+        self.assertEqual(clean_vocabulary_word("Ice   Cream"), "ice cream")
+        self.assertEqual(clean_vocabulary_word("don't"), "don't")
+        self.assertEqual(clean_vocabulary_word("well-known"), "well-known")
+        self.assertEqual(clean_vocabulary_word("a" * 40), "a" * 40)
+        for bad in (
+            "", "   ", "123", "harbor!", "1harbor", "-harbor", "ñandú",
+            "a" * 41, "a;b",
+        ):
+            self.assertEqual(clean_vocabulary_word(bad), "", repr(bad))
+
+    def test_duplicates_are_ignored(self):
+        commands = vocabulary_commands(["harbor", "Harbor", " harbor "])
+        self.assertEqual(len([p for p in commands if p.startswith("define ")]), 1)
+
+    def test_invalid_words_are_ignored_and_empty_input_gives_no_phrases(self):
+        self.assertEqual(vocabulary_commands([]), {})
+        self.assertEqual(vocabulary_commands(["", "123", "!!!"]), {})
+        self.assertIn("define harbor", vocabulary_commands(["123", "harbor"]))
+
+    def test_the_number_of_phrases(self):
+        commands = vocabulary_commands(["harbor", "lantern", "anchor"])
+        self.assertEqual(len(commands), 9 + 3 * 4)
+
+    def test_the_word_list_is_capped(self):
+        words = [f"{chr(97 + i // 26)}{chr(97 + i % 26)}x" for i in range(400)]
+        commands = vocabulary_commands(words)
+        self.assertEqual(len(commands), 9 + MAX_VOCABULARY_WORDS * 4)
+
+    def test_the_grammar_includes_the_vocabulary_phrases(self):
+        base = len(vosk_grammar())
+        set_vocabulary_words(["harbor", "lantern"])
+        grammar = vosk_grammar()
+        self.assertEqual(len(grammar), base + 9 + 2 * 4)
+        self.assertEqual(len(grammar), len(set(grammar)))
+        self.assertIn("what does lantern mean", grammar)
+        self.assertEqual(grammar[-1], "[unk]")
+
+    def test_vocabulary_and_tracker_phrases_work_together(self):
+        set_tracker_students([1, 2])
+        set_vocabulary_words(["harbor"])
+        self.assertEqual(parse_command("undo"), Command("tracker.undo"))
+        self.assertEqual(
+            parse_command("define harbor"), Command("vocabulary.show", text="harbor")
+        )
+        self.assertEqual(parse_command("hide timer"), Command("window.hide"))
+
+    def test_existing_commands_are_not_affected(self):
+        set_vocabulary_words(["harbor"])
+        self.assertEqual(parse_command("show controls"), Command("window.full"))
+        self.assertEqual(parse_command("hide controls"), Command("window.compact"))
+        self.assertIsNone(parse_command("show vocabulary list"))
+
+    def test_phrases_are_case_insensitive(self):
+        set_vocabulary_words(["harbor"])
+        self.assertEqual(
+            parse_command("What's The Meaning Of Harbor"),
+            Command("vocabulary.show", text="harbor"),
+        )
+
+    def test_near_misses_are_not_commands(self):
+        set_vocabulary_words(["harbor"])
+        for phrase in (
+            "what's the meaning of this word",
+            "define the word",
+            "hide your definitions",
+            "next words",
+            "what does harbor mean in Spanish",
+        ):
+            self.assertIsNone(parse_command(phrase), phrase)
+
+    def test_the_help_has_a_vocabulary_group(self):
+        groups = dict(command_help())
+        titles = [title for title in groups if title.startswith("Vocabulario")]
+        self.assertEqual(len(titles), 1)
+        self.assertEqual(groups[titles[0]], list(VOCABULARY_HELP_PATTERNS))
 
 if __name__ == "__main__":
     unittest.main()
