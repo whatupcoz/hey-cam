@@ -21,7 +21,7 @@ def default_key_path():
 
 def clean_key(text):
     """La clave sin espacios en los extremos, o '' si no tiene la forma de una
-    clave de Pixabay."""
+    clave de API."""
     key = str(text).strip()
     return key if KEY_PATTERN.fullmatch(key) else ""
 
@@ -34,18 +34,20 @@ def mask(key):
 
 
 class KeyStore:
-    """Guarda y lee la clave de Pixabay. Si existe la variable de entorno
-    PIXABAY_API_KEY, esa tiene prioridad sobre el archivo.
+    """Guarda y lee la clave de un servicio (Pixabay, Gemini...). Si existe la
+    variable de entorno indicada, esa tiene prioridad sobre el archivo.
 
-    environ se puede pasar de fuera para probarlo sin tocar el entorno real.
+    environ y env_name se pueden pasar de fuera: así se prueba sin tocar el
+    entorno real y se puede usar con otro servicio.
     """
 
-    def __init__(self, path=None, environ=None):
+    def __init__(self, path=None, environ=None, env_name=ENV_NAME):
         self.path = Path(path) if path is not None else default_key_path()
         self._environ = environ if environ is not None else os.environ
+        self._env_name = env_name
 
     def _from_environment(self):
-        return clean_key(self._environ.get(ENV_NAME, ""))
+        return clean_key(self._environ.get(self._env_name, ""))
 
     def _from_file(self):
         try:
@@ -71,8 +73,8 @@ class KeyStore:
         key = clean_key(text)
         if not key:
             raise KeyStoreError(
-                "Eso no parece una clave de Pixabay. Cópiala completa desde "
-                "tu cuenta de Pixabay."
+                "Eso no parece una clave de API. Cópiala completa desde "
+                "tu cuenta del servicio."
             )
         temporary = self.path.with_name(self.path.name + ".tmp")
         try:

@@ -172,6 +172,33 @@ class StoreTests(unittest.TestCase):
             store.save(KEY)
         self.assertNotIn(KEY, str(caught.exception))
 
+    def test_another_service_uses_its_own_environment_variable(self):
+        store = KeyStore(
+            self.path,
+            {"GEMINI_API_KEY": ENV_KEY, ENV_NAME: OTHER_KEY},
+            env_name="GEMINI_API_KEY",
+        )
+        self.assertEqual(store.get(), ENV_KEY)
+        self.assertEqual(store.source(), "environment")
+
+    def test_another_service_ignores_the_pixabay_variable(self):
+        store = KeyStore(self.path, {ENV_NAME: ENV_KEY}, env_name="GEMINI_API_KEY")
+        self.assertEqual(store.get(), "")
+        self.assertEqual(store.source(), "")
+
+    def test_two_services_keep_separate_files_and_keys(self):
+        pixabay = KeyStore(self.path, {})
+        gemini = KeyStore(
+            self.root / "data" / "gemini_key.txt", {}, env_name="GEMINI_API_KEY"
+        )
+        pixabay.save(KEY)
+        gemini.save(OTHER_KEY)
+        self.assertEqual(pixabay.get(), KEY)
+        self.assertEqual(gemini.get(), OTHER_KEY)
+        gemini.clear()
+        self.assertEqual(gemini.get(), "")
+        self.assertEqual(pixabay.get(), KEY)
+
     def test_default_path_is_next_to_the_settings(self):
         path = default_key_path()
         self.assertEqual(path.name, "pixabay_key.txt")
