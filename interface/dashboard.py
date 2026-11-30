@@ -18,6 +18,7 @@ from interface.command_actions import execute_timer_command
 from interface.help_dialog import HelpDialog
 from interface.screens import classroom_screen, set_classroom_screen
 from interface.tracker_window import TrackerController
+from interface.vocabulary_controller import VocabularyController
 from interface.microphone_widget import MicrophoneWidget
 from interface.timer_widget import TimerWidget
 from interface.voice_widget import WAKE_PHRASE, VoiceWidget
@@ -78,6 +79,7 @@ STYLE = """
 #presetButton:hover { background-color: #12263A; color: #FAF6EC; }
 """
 
+
 def _foreground_window():
     """La ventana que tiene el teclado ahora mismo (por ejemplo, la presentación)."""
     try:
@@ -100,7 +102,8 @@ def _give_focus_back(hwnd, own_hwnd):
             user32.SetForegroundWindow(hwnd)
     except Exception:
         pass  # si Windows no lo permite, la ventana queda restaurada sin más
-    
+
+
 QWIDGETSIZE_MAX = 16777215
 
 
@@ -108,15 +111,16 @@ class Dashboard(QWidget):
     TITLE_BAR_HEIGHT = 40
     COMPACT_BAR_HEIGHT = 36
     COMPACT_SIZE = (240, 140)
-    MIN_WIDTH = 420
+    MIN_WIDTH = 480
     MIN_HEIGHT = 590
-    DEFAULT_SIZE = (420, 620)
+    DEFAULT_SIZE = (480, 620)
 
     def __init__(self, settings):
         super().__init__()
         self.settings = settings
         self.compact = False
         self.tracker = TrackerController(self)
+        self.vocabulary = VocabularyController(self, self.settings)
         self._full_size = self.DEFAULT_SIZE  # tamaño al salir del modo compacto
 
         self.setObjectName("root")
@@ -137,7 +141,7 @@ class Dashboard(QWidget):
         self.timer_widget = TimerWidget()
         layout.addWidget(self.timer_widget, 1)
         self.timer_widget.finished.connect(self.on_timer_finished)
-        
+
         self.microphone_widget = MicrophoneWidget()
         self.voice_widget = VoiceWidget(self.microphone_widget, self.timer_widget)
         self.voice_widget.router.register("timer", self.handle_timer_command)
@@ -210,6 +214,12 @@ class Dashboard(QWidget):
         self.groups_btn.clicked.connect(self.tracker.open_groups_panel)
         row.addWidget(self.groups_btn)
 
+        self.vocabulary_btn = QPushButton("📖")
+        self.vocabulary_btn.setObjectName("winButton")
+        self.vocabulary_btn.setToolTip("Vocabulario: palabras de la clase (privado del profesor)")
+        self.vocabulary_btn.clicked.connect(self.vocabulary.open_panel)
+        row.addWidget(self.vocabulary_btn)
+
         self.tracker_btn = QPushButton("🎟")
         self.tracker_btn.setObjectName("winButton")
         self.tracker_btn.setToolTip("Seguimiento de tickets y Spanish freezes")
@@ -246,6 +256,7 @@ class Dashboard(QWidget):
             self.help_btn,
             self.tracker_btn,
             self.groups_btn,
+            self.vocabulary_btn,
             self.pin_btn,
             self.minimize_btn,
             self.close_btn,
@@ -336,8 +347,6 @@ class Dashboard(QWidget):
         self.timer_widget.sound_button.setChecked(self.settings.get("sound_enabled"))
         set_classroom_screen(self.settings.get("classroom_screen"))
 
-        
-
         saved_microphone = self.settings.get("microphone")
         if saved_microphone:
             combo = self.microphone_widget.device_combo
@@ -416,7 +425,7 @@ class Dashboard(QWidget):
             self.set_compact(False)
             return "Controles visibles"
         return None
- 
+
     def choose_classroom_screen(self, screen):
         set_classroom_screen(screen.name())
         self.settings.set("classroom_screen", screen.name())
@@ -487,6 +496,7 @@ class Dashboard(QWidget):
         # Guarda la configuración, suelta el micrófono y espera a los hilos
         self.settings.set("tracker", self.tracker.state())
         self.tracker.close()
+        self.vocabulary.close()
         self.save_settings()
         self.voice_widget.shutdown()
         self.microphone_widget.shutdown()
