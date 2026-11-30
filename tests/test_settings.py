@@ -165,6 +165,28 @@ class SettingsTests(unittest.TestCase):
         bad.load()
         self.assertEqual(bad.get("classroom_screen"), "")
 
+    def test_vocabulary_widget_position_round_trips_and_bad_values_are_ignored(self):
+        settings = Settings(self.path)
+        self.assertIsNone(settings.get("vocabulary_widget"))
+        settings.set("vocabulary_widget", {"cx": 960.5, "top": 24.0})
+        self.assertTrue(settings.save())
+
+        loaded = Settings(self.path)
+        loaded.load()
+        self.assertEqual(loaded.get("vocabulary_widget"), {"cx": 960.5, "top": 24.0})
+
+        bad_files = (
+            '{"vocabulary_widget": 5}',
+            '{"vocabulary_widget": {"cx": "a", "top": 1}}',
+            '{"vocabulary_widget": {"cx": 1}}',
+            '{"vocabulary_widget": {"cx": true, "top": 1}}',
+        )
+        for text in bad_files:
+            self.write_raw(text)
+            broken = Settings(self.path)
+            broken.load()
+            self.assertIsNone(broken.get("vocabulary_widget"), text)
+
     def test_default_path_is_in_heycam_folder(self):
         with mock.patch.dict(os.environ, {"APPDATA": str(self.folder)}):
             self.assertEqual(

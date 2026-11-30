@@ -252,6 +252,7 @@ class AmbientWidget(QWidget):
         self._top = 0.0       # borde de arriba
         self._placing = False
         self.on_moved = None  # función(cx, top)
+        self._last_saved = (0.0, 0.0)  # última posición puesta o avisada
 
         self._moved_timer = QTimer(self)
         self._moved_timer.setSingleShot(True)
@@ -273,6 +274,7 @@ class AmbientWidget(QWidget):
 
     def place(self, cx, top):
         self._cx, self._top = float(cx), float(top)
+        self._last_saved = (self._cx, self._top)
         self._apply_geometry()
 
     def _apply_geometry(self):
@@ -298,6 +300,13 @@ class AmbientWidget(QWidget):
         self._moved_timer.start()  # avisa medio segundo después de dejar de moverlo
 
     def _notify_moved(self):
+        # Solo cuenta si de verdad se movió (no al mostrarse por primera vez)
+        if (
+            abs(self._cx - self._last_saved[0]) < 2
+            and abs(self._top - self._last_saved[1]) < 2
+        ):
+            return
+        self._last_saved = (self._cx, self._top)
         if self.on_moved is not None:
             self.on_moved(self._cx, self._top)
 

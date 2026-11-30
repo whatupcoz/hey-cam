@@ -7,6 +7,7 @@ DEFAULTS = {
     "microphone": "",        # nombre del micrófono; vacío = el primero de la lista
     "always_on_top": False,
     "classroom_screen": "",  # pantalla donde se proyecta (mensajes, marcador, grupos)
+    "vocabulary_widget": None,  # dónde dejó el profesor el widget de vocabulario
     "sound_enabled": True,
     "compact": False,        # modo compacto: solo se ven los números
     "window": {"x": None, "y": None, "width": 380, "height": 580},
@@ -91,6 +92,18 @@ class Settings:
             self.data["microphone"] = saved["microphone"]
         if isinstance(saved.get("classroom_screen"), str):
             self.data["classroom_screen"] = saved["classroom_screen"]
+
+        widget = saved.get("vocabulary_widget")
+        if isinstance(widget, dict) and all(
+            isinstance(widget.get(name), (int, float))
+            and not isinstance(widget.get(name), bool)
+            for name in ("cx", "top")
+        ):
+            self.data["vocabulary_widget"] = {
+                "cx": float(widget["cx"]),
+                "top": float(widget["top"]),
+            }
+            
         for key in ("always_on_top", "sound_enabled", "compact"):
             if isinstance(saved.get(key), bool):
                 self.data[key] = saved[key]
