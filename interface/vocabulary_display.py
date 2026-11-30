@@ -25,6 +25,7 @@ from modules.vocabulary.vocabulary_timeline import (
 
 FAST_MS = 16    # unos 60 cuadros por segundo mientras algo se anima
 SLOW_MS = 100   # el resto del tiempo basta con mirar de vez en cuando
+MAX_CARD_PIXMAPS = 12  # tarjetas grandes ya dibujadas que se guardan en memoria
 
 # ---- colores (los mismos de Hey Cam) ----
 NAVY = QColor("#12263A")
@@ -431,6 +432,15 @@ class VocabularyDisplay:
         self.session.add(entry)
         self._start()
 
+    def update(self, entry):
+        """Cambia los datos de una palabra que ya está (por ejemplo su imagen)
+        y la muestra en grande otra vez."""
+        self.images.get(entry.image_path)   # carga la imagen antes de animar
+        self._card_pixmap(entry)            # y dibuja la tarjeta una sola vez
+        self._ensure_position()
+        self.session.update(entry)
+        self._start()
+
     def next(self):
         self.session.next()
         self._start()
@@ -477,6 +487,9 @@ class VocabularyDisplay:
 
     def _card_pixmap(self, entry):
         if entry not in self._card_pixmaps:
+            if len(self._card_pixmaps) >= MAX_CARD_PIXMAPS:
+                # Cada tarjeta dibujada pesa varios MB: se descarta la más antigua
+                self._card_pixmaps.pop(next(iter(self._card_pixmaps)))
             self._card_pixmaps[entry] = render_card(entry, self.images)
         return self._card_pixmaps[entry]
 
