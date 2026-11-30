@@ -116,6 +116,43 @@ class LibraryTests(unittest.TestCase):
             self.library.import_image(self.root / "missing.png", "word")
         self.assertEqual(self.images(), [])
 
+    def test_import_image_data_saves_the_bytes(self):
+        name = self.library.import_image_data(b"abc", ".png", "Crowded!")
+        self.assertTrue(name.startswith("crowded-"))
+        self.assertTrue(name.endswith(".png"))
+        self.assertEqual((self.library.images_folder / name).read_bytes(), b"abc")
+
+    def test_import_image_data_accepts_an_uppercase_extension(self):
+        name = self.library.import_image_data(b"abc", ".JPG", "word")
+        self.assertTrue(name.endswith(".jpg"))
+
+    def test_import_image_data_rejects_bad_extensions_and_empty_data(self):
+        with self.assertRaises(LibraryError):
+            self.library.import_image_data(b"abc", ".txt", "word")
+        with self.assertRaises(LibraryError):
+            self.library.import_image_data(b"abc", "", "word")
+        with self.assertRaises(LibraryError):
+            self.library.import_image_data(b"", ".png", "word")
+        self.assertEqual(self.images(), [])
+
+    def test_import_image_data_names_are_unique(self):
+        first = self.library.import_image_data(b"one", ".png", "word")
+        second = self.library.import_image_data(b"two", ".png", "word")
+        self.assertNotEqual(first, second)
+        self.assertEqual(self.images(), sorted([first, second]))
+
+    def test_an_imported_image_is_cleaned_up_with_its_entry(self):
+        name = self.library.import_image_data(b"abc", ".png", "word")
+        entry = self.library.save("word", image_file=name)
+        self.assertEqual(self.images(), [name])
+        self.library.delete(entry.id)
+        self.assertEqual(self.images(), [])
+
+    def test_import_image_data_failure_is_reported(self):
+        self.library.images_folder.rmdir()  # la carpeta está vacía
+        with self.assertRaises(LibraryError):
+            self.library.import_image_data(b"abc", ".png", "word")
+
     def test_image_path(self):
         name = self.library.import_image(self.make_file("a.png"), "word")
         with_image = self.library.save("word", image_file=name)

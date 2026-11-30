@@ -270,6 +270,21 @@ class VocabularyLibrary:
             raise LibraryError(f"No se pudo copiar la imagen: {error}") from error
         return name
 
+    def import_image_data(self, data, extension, word):
+        """Guarda en la biblioteca una imagen que ya está en memoria (por
+        ejemplo, una descargada). Devuelve el nombre con el que quedó guardada."""
+        extension = str(extension).lower()
+        if extension not in IMAGE_EXTENSIONS:
+            raise LibraryError("La imagen debe ser PNG, JPG, WEBP, BMP o GIF.")
+        if not data:
+            raise LibraryError("La imagen está vacía.")
+        name = f"{_slug(word)}-{uuid.uuid4().hex[:8]}{extension}"
+        try:
+            (self.images_folder / name).write_bytes(data)
+        except OSError as error:
+            raise LibraryError(f"No se pudo guardar la imagen: {error}") from error
+        return name
+
     def image_path(self, entry):
         """Ruta completa de la imagen de una entrada, o '' si no tiene o ya no
         está en la carpeta."""
