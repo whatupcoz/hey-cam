@@ -148,6 +148,9 @@ class Dashboard(QWidget):
         self.voice_widget.router.register("window", self.handle_window_command)
         self.voice_widget.router.register("tracker", self.tracker.handle_command)
         self.voice_widget.router.register("groups", self.tracker.handle_groups_command)
+        self.voice_widget.router.register("vocabulary", self.vocabulary.handle_command)
+        self.vocabulary.attach_voice(self.voice_widget)
+        self.voice_widget.loader.loaded.connect(self.on_voice_model_loaded)
         layout.addWidget(self.voice_widget)
         layout.addWidget(self.microphone_widget)
 
@@ -402,6 +405,11 @@ class Dashboard(QWidget):
             own = int(self.winId())
             # Un instante después, cuando Windows ya terminó de activar la ventana
             QTimer.singleShot(150, lambda: _give_focus_back(previous, own))
+
+    def on_voice_model_loaded(self, recognizer):
+        """Cuando el modelo de voz termina de cargar, el vocabulario revisa
+        cuáles de sus palabras se pueden decir."""
+        self.vocabulary.on_voice_model_ready()
 
     def handle_timer_command(self, command):
         return execute_timer_command(self.timer_widget, command)

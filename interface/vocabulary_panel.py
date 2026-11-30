@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 from interface.background_task import run_in_background
 from interface.image_picker import ImagePicker
 from interface.screens import private_screen
+from modules.vocabulary.class_words import ClassWordsError
 from modules.vocabulary.image_download import DownloadError
 from modules.vocabulary.image_search import library_fields
 from modules.vocabulary.pixabay_key import KeyStoreError, mask
@@ -27,6 +28,7 @@ from modules.vocabulary.pixabay_provider import ImageSearchError
 from modules.vocabulary.vocabulary_library import LibraryError
 
 IMAGE_FILTER = "Imágenes (*.png *.jpg *.jpeg *.webp *.bmp *.gif)"
+PANEL_HEIGHT = 900
 
 PHASE_TEXT = {
     "idle": "sin palabras",
@@ -151,6 +153,8 @@ class VocabularyPanel(QWidget):
         gemini_key_store: la sección de la clave de Gemini
         flow: el modo automático (una palabra nueva se arma sola); sin él, el
             panel funciona con el formulario de siempre
+        voice: las palabras que se pueden pedir por voz (VoiceVocabulary); sin
+            ella no aparece la sección de la lista de la clase
     """
 
     def __init__(
@@ -162,6 +166,7 @@ class VocabularyPanel(QWidget):
         fetch=None,
         flow=None,
         gemini_key_store=None,
+        voice=None,
     ):
         super().__init__()
         self.library = library
@@ -169,6 +174,7 @@ class VocabularyPanel(QWidget):
         self.key_store = key_store
         self.gemini_key_store = gemini_key_store
         self.flow = flow
+        self.voice = voice
         self._search = search
         self._fetch = fetch
         self._entries = {}              # id -> entrada de la biblioteca
@@ -184,7 +190,7 @@ class VocabularyPanel(QWidget):
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.setWindowTitle("Hey Cam - Vocabulario (privado)")
         self.setStyleSheet(STYLE)
-        self.resize(560, 800)
+        self.resize(560, PANEL_HEIGHT)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(16, 14, 16, 14)
@@ -269,6 +275,31 @@ class VocabularyPanel(QWidget):
         row.addWidget(self._button("Borrar de la biblioteca", self.delete_selected))
         row.addStretch()
         root.addLayout(row)
+
+        # ---- las palabras para pedir por voz ----
+        if self.voice is not None:
+            root.addWidget(self._section("Palabras de la clase (para pedir por voz)"))
+            hint = QLabel(
+                "Pega aquí las palabras de la clase, una por línea. Con la voz "
+                "podrás pedir cualquiera de ellas, y también las de la biblioteca."
+            )
+            hint.setWordWrap(True)
+            root.addWidget(hint)
+            self.class_words_edit = QPlainTextEdit()
+            self.class_words_edit.setPlaceholderText("harbor\nlantern\nanchor")
+            self.class_words_edit.setFixedHeight(90)
+            self.class_words_edit.setPlainText(self.voice.load_class_text())
+            root.addWidget(self.class_words_edit)
+            row = QHBoxLayout()
+            row.addWidget(
+                self._button("Guardar lista", self.save_class_words, primary=True)
+            )
+            row.addStretch()
+            root.addLayout(row)
+            self.voice_label = QLabel("")
+            self.voice_label.setTextFormat(Qt.PlainText)
+            self.voice_label.setWordWrap(True)
+            root.addWidget(self.voice_label)
 
         # ---- las claves ----
         if self.key_store is not None:
@@ -584,6 +615,7 @@ class VocabularyPanel(QWidget):
         self.library_section.setText(
             f"Biblioteca ({len(entries)} palabras guardadas)"
         )
+        self.refresh_voice()  # las palabras de la biblioteca también se piden por voz
 
     def _selected_entry(self):
         item = self.library_list.currentItem()
@@ -619,6 +651,25 @@ class VocabularyPanel(QWidget):
         self._refresh_library()
         self._say(f"Se borró «{_label_of(entry)}» de la biblioteca.")
 
+    # ---------- las palabras para pedir por voz ----------
+
+    def save_class_words(self):
+        if self.voice is None:
+            return
+        try:
+            summary = self.voice.save_class_text(self.class_words_edit.toPlainText())
+        except ClassWordsError as error:
+            self._say(str(error), error=True)
+            return
+        self.voice_label.setText(summary)
+        self._say("Lista de la clase guardada.")
+
+    def refresh_voice(self):
+        """Vuelve a calcular qué palabras se pueden pedir por voz y muestra el
+        resumen."""
+        if self.voice is not None:
+            self.voice_label.setText(self.voice.refresh())
+
     # ---------- la clase de hoy ----------
 
     def _update_session(self):
@@ -642,7 +693,7 @@ class VocabularyPanel(QWidget):
             section.update_status()
         if not self._placed:
             area = private_screen().availableGeometry()
-            self.resize(560, min(800, area.height() - 80))
+            self.resize(560, min(PANEL_HEIGHT, area.height() - 80))
             self.move(
                 area.center().x() - self.width() // 2,
                 area.center().y() - self.height() // 2,
