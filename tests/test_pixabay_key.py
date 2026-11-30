@@ -22,6 +22,11 @@ class ValidationTests(unittest.TestCase):
         for key in ("abcd1234", "A" * 100, KEY, "0123456789-_abcdef"):
             self.assertEqual(clean_key(key), key)
 
+    def test_clean_key_accepts_keys_with_dots(self):
+        # Las claves nuevas de Google empiezan con "AQ." y llevan un punto
+        for key in ("AQ.Ab12cd34Ef56", "a.b.c.d.e.f.g.h"):
+            self.assertEqual(clean_key(key), key)
+
     def test_clean_key_strips_surrounding_whitespace(self):
         self.assertEqual(clean_key(f"  {KEY}\r\n"), KEY)
 

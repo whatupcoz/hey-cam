@@ -5,8 +5,7 @@ from pathlib import Path
 from core.settings import default_settings_path
 
 ENV_NAME = "PIXABAY_API_KEY"
-KEY_PATTERN = re.compile(r"[A-Za-z0-9_-]{8,100}")
-
+KEY_PATTERN = re.compile(r"[A-Za-z0-9_.-]{8,100}")
 
 class KeyStoreError(Exception):
     """No se pudo guardar o borrar la clave; el mensaje es para el profesor
