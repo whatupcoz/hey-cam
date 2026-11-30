@@ -5,3 +5,6 @@ models/
 build/
 dist/
 *.spec
+# Scripts temporales de prueba
+try_*.py
+make_sample_images.py
