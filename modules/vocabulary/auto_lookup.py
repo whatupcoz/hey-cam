@@ -34,6 +34,7 @@ class AutoCard:
     image_data: bytes = b""
     image_ext: str = ""
     notes: tuple = ()        # avisos para el profesor: qué faltó
+    saved_before: bool = False  # la palabra ya estaba en la biblioteca antes
 
     @property
     def has_image(self):

@@ -7,6 +7,7 @@ from vosk import KaldiRecognizer, Model, SetLogLevel
 
 from core.command_processor import parse_command, vosk_grammar
 from core.paths import app_dir
+from modules.vocabulary.open_words import extract_open_word, open_word_command
 from voice.microphone import BLOCK_SIZE, SAMPLE_RATE, MicrophoneError
 
 MODEL_PATH = str(app_dir() / "models" / "vosk-model-small-en-us-0.15")
@@ -34,6 +35,25 @@ class CommandRecognizer:
             return self._model.vosk_model_find_word(word) >= 0
         except Exception:
             return True  # ante la duda, la palabra no se descarta
+
+    def _open_word(self, audio):
+        """Segundo intento, solo cuando la lista cerrada no entendió ningún
+        comando: el mismo audio pasa por un reconocedor sin lista. Si el
+        profesor preguntó «what's the meaning of X» con una palabra que no
+        estaba en la lista, se devuelve esa palabra como un comando.
+
+        Devuelve (texto oído, Command), o ("", None) si no hay nada. Nunca
+        lanza errores: si algo falla, queda el resultado de siempre."""
+        try:
+            recognizer = KaldiRecognizer(self._model, SAMPLE_RATE)
+            recognizer.AcceptWaveform(audio)
+            heard = json.loads(recognizer.FinalResult())["text"]
+        except Exception:
+            return "", None
+        word = extract_open_word(heard)
+        if not word:
+            return "", None
+        return heard, open_word_command(word)
 
     def listen_once(self, device_index, timeout=5.0):
         """Escucha un comando. Devuelve (texto, Command o None).
@@ -66,6 +86,7 @@ class CommandRecognizer:
             ) from error
 
         text = ""
+        audio = bytearray()  # todo lo que se oyó, por si hace falta el segundo intento
         deadline = time.monotonic() + timeout
         try:
             while time.monotonic() < deadline:
@@ -73,6 +94,7 @@ class CommandRecognizer:
                     block = audio_blocks.get(timeout=0.2)
                 except queue.Empty:
                     continue
+                audio.extend(block)
                 if recognizer.AcceptWaveform(block):
                     text = json.loads(recognizer.Result())["text"]
                     if text:
@@ -84,4 +106,11 @@ class CommandRecognizer:
             stream.stop()
             stream.close()
 
-        return text, parse_command(text)
+        command = parse_command(text)
+        if command is None and text:
+            # La lista cerrada oyó algo pero no era un comando: puede ser una
+            # pregunta por una palabra que no está en la lista
+            open_text, open_command = self._open_word(bytes(audio))
+            if open_command is not None:
+                return open_text, open_command
+        return text, command

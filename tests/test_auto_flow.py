@@ -5,6 +5,7 @@ from pathlib import Path
 from modules.vocabulary.auto_flow import BUSY_TEXT, NO_ALTERNATIVES, AutoWordFlow
 from modules.vocabulary.gemini_provider import Definition, DefinitionError
 from modules.vocabulary.image_download import DownloadError
+from modules.vocabulary.image_search import library_fields
 from modules.vocabulary.pixabay_provider import ImageCandidate, ImageSearchError
 from modules.vocabulary.vocabulary_library import VocabularyLibrary
 from modules.vocabulary.vocabulary_manager import VocabularySession
@@ -299,10 +300,7 @@ class AutoFlowTests(unittest.TestCase):
         self.assertEqual(self.flow.change_image(), NO_ALTERNATIVES)
         self.assertEqual(self.runner.jobs, [])
 
-    def test_change_image_without_an_automatic_word(self):
-        self.assertEqual(self.flow.change_image(), NO_ALTERNATIVES)
-        self.library.save("crowded", definition="A place full of people.")
-        self.flow.show_word("crowded")
+    def test_change_image_with_nothing_shown(self):
         self.assertEqual(self.flow.change_image(), NO_ALTERNATIVES)
         self.assertEqual(self.runner.jobs, [])
 
@@ -327,6 +325,140 @@ class AutoFlowTests(unittest.TestCase):
         self.assertTrue(self.messages[-1][1])
         self.assertEqual(self.scheduler.active(), [])
         self.assertEqual(self.library.get("harbor").image_ref, "1001")
+
+    # ---------- cambiar la imagen de una palabra guardada de antes ----------
+
+    def save_old_word(self, word="kettle", number=1, **extra):
+        """Una palabra que ya estaba en la biblioteca antes de esta clase."""
+        image = self.library.import_image_data(
+            b"data-" + str(1000 + number).encode("utf-8"), ".jpg", word
+        )
+        fields = extra or library_fields(candidate(number))
+        return self.library.save(
+            word, "", "A pot for hot water.", "Fill the kettle.",
+            image_file=image, **fields,
+        )
+
+    def test_change_image_of_a_saved_word(self):
+        self.save_old_word()  # tiene la imagen 1001, la primera candidata
+        self.flow.show_word("kettle")
+        self.assertEqual(self.flow.change_image(), "Buscando otra imagen...")
+        self.assertTrue(self.flow.busy)
+        self.runner.run_all()
+        entry = self.display.session.current()
+        self.assertEqual(Path(entry.image_path).read_bytes(), b"data-1002")
+        self.assertEqual(entry.definition, "A pot for hot water.")
+        self.assertEqual(entry.example, "Fill the kettle.")
+        self.assertEqual(len(self.scheduler.active()), 1)
+        self.scheduler.fire()
+        saved = self.library.get("kettle")
+        self.assertEqual(saved.image_ref, "1002")
+        self.assertEqual(
+            Path(self.library.image_path(saved)).read_bytes(), b"data-1002"
+        )
+        self.assertEqual(self.library.count(), 1)
+        self.assertEqual(len(self.images()), 1)
+        self.assertEqual(self.search.calls, [("kettle", "")])
+
+    def test_a_saved_word_keeps_going_around_its_images(self):
+        self.save_old_word()
+        self.flow.show_word("kettle")
+        seen = []
+        for _ in range(3):
+            self.assertEqual(self.flow.change_image(), "Buscando otra imagen...")
+            self.runner.run_all()
+            seen.append(Path(self.display.session.current().image_path).read_bytes())
+        self.assertEqual(seen, [b"data-1002", b"data-1003", b"data-1001"])
+        self.assertEqual(self.search.calls, [("kettle", "")])  # una sola búsqueda
+
+    def test_a_local_image_starts_from_the_first_candidate(self):
+        self.save_old_word(provider="local", license_info="Imagen del profesor")
+        self.flow.show_word("kettle")
+        self.flow.change_image()
+        self.runner.run_all()
+        entry = self.display.session.current()
+        self.assertEqual(Path(entry.image_path).read_bytes(), b"data-1001")
+        self.scheduler.fire()
+        saved = self.library.get("kettle")
+        self.assertEqual(saved.provider, "pixabay")
+        self.assertEqual(saved.image_ref, "1001")
+        self.assertEqual(len(self.images()), 1)
+
+    def test_a_saved_word_without_an_image_gets_one(self):
+        self.library.save("kettle", definition="A pot.", example="Fill it.")
+        self.flow.show_word("kettle")
+        self.flow.change_image()
+        self.runner.run_all()
+        self.scheduler.fire()
+        saved = self.library.get("kettle")
+        self.assertEqual(saved.image_ref, "1001")
+        self.assertEqual(saved.definition, "A pot.")
+        self.assertEqual(len(self.images()), 1)
+
+    def test_remove_word_never_deletes_a_saved_word_after_changing_its_image(self):
+        self.save_old_word()
+        self.flow.show_word("kettle")
+        self.flow.change_image()
+        self.runner.run_all()
+        self.scheduler.fire()
+        self.assertEqual(self.flow.remove_word(), "Quité «kettle».")
+        self.assertEqual(self.display.session.words(), [])
+        self.assertEqual(self.library.count(), 1)
+
+    def test_a_search_error_while_changing_a_saved_image(self):
+        self.save_old_word()
+        self.flow.show_word("kettle")
+        self.search.error = ImageSearchError("sin clave")
+        self.flow.change_image()
+        self.runner.run_all()
+        self.assertEqual(self.messages[-1], ("sin clave", True))
+        self.assertFalse(self.flow.busy)
+        self.assertEqual(self.scheduler.active(), [])
+        self.assertEqual(self.library.get("kettle").image_ref, "1001")
+
+    def test_a_saved_word_with_a_single_image_has_no_alternatives(self):
+        self.save_old_word()
+        self.flow.show_word("kettle")
+        self.search.candidates = [candidate(1)]
+        self.flow.change_image()
+        self.runner.run_all()
+        self.assertEqual(self.messages[-1], (NO_ALTERNATIVES, True))
+        self.assertFalse(self.flow.busy)
+        self.assertEqual(self.scheduler.active(), [])
+
+    def test_a_failed_download_while_changing_a_saved_image(self):
+        self.save_old_word()
+        self.flow.show_word("kettle")
+        self.fetch.failing = {"1002", "1003"}
+        self.flow.change_image()
+        self.runner.run_all()
+        self.assertEqual(
+            self.messages[-1], ("No se pudo descargar otra imagen.", True)
+        )
+        self.assertEqual(self.scheduler.active(), [])
+        self.assertEqual(self.library.get("kettle").image_ref, "1001")
+
+    def test_a_saved_word_removed_while_its_image_changes_does_not_come_back(self):
+        self.save_old_word()
+        self.flow.show_word("kettle")
+        self.flow.change_image()
+        self.flow.remove_word()
+        self.runner.run_all()
+        self.assertFalse(self.flow.busy)
+        self.assertEqual(self.display.session.words(), [])
+        self.assertEqual(self.scheduler.active(), [])
+        self.assertEqual(self.library.get("kettle").image_ref, "1001")
+
+    def test_a_pending_card_is_saved_when_another_word_arrives(self):
+        self.shown("harbor")
+        self.assertEqual(self.library.count(), 0)
+        self.shown("bridge")
+        self.assertIsNotNone(self.library.get("harbor"))
+        self.assertIsNone(self.library.get("bridge"))
+        self.assertEqual(len(self.scheduler.active()), 1)
+        self.scheduler.fire()
+        self.assertIsNotNone(self.library.get("bridge"))
+        self.assertEqual(self.library.count(), 2)
 
     # ---------- quitar la palabra ----------
 

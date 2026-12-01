@@ -1,6 +1,8 @@
 from dataclasses import replace
 
 from modules.vocabulary.auto_lookup import (
+    KNOWN_ERRORS,
+    AutoCard,
     AutoLookupError,
     build_card,
     next_image,
@@ -70,9 +72,11 @@ class AutoWordFlow:
         self._on_status = on_status
         self._commit_seconds = commit_seconds
         self._card = None       # la última tarjeta armada
+        self._committed = False  # si esa tarjeta ya se guardó
         self._busy = False
         self._token = 0         # para ignorar resultados que llegan tarde
         self._timer = None
+        self._changing_key = None   # palabra guardada cuya imagen se está cambiando
         self._auto_saved = {}   # (palabra, sentido) -> id en la biblioteca
 
     @property
@@ -137,7 +141,20 @@ class AutoWordFlow:
         except AutoLookupError as error:
             path = ""
             card = replace(card, notes=card.notes + (str(error),))
+
+        # Si la palabra anterior todavía esperaba para guardarse, se guarda ya:
+        # no debe perderse porque llegó otra palabra
+        previous = self._card
+        if (
+            self._timer is not None
+            and previous is not None
+            and _key(previous) != _key(card)
+        ):
+            self._cancel_commit()
+            self._commit()
+
         self._card = card
+        self._committed = False
         self.display.update(to_session_entry(card, path))
         self._schedule_commit()
         text = f"Mostrando: {_label(card.word, card.meaning)}"
@@ -174,7 +191,11 @@ class AutoWordFlow:
         except LibraryError as error:
             self._status(str(error), True)
             return
-        self._auto_saved[_key(card)] = saved.id
+        self._committed = True
+        if not card.saved_before:
+            # Solo las palabras guardadas en esta clase se pueden borrar de la
+            # biblioteca con «remove word»; las de antes nunca
+            self._auto_saved[_key(card)] = saved.id
         self._status(f"Guardada en la biblioteca: {label}")
 
     # ---------- cambiar la imagen ----------
@@ -183,10 +204,12 @@ class AutoWordFlow:
         """Cambia a la siguiente imagen de la palabra que se está viendo."""
         if self._busy:
             return BUSY_TEXT
-        card = self._card
         current = self.display.session.current()
-        if card is None or current is None or current.key != _key(card):
+        if current is None:
             return NO_ALTERNATIVES
+        card = self._card
+        if card is None or current.key != _key(card):
+            return self._change_saved_image(current)  # palabra de la biblioteca
         if len(card.candidates) < 2:
             return NO_ALTERNATIVES
         self._cancel_commit()
@@ -205,10 +228,63 @@ class AutoWordFlow:
             return  # la palabra se quitó mientras se descargaba la imagen
         if error is not None:
             self._status(_error_text(error), True)
-            if _key(old_card) not in self._auto_saved:
+            if not self._committed:
                 self._schedule_commit()  # que la palabra no se quede sin guardar
             return
         self._show_card(new_card)
+
+    def _change_saved_image(self, current):
+        """Cambia la imagen de una palabra que ya estaba en la biblioteca: se
+        buscan sus imágenes otra vez (la búsqueda se guarda 24 horas) y se pasa
+        a la siguiente a la que tiene ahora."""
+        entry = self.library.get(current.word, current.meaning)
+        if entry is None:
+            return NO_ALTERNATIVES
+        key = current.key
+        self._changing_key = key
+        token = self._begin()
+        self._run(
+            lambda: self._next_for_saved(entry),
+            lambda card, error: self._on_saved_image(token, key, card, error),
+        )
+        return "Buscando otra imagen..."
+
+    def _next_for_saved(self, entry):
+        try:
+            candidates = tuple(self._search(entry.word, entry.meaning) or ())
+        except KNOWN_ERRORS as error:
+            raise AutoLookupError(str(error)) from None
+        if len(candidates) < 2:
+            raise AutoLookupError(NO_ALTERNATIVES)
+        # La imagen que tiene ahora: de ahí se sigue con la siguiente
+        index = -1
+        if entry.provider == "pixabay":
+            for position, candidate in enumerate(candidates):
+                if candidate.image_id == entry.image_ref:
+                    index = position
+                    break
+        card = AutoCard(
+            word=entry.word,
+            meaning=entry.meaning,
+            definition=entry.definition,
+            example=entry.example,
+            candidates=candidates,
+            index=index,
+            saved_before=True,
+        )
+        return next_image(card, self._fetch)
+
+    def _on_saved_image(self, token, key, card, error):
+        if token != self._token:
+            return
+        self._busy = False
+        if self._changing_key != key:
+            return  # la palabra se quitó mientras se buscaba la imagen
+        self._changing_key = None
+        if error is not None:
+            self._status(_error_text(error), True)
+            return
+        self._show_card(card)
 
     # ---------- quitar la palabra ----------
 
@@ -224,6 +300,8 @@ class AutoWordFlow:
         if card is not None and key == _key(card):
             self._cancel_commit()
             self._card = None
+        if self._changing_key == key:
+            self._changing_key = None
         self.display.remove()
         label = _label(current.word, current.meaning)
         library_id = self._auto_saved.pop(key, None)
@@ -237,5 +315,6 @@ class AutoWordFlow:
     def close(self):
         self._token += 1
         self._busy = False
+        self._changing_key = None
         self._cancel_commit()
         self._card = None
