@@ -11,9 +11,9 @@ from core.class_plan import (
 
 
 class DefaultPlanTests(unittest.TestCase):
-    def test_default_has_six_stages_and_100_minutes(self):
+    def test_default_has_seven_stages_and_100_minutes(self):
         plan = default_plan()
-        self.assertEqual(len(plan.stages), 6)
+        self.assertEqual(len(plan.stages), 7)
         self.assertEqual(plan.total_minutes, 100)
         self.assertEqual(plan.difference(), 0)
 
@@ -22,14 +22,25 @@ class DefaultPlanTests(unittest.TestCase):
         self.assertEqual(
             [(s.name, s.minutes) for s in plan.stages],
             [
+                ("Objectives", 5),
                 ("Warm-up", 10),
-                ("Presentation", 15),
-                ("Guided Practice", 20),
-                ("Communicative Practice", 30),
-                ("Production", 20),
-                ("Wrap-up", 5),
+                ("Exposure", 15),
+                ("Analysis", 20),
+                ("Controlled Practice", 20),
+                ("Free Practice", 20),
+                ("Final Assessment", 10),
             ],
         )
+
+    def test_core_stages_are_the_essential_ones(self):
+        essential = {s.name for s in default_plan().stages if s.essential}
+        self.assertEqual(
+            essential, {"Analysis", "Free Practice", "Final Assessment"})
+
+    def test_essential_stages_are_fully_protected(self):
+        for stage in default_plan().stages:
+            if stage.essential:
+                self.assertEqual(stage.minimum, stage.minutes)
 
     def test_default_is_valid(self):
         self.assertEqual(default_plan().problems(), [])
@@ -39,8 +50,8 @@ class DefaultPlanTests(unittest.TestCase):
         for stage in default_plan().stages:
             self.assertLessEqual(stage.minimum, stage.minutes)
 
-    def test_default_minimum_total_is_58(self):
-        self.assertEqual(default_plan().minimum_total, 58)
+    def test_default_minimum_total_is_75(self):
+        self.assertEqual(default_plan().minimum_total, 75)
 
 
 class DifferenceTests(unittest.TestCase):
@@ -107,8 +118,8 @@ class ProblemsTests(unittest.TestCase):
 class LookupTests(unittest.TestCase):
     def test_index_of_ignores_case_and_spaces(self):
         plan = default_plan()
-        self.assertEqual(plan.index_of("guided  practice"), 2)
-        self.assertEqual(plan.index_of("WRAP-UP"), 5)
+        self.assertEqual(plan.index_of("free  practice"), 5)
+        self.assertEqual(plan.index_of("FINAL ASSESSMENT"), 6)
 
     def test_index_of_missing(self):
         self.assertEqual(default_plan().index_of("Homework"), -1)
@@ -124,11 +135,11 @@ class StorageTests(unittest.TestCase):
 
     def test_to_dict_is_plain_data(self):
         data = default_plan().to_dict()
-        self.assertEqual(data["stages"][1], {
-            "name": "Presentation",
-            "minutes": 15,
+        self.assertEqual(data["stages"][3], {
+            "name": "Analysis",
+            "minutes": 20,
             "essential": True,
-            "minimum": 10,
+            "minimum": 20,
         })
 
     def test_from_dict_rejects_garbage(self):

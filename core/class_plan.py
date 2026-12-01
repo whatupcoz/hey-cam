@@ -154,15 +154,20 @@ class ClassPlan:
 
 
 def default_plan():
-    """Plan de 100 minutos con las seis etapas de la especificacion."""
+    """Plan de 100 minutos: secuencia CCA de siete etapas.
+
+    Esenciales (nucleo de la clase): Analysis, Free Practice y
+    Final Assessment. Las demas son flexibles.
+    """
     return ClassPlan(
         (
+            Stage("Objectives", 5, False, 2),
             Stage("Warm-up", 10, False, 5),
-            Stage("Presentation", 15, True, 10),
-            Stage("Guided Practice", 20, True, 15),
-            Stage("Communicative Practice", 30, False, 15),
-            Stage("Production", 20, False, 10),
-            Stage("Wrap-up", 5, True, 3),
+            Stage("Exposure", 15, False, 8),
+            Stage("Analysis", 20, True, 20),
+            Stage("Controlled Practice", 20, False, 10),
+            Stage("Free Practice", 20, True, 20),
+            Stage("Final Assessment", 10, True, 10),
         )
     )
 
