@@ -231,7 +231,7 @@ class PersistenceTests(unittest.TestCase):
         raw = sqlite3.connect(str(path))
         version = raw.execute("PRAGMA user_version").fetchone()[0]
         raw.close()
-        self.assertEqual(version, 2)
+        self.assertEqual(version, 3)
 
     def test_backup_keeps_the_levels(self):
         store = TrackerStore(self.folder / "tracker.db")
