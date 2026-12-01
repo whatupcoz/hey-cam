@@ -1,3 +1,4 @@
+import json
 import sqlite3
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -9,7 +10,7 @@ from core.settings import default_settings_path
 KINDS = ("tickets", "freezes")
 MAX_AMOUNT = 10
 MAX_NAME_LENGTH = 40
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 
 class TrackerError(Exception):
@@ -159,6 +160,13 @@ class TrackerStore:
                 group_index INTEGER NOT NULL,
                 student_id INTEGER NOT NULL REFERENCES students(id),
                 PRIMARY KEY (grouping_id, student_id)
+            );
+            CREATE TABLE IF NOT EXISTS class_sessions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                class_id INTEGER NOT NULL REFERENCES classes(id),
+                day TEXT NOT NULL,
+                saved_at TEXT NOT NULL,
+                record TEXT NOT NULL
             );
             """
         )
@@ -512,8 +520,68 @@ class TrackerStore:
             for _, groups in sorted(arrangements.items())
         ]
 
-    # ---------- respaldo ----------
+    # ---------- plan y sesiones de Class Flow ----------
 
+    def save_class_plan(self, plan_data):
+        """Guarda el plan de clase reutilizable (datos simples, como los de
+        ClassPlan.to_dict). Reemplaza el anterior."""
+        text = json.dumps(plan_data, ensure_ascii=False)
+        with self._db:
+            self._db.execute(
+                "INSERT OR REPLACE INTO meta (key, value) VALUES ('class_plan', ?)",
+                (text,),
+            )
+
+    def load_class_plan(self):
+        """El plan guardado, o None si no hay o el dato esta danado."""
+        row = self._db.execute(
+            "SELECT value FROM meta WHERE key = 'class_plan'"
+        ).fetchone()
+        if row is None:
+            return None
+        try:
+            return json.loads(row["value"])
+        except ValueError:
+            return None
+
+    def save_class_session(self, class_id, record, day=None):
+        """Guarda el registro de una clase dada (ClassSession.record())."""
+        self._class(class_id)
+        text = json.dumps(record, ensure_ascii=False)
+        with self._db:
+            cursor = self._db.execute(
+                "INSERT INTO class_sessions (class_id, day, saved_at, record) "
+                "VALUES (?, ?, ?, ?)",
+                (class_id, day or _today(), _now(), text),
+            )
+        return cursor.lastrowid
+
+    def class_sessions(self, class_id, limit=20):
+        """Las ultimas clases guardadas, de la mas reciente a la mas antigua.
+
+        Cada una es un dict con id, day, saved_at y record.
+        """
+        self._class(class_id)
+        rows = self._db.execute(
+            "SELECT id, day, saved_at, record FROM class_sessions "
+            "WHERE class_id = ? ORDER BY id DESC LIMIT ?",
+            (class_id, limit),
+        ).fetchall()
+        sessions = []
+        for row in rows:
+            try:
+                record = json.loads(row["record"])
+            except ValueError:
+                continue  # un registro danado no debe romper la lista
+            sessions.append({
+                "id": row["id"],
+                "day": row["day"],
+                "saved_at": row["saved_at"],
+                "record": record,
+            })
+        return sessions
+
+    # ---------- respaldo ----------
     def backup_to(self, path):
         """Guarda una copia completa de los datos en otro archivo."""
         target = Path(path)
