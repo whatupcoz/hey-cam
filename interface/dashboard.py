@@ -19,6 +19,7 @@ from interface.help_dialog import HelpDialog
 from interface.screens import classroom_screen, set_classroom_screen
 from interface.tracker_window import TrackerController
 from interface.vocabulary_controller import VocabularyController
+from interface.class_flow_controller import ClassFlowController
 from interface.microphone_widget import MicrophoneWidget
 from interface.timer_widget import TimerWidget
 from interface.voice_widget import WAKE_PHRASE, VoiceWidget
@@ -121,6 +122,7 @@ class Dashboard(QWidget):
         self.compact = False
         self.tracker = TrackerController(self)
         self.vocabulary = VocabularyController(self, self.settings)
+        self.classflow = ClassFlowController(self, lambda: self.tracker._ensure_store())
         self._full_size = self.DEFAULT_SIZE  # tamaño al salir del modo compacto
 
         self.setObjectName("root")
@@ -222,6 +224,11 @@ class Dashboard(QWidget):
         self.vocabulary_btn.setToolTip("Vocabulario: palabras de la clase (privado del profesor)")
         self.vocabulary_btn.clicked.connect(self.vocabulary.open_panel)
         row.addWidget(self.vocabulary_btn)
+        self.classflow_btn = QPushButton("📋")
+        self.classflow_btn.setObjectName("winButton")
+        self.classflow_btn.setToolTip("Preparar la clase y empezar Class Flow")
+        self.classflow_btn.clicked.connect(self.classflow.open_setup)
+        row.addWidget(self.classflow_btn)
 
         self.tracker_btn = QPushButton("🎟")
         self.tracker_btn.setObjectName("winButton")
@@ -260,6 +267,7 @@ class Dashboard(QWidget):
             self.tracker_btn,
             self.groups_btn,
             self.vocabulary_btn,
+            self.classflow_btn,
             self.pin_btn,
             self.minimize_btn,
             self.close_btn,
@@ -503,6 +511,7 @@ class Dashboard(QWidget):
     def closeEvent(self, event):
         # Guarda la configuración, suelta el micrófono y espera a los hilos
         self.settings.set("tracker", self.tracker.state())
+        self.classflow.close()
         self.tracker.close()
         self.vocabulary.close()
         self.save_settings()
