@@ -261,6 +261,8 @@ TRACKER_HELP_PATTERNS = [
 VOCABULARY_HELP_PATTERNS = [
     "what's the meaning of harbor  (o: what is the meaning of harbor, "
     "what does harbor mean, define harbor)",
+    "con palabras que NO están en la lista solo vale «what's the meaning of …» "
+    "(se entienden algo peor)",
     "next word   /   previous word",
     "pause vocabulary   /   resume vocabulary",
     "hide definitions   /   show definitions",

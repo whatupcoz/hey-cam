@@ -263,3 +263,30 @@ Solo se ejecutan frases que coincidan exactamente con esta lista. El botón **�
 - Los modelos ya entrenados de openWakeWord tienen licencia **Creative Commons de uso no comercial** (CC BY-NC-SA 4.0). Está bien para uso gratuito entre colegas, pero hay que reemplazarlos por un modelo propio antes de cualquier uso comercial.
 - El modelo de Vosk que se usa aparece como Apache 2.0 en copias de la página de modelos de Vosk; conviene confirmarlo en la fuente original antes de distribuir ampliamente.
 - Revisar también las licencias de PySide6 y del resto de las dependencias antes de distribuir Hey Cam fuera del uso personal.
+
+## Vocabulario
+
+Muestra el vocabulario de la clase con imagen, definición y ejemplo, y guarda cada palabra en una biblioteca local para reutilizarla.
+
+- **Tarjeta grande y widget pequeño:** la palabra se abre al centro de la pantalla del aula y luego pasa a un widget pequeño en la parte superior, que rota las palabras de la clase. Se puede arrastrar y recuerda su posición. Las definiciones se pueden ocultar (modo compacto).
+- **Panel privado (📖):** se abre en la pantalla del profesor. Permite pedir una palabra, controlar la clase de hoy, ver la biblioteca, pegar la lista de palabras de la clase y guardar las claves.
+- **Palabras nuevas automáticas:** si la palabra no está en la biblioteca, Hey Cam busca la imagen en Pixabay y pide una definición sencilla y un ejemplo a Gemini, sin tocar la pantalla del aula hasta que todo esté listo. Unos 11 segundos después se guarda sola en la biblioteca (solo si tiene imagen y definición).
+- **Biblioteca local:** las palabras guardadas se muestran al instante y sin internet. Se guardan en `%APPDATA%\HeyCam\vocabulary` (base de datos e imágenes), con el autor, el identificador, la licencia y el enlace de cada imagen.
+
+### Comandos de voz
+
+- **Pedir una palabra:** `what's the meaning of harbor`, `what is the meaning of harbor`, `what does harbor mean`, `define harbor`.
+- **Control:** `next word`, `previous word`, `pause vocabulary`, `resume vocabulary`, `hide definitions`, `show definitions`, `repeat the example`.
+- **Corregir:** `change image` (siguiente imagen de la palabra; también funciona con palabras guardadas) y `remove word` (quita la palabra de la clase; si Hey Cam la guardó en esta clase, también la borra de la biblioteca; las palabras guardadas de antes nunca se borran por voz).
+
+Las frases de vocabulario solo existen si hay palabras en la biblioteca o en la lista de la clase. La lista de la clase se pega en el panel (una palabra por línea) antes de empezar; el panel avisa qué palabras el modelo de voz no conoce, porque esas no se pueden decir.
+
+**Palabras fuera de la lista:** también se pueden pedir, solo con la frase completa `what's the meaning of …` (o `what is the meaning of …`). Se entienden algo peor que las de la lista y, si suenan parecidas a una palabra de la lista, pueden confundirse (por ejemplo `ladder` con `lantern`). La línea de estado de la ventana principal muestra lo que se entendió; si la tarjeta es incorrecta, `remove word`.
+
+### Claves y privacidad
+
+- **Pixabay** (imágenes, gratis) y **Gemini** (definiciones, capa gratuita de Google AI Studio). Cada una se pega una sola vez en el panel y se guarda en un archivo de este computador (`pixabay_key.txt`, `gemini_key.txt` en `%APPDATA%\HeyCam`) o se toma de las variables de entorno `PIXABAY_API_KEY` y `GEMINI_API_KEY`. **Nunca van en el repositorio.**
+- A Gemini solo se le envía la palabra (y su sentido, si se escribió). En la capa gratuita, Google puede usar lo que se envía para mejorar sus productos; no se envía nada de los estudiantes.
+- Las imágenes vienen de Pixabay: el selector muestra su crédito y las búsquedas se guardan 24 horas para no repetir peticiones.
+- La capa gratuita de Gemini tiene límites de uso (en la cuenta del autor: 15 solicitudes por minuto y 500 por día para el modelo usado); pueden cambiar.
+- Las palabras nuevas necesitan internet; las de la biblioteca no.
