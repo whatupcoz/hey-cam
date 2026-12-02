@@ -53,6 +53,8 @@ def parse_duration(text):
 
 class TimerWidget(QWidget):
     finished = Signal()  # se emite una vez cuando el timer llega a cero
+    time_set = Signal()  # el profesor fijó o ajustó el tiempo
+    cleared = Signal()   # el profesor reinició el timer
     PRESET_MINUTES = (1, 3, 5, 10)
     ALERT_COLOR = "#C0392B"
     NORMAL_COLOR = "#12263A"
@@ -165,10 +167,12 @@ class TimerWidget(QWidget):
     def reset(self):
         self.timer.reset()
         self.refresh()
+        self.cleared.emit()
 
     def set_preset(self, minutes):
         self.timer.set_duration(minutes * 60)
         self.refresh()
+        self.time_set.emit()
 
     def apply_custom(self):
         try:
@@ -179,6 +183,7 @@ class TimerWidget(QWidget):
         self.timer.set_duration(seconds)
         self.custom_input.clear()
         self.refresh()
+        self.time_set.emit()
 
     def clear_input_error(self):
         self.custom_input.setStyleSheet("")
@@ -194,6 +199,7 @@ class TimerWidget(QWidget):
         else:
             self.timer.subtract_time(-delta_seconds)
         self.refresh()
+        self.time_set.emit()
 
     # ---------- sonido ----------
 
