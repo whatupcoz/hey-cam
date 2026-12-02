@@ -198,6 +198,26 @@ class ClassSession:
         started = min(self.planned_start(index), self.elapsed_seconds)
         self._enter(index, started, "report")
 
+    def announce(self, index):
+        """"I'm in X", dicho por el docente. Devuelve que paso:
+        "moved": X es posterior, el cambio ocurre ahora.
+        "corrected": X es anterior, sigues en ella (el tiempo no se reinicia).
+        "confirmed": X era la etapa que estimaba el reloj; ahora queda fija.
+        "same": X ya estaba confirmada, no cambia nada."""
+        self._need_running()
+        index = self._clamp(index)
+        current = self.current_index
+        if index > current:
+            self.move_to(index)
+            return "moved"
+        if index < current:
+            self.report_in(index)
+            return "corrected"
+        if self._reported is None:
+            self.report_in(index)
+            return "confirmed"
+        return "same"
+
     def skip(self, index):
         """Marca una etapa como saltada. La actual no se puede saltar."""
         self._need_started()

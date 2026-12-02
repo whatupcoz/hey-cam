@@ -302,6 +302,52 @@ class Scenario11VoiceAndManualTests(unittest.TestCase):
         self.assertEqual(manual.schedule(), voice.schedule())
         self.assertEqual(manual.skipped, voice.skipped)
 
+class AnnounceTests(unittest.TestCase):
+    def test_a_later_stage_starts_now(self):
+        fake, session = started()
+        fake.advance(56 * M)
+        self.assertEqual(session.announce(CTRL + 1), "moved")
+        self.assertEqual(session.current_index, CTRL + 1)
+        self.assertEqual(session.stage_started, 56 * M)
+
+    def test_an_earlier_stage_is_a_correction_that_never_resets_the_timer(self):
+        fake, session = started()
+        fake.advance(52 * M)
+        self.assertEqual(session.estimated_index, CTRL)
+        self.assertEqual(session.announce(ANAL), "corrected")
+        self.assertEqual(session.current_index, ANAL)
+        self.assertEqual(session.stage_started, 30 * M)
+        sched = session.schedule()
+        self.assertEqual(sched.overrun, 2 * M)
+        self.assertEqual(sched.remaining_total, 48 * M)
+
+    def test_the_stage_the_clock_expects_gets_confirmed_and_locked(self):
+        fake, session = started()
+        fake.advance(31 * M)
+        self.assertEqual(session.announce(ANAL), "confirmed")
+        self.assertEqual(session.reported_index, ANAL)
+        fake.advance(40 * M)  # el reloj ya iria por otra etapa
+        self.assertEqual(session.current_index, ANAL)
+
+    def test_repeating_the_same_stage_changes_nothing(self):
+        fake, session = started()
+        fake.advance(31 * M)
+        session.announce(ANAL)
+        events = len(session.events)
+        self.assertEqual(session.announce(ANAL), "same")
+        self.assertEqual(len(session.events), events)
+
+    def test_a_later_stage_skips_the_ones_in_between(self):
+        fake, session = started()
+        fake.advance(40 * M)
+        session.announce(FINAL)
+        self.assertEqual(session.skipped, frozenset([CTRL, FREE]))
+
+    def test_it_needs_a_running_class(self):
+        fake, session = started()
+        session.pause()
+        with self.assertRaises(SessionError):
+            session.announce(ANAL)
 
 class SkipTests(unittest.TestCase):
     def test_skip_a_future_stage(self):

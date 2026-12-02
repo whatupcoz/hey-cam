@@ -188,20 +188,25 @@ class ClassFlowController:
         return UNKNOWN_COMMAND
 
     def _go_to_stage(self, index):
-        stages = self.session.plan.stages
+        session = self.session
+        stages = session.plan.stages
         if not 0 <= index < len(stages):
             return UNKNOWN_COMMAND
         name = stages[index].name
-        if self.session.paused:
+        if session.paused:
             return "La clase está en pausa: reanúdala primero"
-        if index == self.session.current_index:
-            return f"Ya estás en {name}"
         try:
-            self.session.move_to(index)
+            result = session.announce(index)
         except SessionError:
             return "No se pudo cambiar de etapa"
         self._refresh()
-        return f"Etapa: {name}"
+        if result == "moved":
+            return f"Etapa: {name}"
+        if result == "corrected":
+            return f"Sigues en {name}"
+        if result == "confirmed":
+            return f"Confirmado: {name}"
+        return f"Ya estás en {name}"
 
     # ---------- internos ----------
 
