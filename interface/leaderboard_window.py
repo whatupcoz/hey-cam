@@ -48,14 +48,14 @@ ROW_NAMES = {"🥇": "rowGold", "🥈": "rowSilver", "🥉": "rowBronze"}
 def _popup_colors(kind, applied, undone):
     """(fondo, texto) del mensaje grande, según qué pasó."""
     if undone:
-        return "#64748B", "#FFFFFF"          # deshacer: gris pizarra
+        return theme.PENDING, theme.CREAM    # deshacer: gris pizarra
     if kind == "tickets":
         if applied > 0:
-            return "#F2B705", "#12263A"      # tickets dados: dorado
-        return "#64748B", "#FFFFFF"          # tickets quitados: gris pizarra
+            return theme.GOLD, theme.NAVY    # tickets dados: dorado
+        return theme.PENDING, theme.CREAM    # tickets quitados: gris pizarra
     if applied > 0:
         return "#2E86DE", "#FFFFFF"          # congelamiento: azul hielo
-    return "#2E9E6B", "#FFFFFF"              # congelamiento quitado: verde
+    return theme.GREEN, theme.NAVY           # congelamiento quitado: verde
 
 
 def _clear(grid):
@@ -103,7 +103,9 @@ class CelebrationPopup(QWidget):
 
         self.label.setStyleSheet(
             f"background-color: {background}; color: {color}; "
-            "border-radius: 30px; padding: 22px 56px;"
+            f"font-family: '{theme.FONT_FAMILY}'; "
+            f"border: {theme.BORDER_WIDTH}px solid {theme.TEAL}; "
+            f"border-radius: {theme.RADIUS_CARD + 8}px; padding: 22px 56px;"
         )
         self.label.setText(
             f'<div align="center" style="font-size:72px; font-weight:bold;">'
