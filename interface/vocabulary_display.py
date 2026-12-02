@@ -25,7 +25,7 @@ from modules.vocabulary.vocabulary_timeline import (
 
 FAST_MS = 16    # unos 60 cuadros por segundo mientras algo se anima
 SLOW_MS = 100   # el resto del tiempo basta con mirar de vez en cuando
-MAX_CARD_PIXMAPS = 12  # tarjetas grandes ya dibujadas que se guardan en memoria
+MAX_CARD_PIXMAPS = 10  # tarjetas grandes ya dibujadas que se guardan en memoria
 
 # ---- colores (los mismos de Hey Cam) ----
 NAVY = QColor("#12263A")
@@ -35,7 +35,7 @@ SOFT = QColor("#B8C7D6")
 PLACEHOLDER = QColor("#1B3652")
 
 # ---- medidas ----
-CARD_W, CARD_H = 1000.0, 640.0      # tamaño de diseño de la tarjeta grande
+CARD_W, CARD_H = 1000.0, 790.0      # tamaño de diseño de la tarjeta grande
 CARD_RENDER_SCALE = 1.5             # se dibuja a más resolución y luego se reduce
 AMBIENT_SIZE = (560, 150)           # widget pequeño con definición y ejemplo
 COMPACT_SIZE = (360, 100)           # widget pequeño sin definición ni ejemplo
@@ -106,6 +106,26 @@ def draw_cover(painter, image, rect, radius):
         painter.drawImage(target, image)
     painter.restore()
 
+def draw_contain(painter, image, rect, radius):
+    """Dibuja la imagen COMPLETA dentro del rectángulo (sin recortar), centrada
+    y con esquinas redondeadas. Lo que sobra a los lados o arriba queda con el
+    fondo liso. Sin imagen, deja solo el fondo."""
+    painter.save()
+    path = QPainterPath()
+    path.addRoundedRect(rect, radius, radius)
+    painter.setClipPath(path)
+    painter.fillRect(rect, PLACEHOLDER)
+    if image is not None and image.width() > 0 and image.height() > 0:
+        scale = min(rect.width() / image.width(), rect.height() / image.height())
+        width, height = image.width() * scale, image.height() * scale
+        target = QRectF(
+            rect.center().x() - width / 2,
+            rect.center().y() - height / 2,
+            width,
+            height,
+        )
+        painter.drawImage(target, image)
+    painter.restore()
 
 class ImageCache:
     """Imágenes ya cargadas del disco, para no leerlas en cada cuadro."""
@@ -126,27 +146,28 @@ class ImageCache:
 
 
 def paint_card(painter, entry, images):
-    """Dibuja la tarjeta grande en un lienzo de 1000 x 640."""
+    """Dibuja la tarjeta grande en un lienzo de 1000 x 790."""
     card = QRectF(0, 0, CARD_W, CARD_H)
     painter.setPen(QPen(TEAL, 4))
     painter.setBrush(NAVY)
     painter.drawRoundedRect(card.adjusted(2, 2, -2, -2), 36, 36)
 
-    draw_cover(painter, images.get(entry.image_path), QRectF(24, 24, 952, 330), 24)
+    # La imagen se ve COMPLETA, sin recortar: puede traer texto que importa
+    draw_contain(painter, images.get(entry.image_path), QRectF(24, 24, 952, 480), 24)
 
     word = entry.word.upper()
-    rect = QRectF(40, 366, 920, 100)
+    rect = QRectF(40, 516, 920, 100)
     font = fitted_font(word, rect, SINGLE_LINE_CENTER, 84, 36, bold=True)
     draw_text(painter, word, rect, SINGLE_LINE_CENTER, font, CREAM)
 
     if entry.example:
         text = f"\u201c{entry.example}\u201d"
-        rect = QRectF(60, 470, 880, 78)
+        rect = QRectF(60, 620, 880, 78)
         font = fitted_font(text, rect, WRAP_CENTER, 36, 20, italic=True)
         draw_text(painter, text, rect, WRAP_CENTER, font, CREAM)
 
     if entry.definition:
-        rect = QRectF(60, 552, 880, 70)
+        rect = QRectF(60, 702, 880, 70)
         font = fitted_font(entry.definition, rect, WRAP_CENTER, 30, 18)
         draw_text(painter, entry.definition, rect, WRAP_CENTER, font, SOFT)
 
