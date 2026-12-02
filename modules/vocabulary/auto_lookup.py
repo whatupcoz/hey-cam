@@ -67,6 +67,22 @@ def _download_from(candidates, start, fetch):
         return position, data, extension
     return -1, b"", ""
 
+def _better_candidates(word, meaning, text, search):
+    """Si la palabra tiene varios sentidos, la primera búsqueda (solo con la
+    palabra) pudo traer fotos de otro sentido. Gemini dice con qué texto buscar
+    la foto del sentido que usó en la definición: si es distinto de la palabra,
+    se hace una segunda búsqueda. Si algo falla, se queda la primera. Devuelve
+    los candidatos nuevos o None."""
+    if text is None or meaning:
+        return None
+    query = " ".join(text.image_query.lower().split())
+    if not query or query == " ".join(word.lower().split()):
+        return None
+    try:
+        better = search(text.image_query, "")
+    except Exception:  # la primera búsqueda ya sirve
+        return None
+    return tuple(better) or None
 
 def build_card(word, meaning, search, define, fetch):
     """Arma la tarjeta de una palabra nueva. Es una llamada lenta: la interfaz
@@ -86,6 +102,8 @@ def build_card(word, meaning, search, define, fetch):
 
     notes = []
     candidates = tuple(candidates or ())
+    if image_error is None:
+        candidates = _better_candidates(word, meaning, text, search) or candidates
     if image_error is not None:
         notes.append(_message(image_error))
     elif not candidates:

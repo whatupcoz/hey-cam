@@ -308,6 +308,36 @@ class ProviderTests(unittest.TestCase):
         self.assertEqual(path.name, "gemini_key.txt")
         self.assertEqual(path.parent, default_settings_path().parent)
 
+class ImageQueryTests(unittest.TestCase):
+    def test_the_request_asks_for_an_optional_image_query(self):
+        _url, body = build_request("bat")
+        schema = body["generationConfig"]["responseFormat"]["text"]["schema"]
+        self.assertIn("image_query", schema["properties"])
+        self.assertNotIn("image_query", schema["required"])
+        prompt = body["contents"][0]["parts"][0]["text"]
+        self.assertIn("image_query", prompt)
+
+    def test_the_image_query_is_read(self):
+        text = json.dumps({
+            "definition": "A wooden stick for hitting a ball.",
+            "example": "He hit the ball with a bat.",
+            "image_query": "baseball bat",
+        })
+        result = parse_response(gemini_body(text))
+        self.assertEqual(result.image_query, "baseball bat")
+
+    def test_a_missing_image_query_is_empty(self):
+        self.assertEqual(parse_response(gemini_body(card_text())).image_query, "")
+
+    def test_a_bad_image_query_is_cleaned_or_ignored(self):
+        def parse(value):
+            text = json.dumps({"definition": "d", "example": "e", "image_query": value})
+            return parse_response(gemini_body(text)).image_query
+
+        self.assertEqual(parse("  baseball   bat!! "), "baseball bat")
+        self.assertEqual(parse(5), "")
+        self.assertEqual(parse(None), "")
+        self.assertLessEqual(len(parse("x" * 500)), 40)
 
 if __name__ == "__main__":
     unittest.main()

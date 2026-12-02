@@ -364,6 +364,88 @@ class SaveTests(unittest.TestCase):
         self.assertEqual(self.library.count(), 1)
         self.assertEqual(len(self.images()), 1)
 
+class SecondSearchTests(unittest.TestCase):
+    """Palabras con varios sentidos: la foto debe ser del sentido de la
+    definición (Gemini dice con qué texto buscarla)."""
+
+    class DefineWithQuery:
+        def __init__(self, query, error=None):
+            self.query = query
+            self.error = error
+
+        def __call__(self, word, meaning):
+            if self.error is not None:
+                raise self.error
+            return Definition("A stick for a ball.", "He has a bat.", self.query)
+
+    class SearchByText:
+        """Devuelve candidatos distintos según el texto buscado."""
+
+        def __init__(self, results, failing=()):
+            self.results = results
+            self.failing = set(failing)
+            self.calls = []
+
+        def __call__(self, word, meaning):
+            self.calls.append((word, meaning))
+            if word in self.failing:
+                raise ImageSearchError("fallo")
+            return list(self.results.get(word, []))
+
+    def build(self, query, results, meaning="", failing=(), define_error=None):
+        search = self.SearchByText(results, failing)
+        define = self.DefineWithQuery(query, define_error)
+        card = build_card("bat", meaning, search, define, FakeFetch())
+        return card, search
+
+    def test_a_different_query_makes_a_second_search_and_uses_its_images(self):
+        card, search = self.build(
+            "baseball bat", {"bat": [candidate(1)], "baseball bat": [candidate(7)]}
+        )
+        self.assertEqual(search.calls, [("bat", ""), ("baseball bat", "")])
+        self.assertEqual(card.candidates, (candidate(7),))
+        self.assertEqual(card.image_data, b"data-1007")
+
+    def test_the_same_query_as_the_word_does_not_search_again(self):
+        card, search = self.build("Bat", {"bat": [candidate(1)]})
+        self.assertEqual(search.calls, [("bat", "")])
+        self.assertEqual(card.candidates, (candidate(1),))
+
+    def test_no_query_does_not_search_again(self):
+        _card, search = self.build("", {"bat": [candidate(1)]})
+        self.assertEqual(len(search.calls), 1)
+
+    def test_a_given_meaning_already_decides_the_sense(self):
+        _card, search = self.build(
+            "baseball bat", {"bat": [candidate(1)]}, meaning="animal"
+        )
+        self.assertEqual(search.calls, [("bat", "animal")])
+
+    def test_if_the_second_search_fails_the_first_images_stay(self):
+        card, _search = self.build(
+            "baseball bat", {"bat": [candidate(1)]}, failing={"baseball bat"}
+        )
+        self.assertEqual(card.candidates, (candidate(1),))
+        self.assertEqual(card.notes, ())
+
+    def test_if_the_second_search_is_empty_the_first_images_stay(self):
+        card, _search = self.build("baseball bat", {"bat": [candidate(1)]})
+        self.assertEqual(card.candidates, (candidate(1),))
+
+    def test_no_second_search_when_the_definition_failed(self):
+        card, search = self.build(
+            "baseball bat", {"bat": [candidate(1)]},
+            define_error=DefinitionError("sin clave"),
+        )
+        self.assertEqual(len(search.calls), 1)
+        self.assertTrue(card.has_image)
+
+    def test_no_second_search_when_the_first_one_failed(self):
+        card, search = self.build(
+            "baseball bat", {"baseball bat": [candidate(7)]}, failing={"bat"}
+        )
+        self.assertEqual(search.calls, [("bat", "")])
+        self.assertFalse(card.has_image)
 
 if __name__ == "__main__":
     unittest.main()
