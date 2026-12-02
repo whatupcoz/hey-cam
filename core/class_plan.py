@@ -14,6 +14,7 @@ TARGET_MINUTES = 100
 MAX_STAGES = 12
 MAX_NAME_LENGTH = 30
 MAX_STAGE_MINUTES = 240
+CORE_FLOOR_PERCENT = 70  # las etapas esenciales se pueden apretar hasta este % si hace falta
 
 
 class PlanError(ValueError):
@@ -152,6 +153,10 @@ class ClassPlan:
             raise PlanError(found[0])
         return plan
 
+def core_minimum(minutes):
+    """Minimo por defecto de una etapa esencial: CORE_FLOOR_PERCENT % de su
+    duracion, redondeado hacia arriba."""
+    return max(1, -(-minutes * CORE_FLOOR_PERCENT // 100))
 
 def default_plan():
     """Plan de 100 minutos: secuencia CCA de siete etapas.
@@ -164,10 +169,10 @@ def default_plan():
             Stage("Objectives", 5, False, 2),
             Stage("Warm-up", 10, False, 5),
             Stage("Exposure", 15, False, 8),
-            Stage("Analysis", 20, True, 20),
+            Stage("Analysis", 20, True, core_minimum(20)),
             Stage("Controlled Practice", 20, False, 10),
-            Stage("Free Practice", 20, True, 20),
-            Stage("Final Assessment", 10, True, 10),
+            Stage("Free Practice", 20, True, core_minimum(20)),
+            Stage("Final Assessment", 10, True, core_minimum(10)),
         )
     )
 

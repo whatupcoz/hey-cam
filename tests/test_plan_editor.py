@@ -43,9 +43,9 @@ class AddStageTests(unittest.TestCase):
         long = add_stage(PLAN, name="x" * 99)
         self.assertEqual(len(long.stages[-1].name), MAX_NAME_LENGTH)
 
-    def test_essential_is_fully_protected(self):
+    def test_essential_gets_the_core_floor(self):
         stage = add_stage(PLAN, minutes=12, essential=True).stages[-1]
-        self.assertEqual((stage.essential, stage.minimum), (True, 12))
+        self.assertEqual((stage.essential, stage.minimum), (True, 9))
 
     def test_minutes_are_clamped(self):
         self.assertEqual(add_stage(PLAN, minutes=0).stages[-1].minutes, 1)
@@ -123,8 +123,18 @@ class RenameTests(unittest.TestCase):
 
 
 class SetMinutesTests(unittest.TestCase):
-    def test_essential_stays_fully_protected(self):
+    def test_essential_at_its_default_floor_follows_the_new_duration(self):
         stage = set_minutes(PLAN, ANAL, 25).stages[ANAL]
+        self.assertEqual((stage.minutes, stage.minimum), (25, 18))
+
+    def test_essential_with_a_custom_floor_keeps_it(self):
+        plan = set_minimum(PLAN, ANAL, 17)
+        stage = set_minutes(plan, ANAL, 25).stages[ANAL]
+        self.assertEqual((stage.minutes, stage.minimum), (25, 17))
+
+    def test_fully_protected_stage_stays_protected(self):
+        plan = set_minimum(PLAN, ANAL, 20)
+        stage = set_minutes(plan, ANAL, 25).stages[ANAL]
         self.assertEqual((stage.minutes, stage.minimum), (25, 25))
 
     def test_flexible_keeps_its_minimum(self):
@@ -152,9 +162,9 @@ class SetMinutesTests(unittest.TestCase):
 
 
 class SetEssentialTests(unittest.TestCase):
-    def test_to_essential_protects_fully(self):
+    def test_to_essential_uses_the_core_floor(self):
         stage = set_essential(PLAN, EXPO, True).stages[EXPO]
-        self.assertEqual((stage.essential, stage.minimum), (True, 15))
+        self.assertEqual((stage.essential, stage.minimum), (True, 11))
 
     def test_to_flexible_uses_half_as_minimum(self):
         stage = set_essential(PLAN, ANAL, False).stages[ANAL]

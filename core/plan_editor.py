@@ -17,6 +17,7 @@ from core.class_plan import (
     PlanError,
     Stage,
     clean_name,
+    core_minimum,
     name_key,
 )
 
@@ -54,7 +55,7 @@ def add_stage(plan, name="", minutes=10, essential=False):
         raise PlanError(f"El plan ya tiene el máximo de {MAX_STAGES} etapas.")
     name = clean_name(name)[:MAX_NAME_LENGTH] or _free_name(plan)
     minutes = _clamp_minutes(minutes)
-    minimum = minutes if essential else _flexible_minimum(minutes)
+    minimum = core_minimum(minutes) if essential else _flexible_minimum(minutes)
     stage = Stage(name, minutes, bool(essential), minimum)
     return ClassPlan(plan.stages + (stage,))
 
@@ -88,13 +89,16 @@ def rename_stage(plan, index, name):
 
 def set_minutes(plan, index, minutes):
     """Cambia la duracion. Si la etapa estaba totalmente protegida (minimo
-    igual a su duracion) sigue protegida; si no, el minimo nunca supera
-    la nueva duracion."""
+    igual a su duracion) sigue protegida; si una esencial tenia el minimo por
+    defecto, el minimo por defecto sigue a la nueva duracion; si no, el minimo
+    nunca supera la nueva duracion."""
     _check_index(plan, index)
     stage = plan.stages[index]
     minutes = _clamp_minutes(minutes)
     if stage.minimum >= stage.minutes:
         minimum = minutes
+    elif stage.essential and stage.minimum == core_minimum(stage.minutes):
+        minimum = core_minimum(minutes)
     else:
         minimum = min(stage.minimum, minutes)
     return _replace_stage(
@@ -103,14 +107,15 @@ def set_minutes(plan, index, minutes):
 
 
 def set_essential(plan, index, essential):
-    """Marca esencial (queda totalmente protegida) o flexible (queda con
-    la mitad como minimo; se puede ajustar despues)."""
+    """Marca esencial (minimo por defecto: el 70 % de su duracion) o flexible
+    (queda con la mitad como minimo). El minimo se puede ajustar despues."""
     _check_index(plan, index)
     stage = plan.stages[index]
     essential = bool(essential)
     if essential == stage.essential:
         return plan
-    minimum = stage.minutes if essential else _flexible_minimum(stage.minutes)
+    minimum = (core_minimum(stage.minutes) if essential
+               else _flexible_minimum(stage.minutes))
     return _replace_stage(
         plan, index, replace(stage, essential=essential, minimum=minimum)
     )

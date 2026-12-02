@@ -141,8 +141,8 @@ class Scenario04FlexibleAbsorbingTests(unittest.TestCase):
                     self.assertGreaterEqual(info.allotted, info.minimum)
 
 
-class Scenario05EssentialProtectedTests(unittest.TestCase):
-    def test_flexible_at_minimum_essentials_untouched(self):
+class Scenario05FlexibleFirstTests(unittest.TestCase):
+    def test_flexible_absorbs_the_delay_before_core_stages(self):
         s = at(40, ANAL, 40)  # 10 min tarde: justo lo que cede Controlled
         a = allotted(s)
         self.assertEqual(a["Controlled Practice"], 10 * M)
@@ -153,27 +153,63 @@ class Scenario05EssentialProtectedTests(unittest.TestCase):
         self.assertEqual(s.projected_overrun, 0)
 
 
-class Scenario06InsufficientFlexibleTimeTests(unittest.TestCase):
-    def test_deficit_is_reported_not_forced(self):
-        s = at(45, ANAL, 45)  # 15 min tarde, solo 10 se pueden recortar
-        self.assertEqual(s.state, DEFICIT)
-        self.assertEqual(s.projected_overrun, 5 * M)
+class Scenario06CoreSqueezeTests(unittest.TestCase):
+    def test_core_is_squeezed_only_after_flexible_is_at_its_minimum(self):
+        s = at(45, ANAL, 45)  # 15 min tarde, las flexibles ceden 10
         a = allotted(s)
         self.assertEqual(a["Controlled Practice"], 10 * M)
-        self.assertEqual(a["Analysis"], 20 * M)
-        self.assertEqual(a["Free Practice"], 20 * M)
-        self.assertEqual(a["Final Assessment"], 10 * M)
+        self.assertEqual(a["Analysis"], 18 * M)
+        self.assertEqual(a["Free Practice"], 18 * M)
+        self.assertEqual(a["Final Assessment"], 9 * M)
+        self.assertEqual(s.state, ADJUSTED)
+        self.assertEqual(s.projected_overrun, 0)
 
-    def test_recoverable_is_zero_when_essentials_fully_protected(self):
-        self.assertEqual(at(45, ANAL, 45).recoverable, 0)
+    def test_the_class_still_ends_on_time(self):
+        s = at(45, ANAL, 45)
+        future = sum(i.allotted for i in s.stages[CTRL:])
+        self.assertEqual(s.current_remaining + future, s.remaining_total)
 
-    def test_recoverable_when_essentials_have_room(self):
+    def test_never_below_any_minimum(self):
+        for late in (0, 5, 10, 15, 20, 30, 40):
+            with self.subTest(late=late):
+                s = at(30 + late, ANAL, 30 + late)
+                for info in s.stages[ANAL:]:
+                    self.assertGreaterEqual(info.allotted, info.minimum)
+
+    def test_deficit_only_when_everything_is_at_its_minimum(self):
+        s = at(60, ANAL, 60)  # 30 min tarde: ni apretando todo alcanza
+        self.assertEqual(s.state, DEFICIT)
+        self.assertEqual(s.projected_overrun, 5 * M)
+        for info in s.stages[ANAL:]:
+            self.assertEqual(info.allotted, info.minimum)
+
+    def test_recoverable_is_what_skipping_flexible_stages_would_free(self):
+        s = at(60, ANAL, 60)
+        self.assertEqual(s.recoverable, 10 * M)  # Controlled Practice
+
+    def test_core_stage_without_room_is_not_squeezed(self):
+        plan = ClassPlan((Stage("A", 10, False, 10),
+                          Stage("B", 10, True, 10)))
+        s = schedule(plan, 5 * M, 0, 5 * M)
+        self.assertEqual(allotted(s)["B"], 10 * M)
+        self.assertEqual(s.projected_overrun, 5 * M)
+        self.assertEqual(s.state, DEFICIT)
+
+    def test_core_is_squeezed_when_there_is_no_flexible_room(self):
         plan = ClassPlan((Stage("A", 10, False, 10),
                           Stage("B", 10, True, 6)))
         s = schedule(plan, 5 * M, 0, 5 * M)
-        self.assertEqual(s.recoverable, 4 * M)
-        self.assertEqual(s.projected_overrun, 5 * M)
+        self.assertEqual(allotted(s)["B"], 6 * M)
+        self.assertEqual(s.projected_overrun, 1 * M)
+        self.assertEqual(s.recoverable, 0)
         self.assertEqual(s.state, DEFICIT)
+
+    def test_squeezed_core_is_restored_when_time_comes_back(self):
+        late = at(45, ANAL, 45)
+        better = at(40, CTRL, 40)  # menos atraso: Analysis termino antes
+        self.assertEqual(allotted(better)["Free Practice"], 20 * M)
+        self.assertLess(allotted(late)["Free Practice"],
+                        allotted(better)["Free Practice"])
 
     def test_last_stage_overrun_is_a_deficit(self):
         s = at(102, FINAL, 90)

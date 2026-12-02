@@ -37,10 +37,10 @@ class DefaultPlanTests(unittest.TestCase):
         self.assertEqual(
             essential, {"Analysis", "Free Practice", "Final Assessment"})
 
-    def test_essential_stages_are_fully_protected(self):
+    def test_essential_stages_have_the_core_floor(self):
         for stage in default_plan().stages:
             if stage.essential:
-                self.assertEqual(stage.minimum, stage.minutes)
+                    self.assertEqual(stage.minimum, -(-stage.minutes * 70 // 100))
 
     def test_default_is_valid(self):
         self.assertEqual(default_plan().problems(), [])
@@ -50,8 +50,8 @@ class DefaultPlanTests(unittest.TestCase):
         for stage in default_plan().stages:
             self.assertLessEqual(stage.minimum, stage.minutes)
 
-    def test_default_minimum_total_is_75(self):
-        self.assertEqual(default_plan().minimum_total, 75)
+    def test_default_minimum_total_is_60(self):
+        self.assertEqual(default_plan().minimum_total, 60)
 
 
 class DifferenceTests(unittest.TestCase):
@@ -139,7 +139,7 @@ class StorageTests(unittest.TestCase):
             "name": "Analysis",
             "minutes": 20,
             "essential": True,
-            "minimum": 20,
+            "minimum": 14,
         })
 
     def test_from_dict_rejects_garbage(self):

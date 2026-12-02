@@ -91,16 +91,16 @@ class StatusTextTests(unittest.TestCase):
         self.assertEqual(v.status_text, "Time adjusted")
 
     def test_deficit(self):
-        v = view(45, ANAL, 45)
+        v = view(60, ANAL, 60)  # 30 min tarde: ni apretando todo alcanza
         self.assertEqual(v.state, DEFICIT)
-        self.assertEqual(v.status_text, "May end 5 min late")
+        self.assertEqual(v.status_text, "5 min short")
 
     def test_deficit_rounds_up(self):
         plan = ClassPlan((Stage("A", 10, True, 10), Stage("B", 10, True, 10)))
         sched = schedule(plan, 5 * M + 1, 0, 5 * M + 1)
         self.assertEqual(sched.projected_overrun, 301)
         self.assertEqual(build_bar_view(sched).status_text,
-                         "May end 6 min late")
+                         "6 min short")
 
     def test_ahead_in_minutes(self):
         v = view(28, ANAL, 28)

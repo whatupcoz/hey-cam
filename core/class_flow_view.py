@@ -66,8 +66,8 @@ def _status_text(schedule):
     if schedule.finished:
         return ""
     if schedule.state == DEFICIT:
-        late = (schedule.projected_overrun + 59) // 60
-        return f"May end {late} min late"
+        short = (schedule.projected_overrun + 59) // 60
+        return f"{short} min short"
     if schedule.state == ADJUSTED:
         return "Time adjusted"
     if schedule.state == AHEAD:
