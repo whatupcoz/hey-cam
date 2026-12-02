@@ -2,7 +2,7 @@ import math
 from html import escape
 
 from PySide6.QtCore import QTimer, Qt
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtGui import QGuiApplication, QPainter
 from PySide6.QtWidgets import (
     QFrame,
     QGridLayout,
@@ -16,11 +16,12 @@ from PySide6.QtWidgets import (
 
 from core.ranking import medal, rank_students
 from interface.screens import classroom_screen
+from interface import theme
 
 POPUP_MS = 2500
 
 BOARD_STYLE = """
-#board { background-color: #12263A; border: 2px solid #1F8A8A; }
+#board { background: transparent; }
 QLabel { color: #FAF6EC; }
 QLabel#boardTitle { font-size: 26px; font-weight: bold; }
 QPushButton {
@@ -137,6 +138,7 @@ class LeaderboardWindow(QWidget):
         self.setWindowTitle("Hey Cam - Leaderboard")
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
         self.setStyleSheet(BOARD_STYLE)
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(28, 20, 28, 24)
@@ -260,6 +262,10 @@ class LeaderboardWindow(QWidget):
         freezes.setMinimumWidth(int(size * 3.0))
         layout.addWidget(freezes)
         return frame
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        theme.paint_card(painter, self.rect())  # navy, borde teal, redondeado
 
     # ---------- mover la ventana ----------
 
