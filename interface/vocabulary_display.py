@@ -302,12 +302,14 @@ class AmbientWidget(QWidget):
     def _apply_geometry(self):
         width, height = COMPACT_SIZE if self._compact else AMBIENT_SIZE
         self._placing = True
-        self.setGeometry(int(self._cx - width / 2), int(self._top), width, height)
+        right = self._cx + AMBIENT_SIZE[0] / 2  # borde derecho fijo
+        self.setGeometry(int(right - width), int(self._top), width, height)
         self._placing = False
 
     def center_point(self):
-        return QPointF(self._cx, self._top + self.height() / 2)
-
+        right = self._cx + AMBIENT_SIZE[0] / 2
+        return QPointF(right - self.width() / 2, self._top + self.height() / 2)
+    
     def set_compact(self, compact):
         if compact != self._compact:
             self._compact = compact
@@ -317,7 +319,7 @@ class AmbientWidget(QWidget):
         super().moveEvent(event)
         if self._placing:
             return
-        self._cx = self.x() + self.width() / 2
+        self._cx = self.x() + self.width() - AMBIENT_SIZE[0] / 2
         self._top = float(self.y())
         self._moved_timer.start()  # avisa medio segundo después de dejar de moverlo
 
@@ -436,7 +438,10 @@ class VocabularyDisplay:
     def _ensure_position(self):
         if not self._positioned:
             area = classroom_screen().availableGeometry()
-            self.ambient.place(area.center().x(), area.top() + AMBIENT_TOP_MARGIN)
+            self.ambient.place(
+                area.right() - AMBIENT_SIZE[0] / 2 - AMBIENT_TOP_MARGIN,
+                area.top() + AMBIENT_TOP_MARGIN,
+            )
             self._positioned = True
 
     def _ambient_moved(self, cx, top):
