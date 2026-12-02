@@ -1,5 +1,5 @@
-from PySide6.QtCore import QPoint, Qt
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtCore import QPoint, QRectF, Qt
+from PySide6.QtGui import QGuiApplication, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -23,14 +23,15 @@ from core.tracker_store import MAX_AMOUNT, TrackerError, TrackerStore
 from interface.leaderboard_window import CelebrationPopup, LeaderboardWindow
 from interface.groups_panel import GroupsPanel
 from interface.screens import classroom_screen
+from interface import theme
 
 STRIP_HEIGHT = 40
 COLLAPSED_WIDTH = 380
 EXPANDED_WIDTH = 560
 
 STYLE = """
-#trackerRoot { background-color: #FAF6EC; border: 1px solid #12263A; }
-#trackerStrip { background-color: #12263A; }
+#trackerRoot { background: transparent; }
+#trackerStrip { background: transparent; }
 QLabel { color: #12263A; font-size: 13px; }
 QLabel#trackerLast { color: #FAF6EC; font-size: 14px; font-weight: bold; }
 QLabel#hint { font-size: 12px; }
@@ -41,7 +42,7 @@ QPushButton#stripButton {
     font-size: 15px;
     padding: 4px 10px;
 }
-QPushButton#stripButton:hover { background-color: #2A4A66; }
+QPushButton#stripButton:hover { background-color: #2A4A66; border-radius: 8px; }
 QPushButton#action {
     background-color: #E4DDCB;
     color: #12263A;
@@ -138,6 +139,7 @@ class TrackerWindow(QWidget):
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.setWindowTitle("Hey Cam - Tracker")
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
         self.setStyleSheet(STYLE)
 
         layout = QVBoxLayout(self)
@@ -150,6 +152,26 @@ class TrackerWindow(QWidget):
         self._ensure_class()
         self.set_expanded(False)
         self.refresh()
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        rect = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+        radius = theme.RADIUS_BAR
+        shape = QPainterPath()
+        shape.addRoundedRect(rect, radius, radius)
+
+        painter.setClipPath(shape)
+        if self.expanded:
+            painter.fillRect(self.rect(), theme.color(theme.CREAM))
+            painter.fillRect(0, 0, self.width(), STRIP_HEIGHT, theme.color(theme.NAVY))
+        else:
+            painter.fillRect(self.rect(), theme.color(theme.NAVY))
+        painter.setClipping(False)
+
+        painter.setBrush(Qt.NoBrush)
+        painter.setPen(QPen(theme.color(theme.TEAL), theme.BORDER_WIDTH))
+        painter.drawRoundedRect(rect, radius, radius)
 
     # ---------- construcción ----------
 
