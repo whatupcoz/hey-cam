@@ -4,6 +4,10 @@ Se crea una vez en el Dashboard. La ventana de preparacion y la barra se
 crean la primera vez que se necesitan. Usa la misma base de datos del
 seguimiento (`get_store`), asi que debe cerrarse ANTES que el
 controlador del seguimiento.
+
+Por voz: "start class" abre la preparacion; con la clase en marcha, "pause
+class", "resume class" e "i'm in <etapa>". Las frases de la clase en marcha
+solo existen mientras dura la clase.
 """
 
 import logging
@@ -12,11 +16,17 @@ from PySide6.QtCore import QTimer
 
 from core.class_flow_view import build_bar_view
 from core.class_session import ClassSession, SessionError
+from core.command_processor import set_classflow_stages, spoken_stage_name
 from interface.class_flow_bar import ClassFlowBar
 from interface.class_setup_window import ClassSetupWindow
 
 REFRESH_MS = 250        # la barra solo se repinta cuando algo cambia
 FINISHED_HOLD_MS = 8000  # cuanto se ve "Class finished" antes de ocultarse
+
+NO_STORE = "No se pudo abrir la preparación de la clase."
+NO_CLASS = "No hay una clase en marcha."
+ALREADY_RUNNING = "Ya hay una clase en marcha."
+UNKNOWN_COMMAND = "Ese comando de Class Flow no está disponible."
 
 log = logging.getLogger(__name__)
 
@@ -26,6 +36,7 @@ class ClassFlowController:
         self._get_store = get_store  # funcion() -> TrackerStore o None
         self._store = None           # la store con la que empezo la clase
         self._class_id = None
+        self._voice_widget = None
         self.session = None
         self.setup = None
         self.bar = None
@@ -47,13 +58,15 @@ class ClassFlowController:
     # ---------- preparacion ----------
 
     def open_setup(self, checked=False):
+        """Abre la preparacion. Devuelve False si no se pudo abrir."""
         store = self._get_store()
         if store is None:
-            return
+            return False
         if self.setup is None:
             self.setup = ClassSetupWindow(store)
             self.setup.on_start = self.start_class
         self.setup.show_window()
+        return True
 
     # ---------- la clase ----------
 
@@ -66,6 +79,7 @@ class ClassFlowController:
         self.session = ClassSession(plan)
         self.session.start()
         self._saved = False
+        self._enable_voice_stages(plan)
         self._ensure_bar()
         self._timer.start()
         self._refresh()
@@ -110,6 +124,85 @@ class ClassFlowController:
         if self.bar is not None and self.session is not None:
             self.bar.wake()
 
+    # ---------- voz ----------
+
+    def attach_voice(self, voice_widget):
+        """Se llama una vez al armar la ventana principal: permite saber cuales
+        palabras conoce el modelo de voz."""
+        self._voice_widget = voice_widget
+
+    def _knows(self):
+        """La funcion con la que el modelo de voz dice si conoce una palabra, o
+        None si todavia no cargo."""
+        recognizer = getattr(self._voice_widget, "recognizer", None)
+        return recognizer.knows_word if recognizer is not None else None
+
+    def _voice_stage_names(self, plan):
+        """Los nombres de las etapas para la voz, en el mismo orden del plan.
+        Una etapa que no se puede decir (o con palabras que el modelo no conoce)
+        queda como '' para que no tenga frase pero conserve su posicion."""
+        knows = self._knows()
+        names = []
+        for stage in plan.stages:
+            spoken = spoken_stage_name(stage.name)
+            words = ["i'm", "in"] + spoken.split()
+            if spoken and (knows is None or all(knows(w) for w in words)):
+                names.append(stage.name)
+            else:
+                names.append("")
+        return names
+
+    def _enable_voice_stages(self, plan):
+        try:
+            set_classflow_stages(self._voice_stage_names(plan))
+        except Exception:
+            # La voz de Class Flow nunca debe impedir que la clase empiece
+            log.exception("No se pudieron preparar las frases de voz de la clase")
+
+    def handle_command(self, command):
+        """Ejecuta un comando de voz de Class Flow. Siempre devuelve un texto
+        (si no, la ventana diria que el comando no esta disponible)."""
+        action = command.action
+
+        if action == "classflow.start":
+            if self.active:
+                return ALREADY_RUNNING
+            return "Preparando la clase" if self.open_setup() else NO_STORE
+
+        if not self.active:
+            return NO_CLASS
+        self.wake()
+
+        if action == "classflow.pause":
+            if self.session.paused:
+                return "La clase ya está en pausa"
+            self.toggle_pause()
+            return "Clase en pausa"
+        if action == "classflow.resume":
+            if not self.session.paused:
+                return "La clase no está en pausa"
+            self.toggle_pause()
+            return "Clase reanudada"
+        if action == "classflow.stage":
+            return self._go_to_stage(command.target)
+        return UNKNOWN_COMMAND
+
+    def _go_to_stage(self, index):
+        stages = self.session.plan.stages
+        if not 0 <= index < len(stages):
+            return UNKNOWN_COMMAND
+        name = stages[index].name
+        if self.session.paused:
+            return "La clase está en pausa: reanúdala primero"
+        if index == self.session.current_index:
+            return f"Ya estás en {name}"
+        try:
+            self.session.move_to(index)
+        except SessionError:
+            return "No se pudo cambiar de etapa"
+        self._refresh()
+        return f"Etapa: {name}"
+
     # ---------- internos ----------
 
     def _refresh(self):
@@ -131,6 +224,7 @@ class ClassFlowController:
         if session.started and not session.finished:
             session.finish()
         self._saved = True
+        set_classflow_stages(None)  # sin clase en marcha, solo "start class"
         if self._store is None or self._class_id is None:
             return
         try:
@@ -146,6 +240,7 @@ class ClassFlowController:
 
     def close(self):
         self._finish_and_save()
+        set_classflow_stages(None)
         self._timer.stop()
         self._hide_timer.stop()
         if self.bar is not None:
@@ -154,3 +249,4 @@ class ClassFlowController:
         if self.setup is not None:
             self.setup.close()
         self.session = None
+        self._voice_widget = None
