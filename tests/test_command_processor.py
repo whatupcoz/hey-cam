@@ -1,14 +1,18 @@
 import unittest
 
+from core.class_plan import default_plan
 from core.command_processor import (
     ALIASES,
     CANONICAL,
+    CLASSFLOW_HELP_PATTERNS,
     COMMANDS,
     TRACKER_HELP_PATTERNS,
     VOCABULARY_HELP_PATTERNS,
     MAX_VOCABULARY_WORDS,
     clean_vocabulary_word,
+    set_classflow_stages,
     set_vocabulary_words,
+    spoken_stage_name,
     vocabulary_commands,
     Command,
     command_help,
@@ -85,7 +89,10 @@ class CommandHelpTests(unittest.TestCase):
             self.assertEqual(len(matches), 1, phrase)
         self.assertEqual(
             len(shown),
-            len(CANONICAL) + len(TRACKER_HELP_PATTERNS) + len(VOCABULARY_HELP_PATTERNS),
+            len(CANONICAL)
+            + len(TRACKER_HELP_PATTERNS)
+            + len(VOCABULARY_HELP_PATTERNS)
+            + len(CLASSFLOW_HELP_PATTERNS),
         )
 
     def test_groups_have_a_title_and_phrases(self):
@@ -245,7 +252,7 @@ class TrackerCommandTests(unittest.TestCase):
         self.assertEqual(
             TEAM_COLOR_NAMES, [name.lower() for name, _, _ in TEAM_COLORS]
         )
-        
+
     def test_group_commands_exist_only_while_the_tracker_is_open(self):
         self.assertIsNone(parse_command("create groups of three"))
         set_tracker_students([1, 2])
@@ -281,6 +288,7 @@ class TrackerCommandTests(unittest.TestCase):
         set_tracker_students([1])
         self.assertIsNone(parse_command("create a group of three"))
         self.assertIsNone(parse_command("create groups of seven"))
+
 
 class VocabularyCommandTests(unittest.TestCase):
     def tearDown(self):
@@ -406,6 +414,111 @@ class VocabularyCommandTests(unittest.TestCase):
         titles = [title for title in groups if title.startswith("Vocabulario")]
         self.assertEqual(len(titles), 1)
         self.assertEqual(groups[titles[0]], list(VOCABULARY_HELP_PATTERNS))
+
+
+class ClassFlowCommandTests(unittest.TestCase):
+    def tearDown(self):
+        set_classflow_stages(None)  # que un test no afecte a los demás
+        set_tracker_students([])
+        set_vocabulary_words([])
+
+    def test_start_class_is_always_available(self):
+        self.assertEqual(parse_command("start class"), Command("classflow.start"))
+        self.assertIn("start class", vosk_grammar())
+        set_classflow_stages(["Analysis"])
+        self.assertEqual(parse_command("start class"), Command("classflow.start"))
+
+    def test_pause_and_resume_exist_only_while_the_class_runs(self):
+        self.assertIsNone(parse_command("pause class"))
+        self.assertIsNone(parse_command("resume class"))
+        set_classflow_stages(["Analysis"])
+        self.assertEqual(parse_command("pause class"), Command("classflow.pause"))
+        self.assertEqual(parse_command("resume class"), Command("classflow.resume"))
+        set_classflow_stages(None)
+        self.assertIsNone(parse_command("pause class"))
+
+    def test_im_in_a_stage_carries_its_position_and_spoken_name(self):
+        set_classflow_stages(["Objectives", "Warm-up", "Analysis"])
+        self.assertEqual(
+            parse_command("i'm in warm up"),
+            Command("classflow.stage", target=1, text="warm up"),
+        )
+        self.assertEqual(
+            parse_command("I'm in Analysis"),
+            Command("classflow.stage", target=2, text="analysis"),
+        )
+
+    def test_stage_phrases_turn_off_when_the_class_ends(self):
+        set_classflow_stages(["Analysis"])
+        self.assertIsNotNone(parse_command("i'm in analysis"))
+        set_classflow_stages(None)
+        self.assertIsNone(parse_command("i'm in analysis"))
+
+    def test_spoken_stage_name(self):
+        self.assertEqual(spoken_stage_name("Warm-up"), "warm up")
+        self.assertEqual(spoken_stage_name("  Free   Practice "), "free practice")
+        self.assertEqual(spoken_stage_name("Final_Assessment"), "final assessment")
+        for bad in ("", "   ", "Unit 2", "Q&A", "123", "ñandú", "-", "a" * 41):
+            self.assertEqual(spoken_stage_name(bad), "", repr(bad))
+
+    def test_stages_that_cannot_be_said_have_no_phrase_but_keep_their_position(self):
+        set_classflow_stages(["Intro", "Unit 2", "Wrap up"])
+        self.assertIsNone(parse_command("i'm in unit 2"))
+        self.assertEqual(
+            parse_command("i'm in wrap up"),
+            Command("classflow.stage", target=2, text="wrap up"),
+        )
+
+    def test_two_stages_that_sound_the_same_keep_the_first(self):
+        set_classflow_stages(["Warm-up", "Warm up"])
+        self.assertEqual(parse_command("i'm in warm up").target, 0)
+
+    def test_the_default_plan_adds_two_controls_and_seven_stage_phrases(self):
+        base = len(vosk_grammar())
+        names = [stage.name for stage in default_plan().stages]
+        set_classflow_stages(names)
+        grammar = vosk_grammar()
+        self.assertEqual(len(grammar), base + 2 + 7)
+        self.assertEqual(len(grammar), len(set(grammar)))
+        self.assertEqual(grammar[-1], "[unk]")
+        for index, name in enumerate(names):
+            command = parse_command(f"i'm in {name.lower().replace('-', ' ')}")
+            self.assertEqual(command.action, "classflow.stage", name)
+            self.assertEqual(command.target, index, name)
+
+    def test_an_empty_stage_list_only_has_the_controls(self):
+        base = len(vosk_grammar())
+        set_classflow_stages([])
+        self.assertEqual(len(vosk_grammar()), base + 2)
+
+    def test_near_misses_are_not_commands(self):
+        set_classflow_stages(["Analysis", "Warm-up"])
+        for phrase in (
+            "i'm in analysis now",
+            "i'm in a hurry",
+            "we are in analysis",
+            "start the class",
+            "pause the class",
+            "i'm in warm-up",
+        ):
+            self.assertIsNone(parse_command(phrase), phrase)
+
+    def test_it_works_together_with_tracker_and_vocabulary(self):
+        set_tracker_students([1, 2])
+        set_vocabulary_words(["harbor"])
+        set_classflow_stages(["Analysis"])
+        self.assertEqual(parse_command("undo"), Command("tracker.undo"))
+        self.assertEqual(
+            parse_command("define harbor"), Command("vocabulary.show", text="harbor")
+        )
+        self.assertEqual(parse_command("pause class"), Command("classflow.pause"))
+        self.assertEqual(parse_command("start the timer"), Command("timer.start"))
+        self.assertEqual(len(vosk_grammar()), len(set(vosk_grammar())))
+
+    def test_the_help_has_a_class_flow_group(self):
+        groups = dict(command_help())
+        self.assertEqual(groups["Class Flow"], list(CLASSFLOW_HELP_PATTERNS))
+
 
 if __name__ == "__main__":
     unittest.main()

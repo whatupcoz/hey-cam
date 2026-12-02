@@ -8,7 +8,7 @@ class Command:
 
     action: str      # por ejemplo "timer.start"
     value: int = 0   # segundos, cantidad o tamaño, cuando la acción lo necesita
-    target: int = 0  # número de estudiante, cuando la acción lo necesita
+    target: int = 0  # número de estudiante (o posición de la etapa), cuando la acción lo necesita
     text: str = ""   # una palabra, cuando la acción lo necesita
 
 
@@ -188,6 +188,50 @@ def set_vocabulary_words(words):
     _vocabulary_commands = vocabulary_commands(list(words))
 
 
+# ---------- comandos de Class Flow (dependen de las etapas) ----------
+
+# Siempre disponible: es la forma de empezar la clase por voz.
+CLASSFLOW_START = {"start class": Command("classflow.start")}
+
+# Solo mientras la clase está en marcha.
+CLASSFLOW_CONTROLS = {
+    "pause class": Command("classflow.pause"),
+    "resume class": Command("classflow.resume"),
+}
+
+_classflow_commands = {}
+
+
+def spoken_stage_name(name):
+    """El nombre de una etapa tal como se DICE en voz alta ('Warm-up' ->
+    'warm up'), o '' si no se puede decir (números, símbolos, vacío)."""
+    text = " ".join(re.sub(r"[-_]+", " ", str(name).lower()).split())
+    return text if VOCABULARY_WORD.fullmatch(text) else ""
+
+
+def classflow_commands(stage_names):
+    """Frases de Class Flow para una clase en marcha: pausar, reanudar y
+    'i'm in <etapa>' por cada etapa que se pueda decir. En la frase, el
+    target es la posición de la etapa y el text es su nombre hablado."""
+    commands = dict(CLASSFLOW_CONTROLS)
+    for index, name in enumerate(stage_names):
+        spoken = spoken_stage_name(name)
+        phrase = f"i'm in {spoken}"
+        if spoken and phrase not in commands:
+            commands[phrase] = Command("classflow.stage", target=index, text=spoken)
+    return commands
+
+
+def set_classflow_stages(stage_names):
+    """Se llama al empezar la clase (con los nombres de sus etapas) y con
+    None cuando termina. Sin clase en marcha solo existe 'start class'."""
+    global _classflow_commands
+    if stage_names is None:
+        _classflow_commands = {}
+    else:
+        _classflow_commands = classflow_commands(list(stage_names))
+
+
 # ---------- reconocimiento ----------
 
 
@@ -204,6 +248,12 @@ def parse_command(text):
     command = COMMANDS.get(phrase)
     if command is not None:
         return command
+    command = CLASSFLOW_START.get(phrase)
+    if command is not None:
+        return command
+    command = _classflow_commands.get(phrase)
+    if command is not None:
+        return command
     command = _tracker_commands.get(phrase)
     if command is not None:
         return command
@@ -214,6 +264,8 @@ def vosk_grammar():
     """Frases que se le entregan a Vosk, más [unk] para 'no es un comando'."""
     return (
         list(COMMANDS)
+        + list(CLASSFLOW_START)
+        + list(_classflow_commands)
         + list(_tracker_commands)
         + list(_vocabulary_commands)
         + ["[unk]"]
@@ -270,6 +322,14 @@ VOCABULARY_HELP_PATTERNS = [
     "change image   /   remove word",
 ]
 
+# Frases de Class Flow (se muestran como ejemplo)
+CLASSFLOW_HELP_PATTERNS = [
+    "start class  (abre la preparación de la clase)",
+    "pause class   /   resume class  (con la clase en marcha)",
+    "i'm in analysis  (con el nombre de cada etapa de tu plan; "
+    "«Warm-up» se dice «warm up»)",
+]
+
 
 def command_help():
     """Lista de (título, [textos]) para mostrar al profesor.
@@ -302,4 +362,5 @@ def command_help():
         ("Vocabulario (palabras de la biblioteca o de la clase)",
          list(VOCABULARY_HELP_PATTERNS))
     )
+    groups.append(("Class Flow", list(CLASSFLOW_HELP_PATTERNS)))
     return groups
