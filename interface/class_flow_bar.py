@@ -111,7 +111,7 @@ class ClassFlowBar(QWidget):
 
     def reposition(self):
         """Abajo y al centro de la pantalla del aula."""
-        area = classroom_screen().availableGeometry()
+        area = classroom_screen().geometry()  # pantalla completa: la presentación cubre la barra de tareas
         size = lay.bar_size(area.width())
         x, y = lay.bar_position(
             area.x(), area.y(), area.width(), area.height(), size

@@ -30,7 +30,7 @@ CLOCK_INSET = 36       # lo que se corre el texto para dejarle sitio
 TEXT_SMALL_PX = 26
 TEXT_LARGE_PX = 62
 MAX_RADIUS = 28
-SCREEN_MARGIN = 16
+EDGE_MARGIN = 8        # pegada a la esquina
 EMOJI_FAMILY = "Segoe UI Emoji"
 
 # (nombre, icono, texto). El texto de tickets lo pone set_tickets().
@@ -69,6 +69,7 @@ class PillBar(QWidget):
         self._state = "idle"   # idle, running, paused o finished
         self._low = False      # poco tiempo: el numero se pone dorado
         self._mode = pb.SMALL
+        self._listening = False  # la activación por voz está encendida
         self._progress = 0.0   # 0 pequena, 1 grande
         self._labels = {}
         self._widths = []
@@ -120,6 +121,12 @@ class PillBar(QWidget):
         if changed:
             self.update()
 
+    def set_listening(self, listening):
+        """Punto rojo en la píldora del tiempo mientras la voz está activa."""
+        if listening != self._listening:
+            self._listening = listening
+            self.update()
+
     def set_tickets(self, text):
         """Texto junto al trofeo (por ejemplo el total). Vacio: solo el icono."""
         if self._labels.get("tickets", "") == text:
@@ -132,7 +139,10 @@ class PillBar(QWidget):
     def reposition(self):
         """Arriba a la izquierda de la pantalla del aula."""
         area = classroom_screen().availableGeometry()
-        self.move(area.x() + SCREEN_MARGIN, area.y() + SCREEN_MARGIN)
+        self.move(
+            area.x() + EDGE_MARGIN - pb.MARGIN,
+            area.y() + EDGE_MARGIN - pb.MARGIN,
+        )
 
     # ---------- medidas ----------
 
@@ -145,10 +155,15 @@ class PillBar(QWidget):
         widths = []
         for name, emoji, default in PILLS:
             label = self._label_of(name, default)
-            content = emoji_metrics.horizontalAdvance(emoji)
             if label:
-                content += ICON_GAP + label_metrics.horizontalAdvance(label)
-            widths.append(max(pb.PILL_HEIGHT, 2 * PAD + content))
+                content = (
+                    emoji_metrics.horizontalAdvance(emoji)
+                    + ICON_GAP
+                    + label_metrics.horizontalAdvance(label)
+                )
+                widths.append(max(pb.PILL_HEIGHT, 2 * PAD + content))
+            else:
+                widths.append(pb.PILL_HEIGHT)  # solo icono: un círculo
         self._widths = widths
 
     def _relayout(self):
@@ -254,7 +269,12 @@ class PillBar(QWidget):
             painter.setOpacity(1.0 - t)
             self._paint_clock(painter, QPointF(box.x() + CLOCK_X, box.center().y()))
             painter.restore()
-
+        
+        if self._listening:  # punto rojo: la voz está activa
+            theme.paint_dot(
+                painter, QPointF(box.x() + 13, box.y() + 13), 5, theme.CORAL
+            )      
+              
         size = TEXT_SMALL_PX + (TEXT_LARGE_PX - TEXT_SMALL_PX) * t
         text_box = box.adjusted(CLOCK_INSET * (1.0 - t), 0, 0, 0)
         painter.setFont(_font(size, bold=True))

@@ -25,24 +25,24 @@ from interface.groups_panel import GroupsPanel
 from interface.screens import classroom_screen
 from interface import theme
 
-STRIP_HEIGHT = 40
-COLLAPSED_WIDTH = 380
+STRIP_HEIGHT = 48
+COLLAPSED_WIDTH = 440
 EXPANDED_WIDTH = 560
 
 STYLE = """
 #trackerRoot { background: transparent; }
 #trackerStrip { background: transparent; }
 QLabel { color: #12263A; font-size: 13px; }
-QLabel#trackerLast { color: #FAF6EC; font-size: 14px; font-weight: bold; }
+QLabel#trackerLast { color: #FAF6EC; font-size: 16px; font-weight: bold; }
 QLabel#hint { font-size: 12px; }
 QPushButton#stripButton {
     background: transparent;
     color: #FAF6EC;
     border: none;
-    font-size: 15px;
+    font-size: 18px;
     padding: 4px 10px;
 }
-QPushButton#stripButton:hover { background-color: #2A4A66; border-radius: 8px; }
+QPushButton#stripButton:hover { background-color: #2A4A66; border-radius: 16px; }
 QPushButton#action {
     background-color: #E4DDCB;
     color: #12263A;
@@ -157,7 +157,7 @@ class TrackerWindow(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing, True)
         rect = QRectF(self.rect()).adjusted(1, 1, -1, -1)
-        radius = theme.RADIUS_BAR
+        radius = theme.RADIUS_CARD if self.expanded else STRIP_HEIGHT / 2
         shape = QPainterPath()
         shape.addRoundedRect(rect, radius, radius)
 
@@ -189,7 +189,7 @@ class TrackerWindow(QWidget):
         strip.setFixedHeight(STRIP_HEIGHT)
 
         row = QHBoxLayout(strip)
-        row.setContentsMargins(12, 0, 0, 0)
+        row.setContentsMargins(22, 0, 10, 0)
         row.setSpacing(0)
 
         self.last_label = QLabel("")

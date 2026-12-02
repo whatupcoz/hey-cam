@@ -28,7 +28,6 @@ def main():
             log.warning(settings.problem)
 
         dashboard = Dashboard(settings)
-        dashboard.show()
         return app.exec()
     except Exception:
         log.exception("Error al iniciar Hey Cam")

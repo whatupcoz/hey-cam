@@ -1,12 +1,12 @@
 import ctypes
+import time
 from ctypes import wintypes
 
 from PySide6.QtCore import QPoint, Qt, QTimer
-from PySide6.QtGui import QGuiApplication, QPainter
+from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
-    QLineEdit,
     QMenu,
     QPushButton,
     QSizeGrip,
@@ -21,15 +21,16 @@ from interface.tracker_window import TrackerController
 from interface.vocabulary_controller import VocabularyController
 from interface.class_flow_controller import ClassFlowController
 from interface.microphone_widget import MicrophoneWidget
-from interface.timer_widget import TimerWidget
+from interface.pill_bar import PillBar
+from interface.timer_widget import TimerWidget, format_time
 from interface.voice_widget import WAKE_PHRASE, VoiceWidget
-from interface import theme
+from core import pill_bar as pb
+from modules.timer.timer_logic import CountdownTimer
 
 STYLE = """
-#root { background: transparent; }
+#root { background-color: #FAF6EC; }
 #titleBar { background-color: #12263A; }
 #titleLabel { color: #FAF6EC; font-size: 14px; font-weight: bold; }
-#wakeDot { color: #FF6B5E; font-size: 18px; padding-right: 6px; }
 
 #winButton, #closeButton, #pinButton, #screenButton {
     background: transparent;
@@ -80,12 +81,6 @@ STYLE = """
 }
 #presetButton:hover { background-color: #12263A; color: #FAF6EC; }
 """
-COMPACT_STYLE = f"""
-
-#titleBar {{ background-color: transparent; }}
-#timeLabel {{ color: {theme.CREAM}; }}
-#winButton:hover {{ border-radius: 10px; }}
-"""
 
 def _foreground_window():
     """La ventana que tiene el teclado ahora mismo (por ejemplo, la presentación)."""
@@ -116,8 +111,6 @@ QWIDGETSIZE_MAX = 16777215
 
 class Dashboard(QWidget):
     TITLE_BAR_HEIGHT = 40
-    COMPACT_BAR_HEIGHT = 36
-    COMPACT_SIZE = (240, 140)
     MIN_WIDTH = 480
     MIN_HEIGHT = 590
     DEFAULT_SIZE = (480, 620)
@@ -125,17 +118,14 @@ class Dashboard(QWidget):
     def __init__(self, settings):
         super().__init__()
         self.settings = settings
-        self.compact = False
         self.tracker = TrackerController(self)
         self.vocabulary = VocabularyController(self, self.settings)
         self.classflow = ClassFlowController(self, lambda: self.tracker._ensure_store())
-        self._full_size = self.DEFAULT_SIZE  # tamaño al salir del modo compacto
 
         self.setObjectName("root")
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.setWindowTitle("Hey Cam")
         self.setWindowFlags(Qt.FramelessWindowHint)
-        self.setAttribute(Qt.WA_TranslucentBackground, True)  # esquinas redondeadas en compacto
         self.resize(*self.DEFAULT_SIZE)
         self.setMinimumSize(self.MIN_WIDTH, self.MIN_HEIGHT)
         self.setStyleSheet(STYLE)
@@ -177,14 +167,9 @@ class Dashboard(QWidget):
             self.on_microphone_chosen
         )
 
-        # El punto rojo del modo compacto sigue a la activación por voz
-        self._dot_timer = QTimer(self)
-        self._dot_timer.setInterval(300)
-        self._dot_timer.timeout.connect(self._update_wake_dot)
-        self._dot_timer.start()
-
         self.restore_settings()
         self.tracker.restore(self.settings.get("tracker"))
+        self._build_pill_bar()
 
     def _build_title_bar(self):
         bar = QWidget()
@@ -196,25 +181,10 @@ class Dashboard(QWidget):
         row.setContentsMargins(12, 0, 0, 0)
         row.setSpacing(0)
 
-        # Punto rojo: solo se ve en modo compacto con la activación encendida
-        self.wake_dot = QLabel("●")
-        self.wake_dot.setObjectName("wakeDot")
-        self.wake_dot.setToolTip(
-            "Micrófono abierto: la activación por voz está encendida"
-        )
-        self.wake_dot.hide()
-        row.addWidget(self.wake_dot)
-
         self.title_label = QLabel("Hey Cam")
         self.title_label.setObjectName("titleLabel")
         row.addWidget(self.title_label)
         row.addStretch()
-
-        self.compact_btn = QPushButton("▭")
-        self.compact_btn.setObjectName("winButton")
-        self.compact_btn.setToolTip("Modo compacto: solo los números")
-        self.compact_btn.clicked.connect(lambda: self.set_compact(not self.compact))
-        row.addWidget(self.compact_btn)
 
         self.screen_btn = QPushButton("🖥")
         self.screen_btn.setObjectName("screenButton")
@@ -268,69 +238,69 @@ class Dashboard(QWidget):
         self.close_btn.clicked.connect(self.close)
         row.addWidget(self.close_btn)
 
-        # Estos elementos de la barra se ocultan en el modo compacto
-        self._full_only_title_widgets = [
-            self.title_label,
-            self.screen_btn,
-            self.help_btn,
-            self.tracker_btn,
-            self.groups_btn,
-            self.vocabulary_btn,
-            self.classflow_btn,
-            self.pin_btn,
-            self.minimize_btn,
-            self.close_btn,
-        ]
         return bar
 
-    # ---------- modo compacto ----------
+    # ---------- barra de píldoras ----------
 
-    def set_compact(self, compact):
-        """Compacto: solo los números. Todo lo demás sigue funcionando."""
-        if compact == self.compact:
-            return
-        if compact:
-            self._full_size = (self.width(), self.height())
-        self.compact = compact
-        self._apply_compact()
+    def _build_pill_bar(self):
+        self.pill_mode = pb.TimerPillMode()
+        self._pill_duration = self.timer_widget.timer.duration
+        self.pill_bar = PillBar()
+        self.pill_bar.on_click = self._on_pill_click
+        self.timer_widget.time_set.connect(self.pill_mode.arm)
+        self.timer_widget.cleared.connect(self.pill_mode.disarm)
 
-    def _apply_compact(self):
-        compact = self.compact
-        self.setStyleSheet(STYLE + (COMPACT_STYLE if compact else ""))
-        self.timer_widget.set_dark(compact)
+        self._pill_timer = QTimer(self)
+        self._pill_timer.setInterval(100)
+        self._pill_timer.timeout.connect(self._update_pill_bar)
+        self._pill_timer.start()
 
-        self.title_bar.setFixedHeight(
-            self.COMPACT_BAR_HEIGHT if compact else self.TITLE_BAR_HEIGHT
-        )
-        for widget in self._full_only_title_widgets:
-            widget.setVisible(not compact)
-        if compact:
-            self.compact_btn.setText("⤢")
-            self.compact_btn.setToolTip("Mostrar los controles")
+        self._update_pill_bar()
+        self.pill_bar.reposition()
+        self.pill_bar.show()
+
+    def _update_pill_bar(self):
+        timer = self.timer_widget.timer
+        if timer.duration != self._pill_duration:  # tiempo fijado con la voz
+            self._pill_duration = timer.duration
+            self.pill_mode.arm()
+        state = timer.state
+        mode = self.pill_mode.update(state, time.monotonic())
+        low = state == CountdownTimer.RUNNING and timer.remaining() <= 60
+        self.pill_bar.set_timer(format_time(timer.remaining()), mode, state, low)
+        self.pill_bar.set_listening(self.voice_widget.wake_enabled)
+
+    def _on_pill_click(self, name):
+        if name == "timer":
+            self.timer_widget.toggle()
+        elif name == "tickets":
+            self.tracker.toggle()
+        elif name == "groups":
+            panel = self.tracker.groups_panel
+            if panel is not None and panel.isVisible():
+                panel.hide()
+            else:
+                self.tracker.open_groups_panel()
+        elif name == "vocabulary":
+            panel = self.vocabulary.panel
+            if panel is not None and panel.isVisible():
+                panel.hide()
+            else:
+                self.vocabulary.open_panel()
+        elif name == "settings":
+            self.toggle_settings()
+
+    def toggle_settings(self):
+        """El panel con todos los controles: se abre y se cierra desde el ⚙."""
+        if self.isVisible() and not self.isMinimized():
+            self.hide()
         else:
-            self.compact_btn.setText("▭")
-            self.compact_btn.setToolTip("Modo compacto: solo los números")
+            self.show_settings()
 
-        # Se ocultan los botones y el campo del timer; los números se quedan
-        for child in self.timer_widget.findChildren(QPushButton):
-            child.setVisible(not compact)
-        for child in self.timer_widget.findChildren(QLineEdit):
-            child.setVisible(not compact)
-        self.voice_widget.setVisible(not compact)
-        self.microphone_widget.setVisible(not compact)
-        self.size_grip.setVisible(not compact)
-        self._update_wake_dot()
-
-        if compact:
-            self.setFixedSize(*self.COMPACT_SIZE)
-        else:
-            self.setMinimumSize(self.MIN_WIDTH, self.MIN_HEIGHT)
-            self.setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX)
-            self.resize(*self._full_size)
-            self._keep_on_screen()
-
-    def _update_wake_dot(self):
-        self.wake_dot.setVisible(self.compact and self.voice_widget.wake_enabled)
+    def show_settings(self):
+        self.showNormal()
+        self.raise_()
+        self.activateWindow()
 
     def _keep_on_screen(self):
         """Al expandir, evita que la ventana quede fuera de la pantalla."""
@@ -348,7 +318,6 @@ class Dashboard(QWidget):
         screen_area = QGuiApplication.primaryScreen().availableGeometry()
         width = min(max(window["width"], self.MIN_WIDTH), screen_area.width())
         height = min(max(window["height"], self.MIN_HEIGHT), screen_area.height())
-        self._full_size = (width, height)
         self.resize(width, height)
 
         # La posición solo se usa si todavía cae dentro de alguna pantalla
@@ -376,9 +345,6 @@ class Dashboard(QWidget):
             if position >= 0:
                 combo.setCurrentIndex(position)
 
-        if self.settings.get("compact"):
-            self.set_compact(True)
-
     def _is_position_visible(self, x, y):
         # Un punto de la barra de título debe quedar dentro de alguna pantalla
         point = QPoint(x + 60, y + self.TITLE_BAR_HEIGHT // 2)
@@ -395,16 +361,15 @@ class Dashboard(QWidget):
 
     def save_settings(self):
         geometry = self.normalGeometry()  # sirve aunque esté minimizada
-        # En modo compacto se guarda el tamaño completo, no el pequeño
-        if self.compact:
-            width, height = self._full_size
-        else:
-            width, height = geometry.width(), geometry.height()
         self.settings.set(
             "window",
-            {"x": geometry.x(), "y": geometry.y(), "width": width, "height": height},
+            {
+                "x": geometry.x(),
+                "y": geometry.y(),
+                "width": geometry.width(),
+                "height": geometry.height(),
+            },
         )
-        self.settings.set("compact", self.compact)
         self.settings.set("always_on_top", self.pin_btn.isChecked())
         self.settings.set("sound_enabled", self.timer_widget.sound_enabled)
         if not self.settings.save():
@@ -413,17 +378,10 @@ class Dashboard(QWidget):
     # ---------- ventana ----------
 
     def on_timer_finished(self):
-        """Si el timer termina con la ventana minimizada, la trae de vuelta
-        sin quitarle el teclado a la ventana que lo tenía (la presentación)."""
-        if not self.isMinimized():
-            return
-        previous = _foreground_window()
-        self.showNormal()
-        self.raise_()
-        if previous:
-            own = int(self.winId())
-            # Un instante después, cuando Windows ya terminó de activar la ventana
-            QTimer.singleShot(150, lambda: _give_focus_back(previous, own))
+        """Si el tiempo termina con la barra oculta (hide timer), la trae de
+        vuelta; el parpadeo se ve sin quitarle el teclado a nadie."""
+        if not self.pill_bar.isVisible():
+            self.pill_bar.show()
 
     def on_voice_model_loaded(self, recognizer):
         """Cuando el modelo de voz termina de cargar, el vocabulario revisa
@@ -436,21 +394,18 @@ class Dashboard(QWidget):
     def handle_window_command(self, command):
         action = command.action
         if action == "window.hide":
-            self.showMinimized()
-            return "Ventana minimizada"
+            self.pill_bar.hide()
+            self.hide()
+            return "Barra oculta"
         if action == "window.show":
-            self.showNormal()
-            self.raise_()
-            self.activateWindow()
-            return "Ventana visible"
+            self.pill_bar.show()
+            return "Barra visible"
         if action == "window.compact":
-            self.set_compact(True)
-            return "Modo compacto"
+            self.hide()
+            return "Ajustes ocultos"
         if action == "window.full":
-            if self.isMinimized():
-                self.showNormal()
-            self.set_compact(False)
-            return "Controles visibles"
+            self.show_settings()
+            return "Ajustes visibles"
         return None
 
     def choose_classroom_screen(self, screen):
@@ -521,6 +476,8 @@ class Dashboard(QWidget):
 
     def closeEvent(self, event):
         # Guarda la configuración, suelta el micrófono y espera a los hilos
+        self._pill_timer.stop()
+        self.pill_bar.close()
         self.settings.set("tracker", self.tracker.state())
         self.classflow.close()
         self.tracker.close()
@@ -530,18 +487,11 @@ class Dashboard(QWidget):
         self.microphone_widget.shutdown()
         super().closeEvent(event)
 
-    def paintEvent(self, event):
-        painter = QPainter(self)
-        if self.compact:
-            theme.paint_card(painter, self.rect())  # navy, borde teal, redondeado
-        else:
-            painter.fillRect(self.rect(), theme.color(theme.CREAM))
-
     def mousePressEvent(self, event):
-        # Arrastrar la ventana: desde la barra de título, o desde cualquier
-        # parte (los números) en modo compacto
-        if event.button() == Qt.LeftButton and (
-            self.compact or event.position().y() <= self.TITLE_BAR_HEIGHT
+        # Arrastrar la ventana: desde la barra de título
+        if (
+            event.button() == Qt.LeftButton
+            and event.position().y() <= self.TITLE_BAR_HEIGHT
         ):
             self.windowHandle().startSystemMove()
         super().mousePressEvent(event)

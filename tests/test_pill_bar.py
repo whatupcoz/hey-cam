@@ -178,10 +178,22 @@ class LayoutTests(unittest.TestCase):
         heights = {pb.compute_layout(p, self.WIDTHS)[2][1] for p in (0, 0.5, 1)}
         self.assertEqual(len(heights), 1)
 
-    def test_pills_are_centered_vertically(self):
-        timer, others, (_, height) = pb.compute_layout(0.5, self.WIDTHS)
-        for rect in [timer] + others:
-            self.assertAlmostEqual(rect.y + rect.h / 2, height / 2, delta=1)
+    def test_timer_top_edge_never_moves(self):
+        tops = {pb.compute_layout(p, self.WIDTHS)[0].y for p in (0, 0.3, 0.7, 1)}
+        self.assertEqual(tops, {pb.MARGIN})
+
+    def test_small_state_has_every_pill_on_the_same_top_edge(self):
+        timer, others, _ = pb.compute_layout(0, self.WIDTHS)
+        for rect in others:
+            self.assertEqual(rect.y, timer.y)
+
+    def test_other_pills_center_on_the_timer(self):
+        for progress in (0, 0.5, 1):
+            timer, others, _ = pb.compute_layout(progress, self.WIDTHS)
+            for rect in others:
+                self.assertAlmostEqual(
+                    rect.y + rect.h / 2, timer.y + timer.h / 2, delta=1
+                )
 
     def test_bar_is_wider_when_timer_is_large(self):
         _, _, small = pb.compute_layout(0, self.WIDTHS)

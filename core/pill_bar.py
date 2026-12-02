@@ -87,19 +87,22 @@ def compute_layout(progress, other_widths):
     `progress`: 0 (temporizador pequeno) a 1 (grande).
     `other_widths`: anchos de las demas pildoras, de izquierda a derecha.
     Devuelve (rect del temporizador, [rect de cada otra], (ancho, alto)
-    de toda la barra). Las pildoras van centradas en vertical.
+    de toda la barra). El borde de arriba del temporizador nunca se mueve
+    (la barra va pegada a la esquina); al agrandarse crece hacia abajo y
+    las demas pildoras se centran respecto a el.
     """
     t = ease(progress)
     timer_w = round(_lerp(TIMER_SMALL[0], TIMER_LARGE[0], t))
     timer_h = round(_lerp(TIMER_SMALL[1], TIMER_LARGE[1], t))
     bar_h = TIMER_LARGE[1] + 2 * MARGIN
 
-    timer = Rect(MARGIN, (bar_h - timer_h) // 2, timer_w, timer_h)
+    timer = Rect(MARGIN, MARGIN, timer_w, timer_h)
 
     others = []
     x = MARGIN + timer_w + GAP
+    other_y = MARGIN + (timer_h - PILL_HEIGHT) // 2
     for width in other_widths:
-        others.append(Rect(x, (bar_h - PILL_HEIGHT) // 2, width, PILL_HEIGHT))
+        others.append(Rect(x, other_y, width, PILL_HEIGHT))
         x += width + GAP
     bar_w = x - GAP + MARGIN if others else MARGIN + timer_w + MARGIN
     return timer, others, (bar_w, bar_h)
