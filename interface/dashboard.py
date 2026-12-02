@@ -2,7 +2,7 @@ import ctypes
 from ctypes import wintypes
 
 from PySide6.QtCore import QPoint, Qt, QTimer
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtGui import QGuiApplication, QPainter
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
@@ -23,9 +23,10 @@ from interface.class_flow_controller import ClassFlowController
 from interface.microphone_widget import MicrophoneWidget
 from interface.timer_widget import TimerWidget
 from interface.voice_widget import WAKE_PHRASE, VoiceWidget
+from interface import theme
 
 STYLE = """
-#root { background-color: #FAF6EC; }
+#root { background: transparent; }
 #titleBar { background-color: #12263A; }
 #titleLabel { color: #FAF6EC; font-size: 14px; font-weight: bold; }
 #wakeDot { color: #FF6B5E; font-size: 18px; padding-right: 6px; }
@@ -79,7 +80,12 @@ STYLE = """
 }
 #presetButton:hover { background-color: #12263A; color: #FAF6EC; }
 """
+COMPACT_STYLE = f"""
 
+#titleBar {{ background-color: transparent; }}
+#timeLabel {{ color: {theme.CREAM}; }}
+#winButton:hover {{ border-radius: 10px; }}
+"""
 
 def _foreground_window():
     """La ventana que tiene el teclado ahora mismo (por ejemplo, la presentación)."""
@@ -129,6 +135,7 @@ class Dashboard(QWidget):
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.setWindowTitle("Hey Cam")
         self.setWindowFlags(Qt.FramelessWindowHint)
+        self.setAttribute(Qt.WA_TranslucentBackground, True)  # esquinas redondeadas en compacto
         self.resize(*self.DEFAULT_SIZE)
         self.setMinimumSize(self.MIN_WIDTH, self.MIN_HEIGHT)
         self.setStyleSheet(STYLE)
@@ -289,6 +296,8 @@ class Dashboard(QWidget):
 
     def _apply_compact(self):
         compact = self.compact
+        self.setStyleSheet(STYLE + (COMPACT_STYLE if compact else ""))
+        self.timer_widget.set_dark(compact)
 
         self.title_bar.setFixedHeight(
             self.COMPACT_BAR_HEIGHT if compact else self.TITLE_BAR_HEIGHT
@@ -520,6 +529,13 @@ class Dashboard(QWidget):
         self.voice_widget.shutdown()
         self.microphone_widget.shutdown()
         super().closeEvent(event)
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        if self.compact:
+            theme.paint_card(painter, self.rect())  # navy, borde teal, redondeado
+        else:
+            painter.fillRect(self.rect(), theme.color(theme.CREAM))
 
     def mousePressEvent(self, event):
         # Arrastrar la ventana: desde la barra de título, o desde cualquier

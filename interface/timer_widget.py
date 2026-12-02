@@ -62,6 +62,8 @@ class TimerWidget(QWidget):
         self.timer = CountdownTimer(duration=300)
         self.sound_enabled = True
         self._finished_notified = False  # para avisar solo una vez
+        self.normal_color = self.NORMAL_COLOR
+        self.alert_color = self.ALERT_COLOR
         self._label_color = None         # color actual del número
 
         layout = QVBoxLayout(self)
@@ -225,6 +227,11 @@ class TimerWidget(QWidget):
             self._label_color = color
             self.time_label.setStyleSheet(f"color: {color};" if color else "")
 
+    def set_dark(self, dark):
+        """Colores del parpadeo final cuando el fondo es navy (modo compacto)."""
+        self.normal_color = "#FAF6EC" if dark else self.NORMAL_COLOR
+        self.alert_color = "#FF6B5E" if dark else self.ALERT_COLOR
+
     def refresh(self):
         self.time_label.setText(format_time(self.timer.remaining()))
 
@@ -244,7 +251,7 @@ class TimerWidget(QWidget):
             # Parpadeo: cambia de color dos veces por segundo
             blink_on = int(time.monotonic() * 2) % 2 == 0
             self.set_label_color(
-                self.ALERT_COLOR if blink_on else self.NORMAL_COLOR
+                self.alert_color if blink_on else self.normal_color
             )
         else:
             self._finished_notified = False
