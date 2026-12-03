@@ -1,18 +1,8 @@
-import ctypes
 import time
-from ctypes import wintypes
 
-from PySide6.QtCore import QPoint, Qt, QTimer
+from PySide6.QtCore import QTimer
 from PySide6.QtGui import QCursor, QGuiApplication
-from PySide6.QtWidgets import (
-    QHBoxLayout,
-    QLabel,
-    QMenu,
-    QPushButton,
-    QSizeGrip,
-    QVBoxLayout,
-    QWidget,
-)
+from PySide6.QtWidgets import QMenu, QWidget
 
 from interface.command_actions import execute_timer_command
 from interface.help_dialog import HelpDialog
@@ -29,93 +19,11 @@ from interface.voice_widget import WAKE_PHRASE, VoiceWidget
 from core import pill_bar as pb
 from modules.timer.timer_logic import CountdownTimer
 
-STYLE = """
-#root { background-color: #FAF6EC; }
-#titleBar { background-color: #12263A; }
-#titleLabel { color: #FAF6EC; font-size: 14px; font-weight: bold; }
-
-#winButton, #closeButton, #pinButton, #screenButton {
-    background: transparent;
-    color: #FAF6EC;
-    border: none;
-    font-size: 16px;
-    padding: 6px 14px;
-}
-#winButton:hover, #pinButton:hover, #screenButton:hover {
-    background-color: #2A4A66;
-}
-#pinButton:checked { background-color: #1F8A8A; }
-#closeButton:hover { background-color: #C0392B; }
-
-#timeLabel {
-    color: #12263A;
-    font-size: 64px;
-    font-weight: bold;
-}
-#primaryButton {
-    background-color: #1F8A8A;
-    color: #FAF6EC;
-    border: none;
-    border-radius: 6px;
-    padding: 10px;
-    font-size: 15px;
-    font-weight: bold;
-}
-#primaryButton:hover { background-color: #187272; }
-#primaryButton:disabled { background-color: #8FB9B9; }
-#secondaryButton {
-    background-color: #E4DDCB;
-    color: #12263A;
-    border: none;
-    border-radius: 6px;
-    padding: 8px;
-    font-size: 13px;
-}
-#secondaryButton:hover { background-color: #D6CDB6; }
-#secondaryButton:disabled { color: #9A9484; }
-#presetButton {
-    background-color: transparent;
-    color: #12263A;
-    border: 1px solid #12263A;
-    border-radius: 6px;
-    padding: 6px;
-    font-size: 12px;
-}
-#presetButton:hover { background-color: #12263A; color: #FAF6EC; }
-"""
-
-def _foreground_window():
-    """La ventana que tiene el teclado ahora mismo (por ejemplo, la presentación)."""
-    try:
-        user32 = ctypes.windll.user32
-        user32.GetForegroundWindow.restype = wintypes.HWND
-        return user32.GetForegroundWindow()
-    except Exception:
-        return None
-
-
-def _give_focus_back(hwnd, own_hwnd):
-    """Devuelve el teclado a la ventana que lo tenía antes."""
-    if not hwnd or hwnd == own_hwnd:
-        return
-    try:
-        user32 = ctypes.windll.user32
-        user32.IsWindow.argtypes = [wintypes.HWND]
-        user32.SetForegroundWindow.argtypes = [wintypes.HWND]
-        if user32.IsWindow(hwnd):
-            user32.SetForegroundWindow(hwnd)
-    except Exception:
-        pass  # si Windows no lo permite, la ventana queda restaurada sin más
-
-
-QWIDGETSIZE_MAX = 16777215
-
 
 class Dashboard(QWidget):
-    TITLE_BAR_HEIGHT = 40
-    MIN_WIDTH = 480
-    MIN_HEIGHT = 590
-    DEFAULT_SIZE = (480, 620)
+    """Coordinador de la app. Ya no es una ventana: nunca se muestra. Crea los
+    controladores, la voz, la insignia y el panel del profesor."""
+
     SWAP_SECONDS = 0.28   # fundido entre la insignia y el timer
     SWAP_FRAME_MS = 16
 
@@ -126,23 +34,7 @@ class Dashboard(QWidget):
         self.vocabulary = VocabularyController(self, self.settings)
         self.classflow = ClassFlowController(self, lambda: self.tracker._ensure_store())
 
-        self.setObjectName("root")
-        self.setAttribute(Qt.WA_StyledBackground, True)
-        self.setWindowTitle("Hey Cam")
-        self.setWindowFlags(Qt.FramelessWindowHint)
-        self.resize(*self.DEFAULT_SIZE)
-        self.setMinimumSize(self.MIN_WIDTH, self.MIN_HEIGHT)
-        self.setStyleSheet(STYLE)
-
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
-
-        self.title_bar = self._build_title_bar()
-        layout.addWidget(self.title_bar)
-
         self.timer_widget = TimerWidget()
-        layout.addWidget(self.timer_widget, 1)
         self.timer_widget.finished.connect(self.on_timer_finished)
 
         self.microphone_widget = MicrophoneWidget()
@@ -156,15 +48,6 @@ class Dashboard(QWidget):
         self.vocabulary.attach_voice(self.voice_widget)
         self.classflow.attach_voice(self.voice_widget)
         self.voice_widget.loader.loaded.connect(self.on_voice_model_loaded)
-        layout.addWidget(self.voice_widget)
-        layout.addWidget(self.microphone_widget)
-
-        grip_row = QHBoxLayout()
-        grip_row.setContentsMargins(0, 0, 2, 2)
-        grip_row.addStretch()
-        self.size_grip = QSizeGrip(self)
-        grip_row.addWidget(self.size_grip)
-        layout.addLayout(grip_row)
 
         # El micrófono se guarda en el momento en que el profesor lo elige
         self.microphone_widget.device_combo.activated.connect(
@@ -174,75 +57,6 @@ class Dashboard(QWidget):
         self.restore_settings()
         self.tracker.restore(self.settings.get("tracker"))
         self._build_pill_bar()
-
-    def _build_title_bar(self):
-        bar = QWidget()
-        bar.setObjectName("titleBar")
-        bar.setAttribute(Qt.WA_StyledBackground, True)
-        bar.setFixedHeight(self.TITLE_BAR_HEIGHT)
-
-        row = QHBoxLayout(bar)
-        row.setContentsMargins(12, 0, 0, 0)
-        row.setSpacing(0)
-
-        self.title_label = QLabel("Hey Cam")
-        self.title_label.setObjectName("titleLabel")
-        row.addWidget(self.title_label)
-        row.addStretch()
-
-        self.screen_btn = QPushButton("🖥")
-        self.screen_btn.setObjectName("screenButton")
-        self.screen_btn.setToolTip("Elegir pantalla")
-        self.screen_btn.clicked.connect(self.show_screen_menu)
-        row.addWidget(self.screen_btn)
-
-        self.groups_btn = QPushButton("👥")
-        self.groups_btn.setObjectName("winButton")
-        self.groups_btn.setToolTip("Grupos: presentes y niveles (privado del profesor)")
-        self.groups_btn.clicked.connect(self.tracker.open_groups_panel)
-        row.addWidget(self.groups_btn)
-
-        self.vocabulary_btn = QPushButton("📖")
-        self.vocabulary_btn.setObjectName("winButton")
-        self.vocabulary_btn.setToolTip("Vocabulario: palabras de la clase (privado del profesor)")
-        self.vocabulary_btn.clicked.connect(self.vocabulary.open_panel)
-        row.addWidget(self.vocabulary_btn)
-        self.classflow_btn = QPushButton("📋")
-        self.classflow_btn.setObjectName("winButton")
-        self.classflow_btn.setToolTip("Preparar la clase y empezar Class Flow")
-        self.classflow_btn.clicked.connect(self.classflow.open_setup)
-        row.addWidget(self.classflow_btn)
-
-        self.tracker_btn = QPushButton("🎟")
-        self.tracker_btn.setObjectName("winButton")
-        self.tracker_btn.setToolTip("Seguimiento de tickets y Spanish freezes")
-        self.tracker_btn.clicked.connect(self.tracker.toggle)
-        row.addWidget(self.tracker_btn)
-
-        self.help_btn = QPushButton("❓")
-        self.help_btn.setObjectName("winButton")
-        self.help_btn.setToolTip("Comandos de voz")
-        self.help_btn.clicked.connect(self.show_help)
-        row.addWidget(self.help_btn)
-
-        self.pin_btn = QPushButton("📌")
-        self.pin_btn.setObjectName("pinButton")
-        self.pin_btn.setCheckable(True)
-        self.pin_btn.setToolTip("Mantener siempre visible")
-        self.pin_btn.toggled.connect(self.set_always_on_top)
-        row.addWidget(self.pin_btn)
-
-        self.minimize_btn = QPushButton("–")
-        self.minimize_btn.setObjectName("winButton")
-        self.minimize_btn.clicked.connect(self.showMinimized)
-        row.addWidget(self.minimize_btn)
-
-        self.close_btn = QPushButton("✕")
-        self.close_btn.setObjectName("closeButton")
-        self.close_btn.clicked.connect(self.close)
-        row.addWidget(self.close_btn)
-
-        return bar
 
     # ---------- barra de píldoras ----------
 
@@ -256,10 +70,7 @@ class Dashboard(QWidget):
         self._swap_timer.timeout.connect(self._swap_tick)
         self.badge = HeyCamBadge()
         self.teacher_panel = TeacherPanel()
-        self.layout().removeWidget(self.timer_widget)
         self.teacher_panel.host_timer(self.timer_widget)
-        self.layout().removeWidget(self.voice_widget)
-        self.layout().removeWidget(self.microphone_widget)
         self.teacher_panel.host_settings(
             self.voice_widget, self.microphone_widget
         )
@@ -414,50 +225,15 @@ class Dashboard(QWidget):
             self.toggle_settings()
 
     def toggle_settings(self):
-        """El panel con todos los controles: se abre y se cierra desde el ⚙."""
-        if self.isVisible() and not self.isMinimized():
-            self.hide()
-        else:
-            self.show_settings()
+        """El panel del profesor: se abre y se cierra con el mismo gesto."""
+        self.teacher_panel.toggle()
 
     def show_settings(self):
-        self.showNormal()
-        self.raise_()
-        self.activateWindow()
-
-    def _keep_on_screen(self):
-        """Al expandir, evita que la ventana quede fuera de la pantalla."""
-        area = self.screen().availableGeometry()
-        x = min(self.x(), area.right() - self.width() + 1)
-        y = min(self.y(), area.bottom() - self.height() + 1)
-        self.move(max(x, area.x()), max(y, area.y()))
+        self.teacher_panel.present()
 
     # ---------- configuración guardada ----------
 
     def restore_settings(self):
-        window = self.settings.get("window")
-
-        # El tamaño nunca puede ser menor al mínimo ni mayor que la pantalla
-        screen_area = QGuiApplication.primaryScreen().availableGeometry()
-        width = min(max(window["width"], self.MIN_WIDTH), screen_area.width())
-        height = min(max(window["height"], self.MIN_HEIGHT), screen_area.height())
-        self.resize(width, height)
-
-        # La posición solo se usa si todavía cae dentro de alguna pantalla
-        # (puede haberse guardado en un televisor que ya no está conectado)
-        if (
-            window["x"] is not None
-            and window["y"] is not None
-            and self._is_position_visible(window["x"], window["y"])
-        ):
-            self.move(window["x"], window["y"])
-
-        if self.settings.get("always_on_top"):
-            self.setWindowFlag(Qt.WindowStaysOnTopHint, True)
-            self.pin_btn.blockSignals(True)
-            self.pin_btn.setChecked(True)
-            self.pin_btn.blockSignals(False)
-
         self.timer_widget.sound_button.setChecked(self.settings.get("sound_enabled"))
         set_classroom_screen(self.settings.get("classroom_screen"))
 
@@ -468,14 +244,6 @@ class Dashboard(QWidget):
             if position >= 0:
                 combo.setCurrentIndex(position)
 
-    def _is_position_visible(self, x, y):
-        # Un punto de la barra de título debe quedar dentro de alguna pantalla
-        point = QPoint(x + 60, y + self.TITLE_BAR_HEIGHT // 2)
-        return any(
-            screen.availableGeometry().contains(point)
-            for screen in QGuiApplication.screens()
-        )
-
     def on_microphone_chosen(self, index):
         name = self.microphone_widget.device_combo.itemData(index)
         if name:
@@ -483,17 +251,6 @@ class Dashboard(QWidget):
             self.settings.save()
 
     def save_settings(self):
-        geometry = self.normalGeometry()  # sirve aunque esté minimizada
-        self.settings.set(
-            "window",
-            {
-                "x": geometry.x(),
-                "y": geometry.y(),
-                "width": geometry.width(),
-                "height": geometry.height(),
-            },
-        )
-        self.settings.set("always_on_top", self.pin_btn.isChecked())
         self.settings.set("sound_enabled", self.timer_widget.sound_enabled)
         if not self.settings.save():
             print(self.settings.problem)
@@ -521,14 +278,13 @@ class Dashboard(QWidget):
             self.teacher_panel.hide()
             self.badge.hide()
             self.pill_bar.hide()
-            self.hide()
             return "Barra oculta"
         if action == "window.show":
             self._ui_hidden = False
             self._update_pill_bar()
             return "Barra visible"
         if action == "window.compact":
-            self.hide()
+            self.teacher_panel.hide()
             return "Ajustes ocultos"
         if action == "window.full":
             self.show_settings()
@@ -548,41 +304,17 @@ class Dashboard(QWidget):
         self.help_dialog.raise_()
         self.help_dialog.activateWindow()
 
-    def set_always_on_top(self, enabled):
-        # Cambiar este flag oculta la ventana, por eso hay que mostrarla de nuevo
-        self.setWindowFlag(Qt.WindowStaysOnTopHint, enabled)
-        self.show()
-
     def show_screen_menu(self):
         # Se lee la lista de pantallas cada vez, por si el usuario
         # conectó o desconectó un televisor mientras la app estaba abierta
         menu = QMenu(self)
-        header = menu.addAction("Mover Hey Cam a:")
+        header = menu.addAction("Pantalla del aula (marcador, mensajes y grupos):")
         header.setEnabled(False)  # solo es un título, en gris
         screens = QGuiApplication.screens()
-        primary = QGuiApplication.primaryScreen()
-        current = self.screen()
-
-        for number, screen in enumerate(screens, start=1):
-            size = screen.size()
-            label = f"Pantalla {number}"
-            if screen == primary:
-                label += " (principal)"
-            label += f" - {size.width()}x{size.height()}"
-
-            action = menu.addAction(label)
-            action.setCheckable(True)
-            action.setChecked(screen == current)
-            action.triggered.connect(
-                lambda checked=False, target=screen: self.move_to_screen(target)
-            )
-
-        menu.addSeparator()
-        classroom_menu = menu.addMenu("Pantalla del aula (marcador, mensajes y grupos)")
         current_classroom = classroom_screen()
         for number, screen in enumerate(screens, start=1):
             size = screen.size()
-            action = classroom_menu.addAction(
+            action = menu.addAction(
                 f"Pantalla {number} - {size.width()}x{size.height()}"
             )
             action.setCheckable(True)
@@ -592,13 +324,6 @@ class Dashboard(QWidget):
             )
 
         menu.exec(QCursor.pos())
-
-    def move_to_screen(self, screen):
-        # Centra la ventana en la pantalla elegida
-        area = screen.availableGeometry()
-        x = area.x() + (area.width() - self.width()) // 2
-        y = area.y() + (area.height() - self.height()) // 2
-        self.move(x, y)
 
     def closeEvent(self, event):
         # Guarda la configuración, suelta el micrófono y espera a los hilos
@@ -615,12 +340,3 @@ class Dashboard(QWidget):
         self.voice_widget.shutdown()
         self.microphone_widget.shutdown()
         super().closeEvent(event)
-
-    def mousePressEvent(self, event):
-        # Arrastrar la ventana: desde la barra de título
-        if (
-            event.button() == Qt.LeftButton
-            and event.position().y() <= self.TITLE_BAR_HEIGHT
-        ):
-            self.windowHandle().startSystemMove()
-        super().mousePressEvent(event)
