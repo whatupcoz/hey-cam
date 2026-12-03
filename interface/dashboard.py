@@ -23,6 +23,7 @@ from interface.vocabulary_controller import VocabularyController
 from interface.class_flow_controller import ClassFlowController
 from interface.microphone_widget import MicrophoneWidget
 from interface.pill_bar import PillBar
+from interface.teacher_panel import TeacherPanel
 from interface.timer_widget import TimerWidget, format_time
 from interface.voice_widget import WAKE_PHRASE, VoiceWidget
 from core import pill_bar as pb
@@ -254,7 +255,11 @@ class Dashboard(QWidget):
         self._swap_timer.setInterval(self.SWAP_FRAME_MS)
         self._swap_timer.timeout.connect(self._swap_tick)
         self.badge = HeyCamBadge()
-        self.badge.on_click = self.toggle_settings
+        self.teacher_panel = TeacherPanel()
+        self.layout().removeWidget(self.timer_widget)
+        self.teacher_panel.host_timer(self.timer_widget)
+        self.teacher_panel.on_open = self._on_panel_open
+        self.badge.on_click = self.teacher_panel.toggle
         self.pill_mode = pb.TimerPillMode()
         self._pill_duration = self.timer_widget.timer.duration
         self.pill_bar = PillBar()
@@ -289,7 +294,9 @@ class Dashboard(QWidget):
         # Mientras se desvanece, conserva su tamaño grande (no se encoge)
         bar_mode = pb.LARGE if (want or self._swap > 0.0) else pb.SMALL
         self.pill_bar.set_timer(format_time(timer.remaining()), bar_mode, state, low)
-        self.badge.set_listening(self.voice_widget.wake_enabled)
+        listening = self.voice_widget.wake_enabled
+        self.badge.set_listening(listening)
+        self.teacher_panel.set_listening(listening)
         self._apply_swap()
 
     def _swap_tick(self):
@@ -320,6 +327,16 @@ class Dashboard(QWidget):
             self.pill_bar.setVisible(t > 0.0)
         if (t < 1.0) != self.badge.isVisible():
             self.badge.setVisible(t < 1.0)
+
+    def _on_panel_open(self, key):
+        """Herramientas del panel que todavía abren su ventana de siempre."""
+        if key == "classflow":
+            self.classflow.open_setup()
+        elif key == "help":
+            self.show_help()
+        else:
+            name = {"leaderboard": "tickets", "grouping": "groups"}.get(key, key)
+            self._on_pill_click(name)
 
     def _on_pill_click(self, name):
         if name == "timer":
@@ -446,6 +463,7 @@ class Dashboard(QWidget):
         action = command.action
         if action == "window.hide":
             self._ui_hidden = True
+            self.teacher_panel.hide()
             self.badge.hide()
             self.pill_bar.hide()
             self.hide()
@@ -532,6 +550,7 @@ class Dashboard(QWidget):
         # Guarda la configuración, suelta el micrófono y espera a los hilos
         self._pill_timer.stop()
         self._swap_timer.stop()
+        self.teacher_panel.close()
         self.pill_bar.close()
         self.badge.close()
         self.settings.set("tracker", self.tracker.state())
