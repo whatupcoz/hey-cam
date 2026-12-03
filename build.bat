@@ -18,7 +18,7 @@ if not exist "models\vosk-model-small-en-us-0.15" (
     exit /b 1
 )
 
-.venv\Scripts\python -m PyInstaller --noconfirm --clean --name HeyCam %MODE% --collect-all vosk --collect-all openwakeword --add-data "models;models" main.py
+.venv\Scripts\python -m PyInstaller --noconfirm --clean --name HeyCam %MODE% --collect-all vosk --collect-all openwakeword --add-data "models;models" --add-data "assets;assets" main.py
 if errorlevel 1 (
     echo.
     echo La construccion fallo. Revisa los mensajes de arriba.

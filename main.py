@@ -13,6 +13,7 @@ def main():
         from PySide6.QtWidgets import QApplication
 
         from core.settings import Settings
+        from core.sounds import start_keepalive, stop_keepalive
         from interface.dashboard import Dashboard
     except Exception:
         log.exception("No se pudieron cargar los módulos de la aplicación")
@@ -26,6 +27,11 @@ def main():
         settings.load()
         if settings.problem:
             log.warning(settings.problem)
+
+        # Mantiene despierta la salida de audio para que no se pierda el
+        # primer bip tras unos segundos de silencio
+        start_keepalive()
+        app.aboutToQuit.connect(stop_keepalive)
 
         dashboard = Dashboard(settings)
         return app.exec()
