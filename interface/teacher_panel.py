@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -80,6 +81,12 @@ QPushButton#nav:hover, QPushButton#footer:hover, QPushButton#collapse:hover {{
     background-color: {theme.NAVY_HOVER};
 }}
 QPushButton#nav:checked {{ background-color: {theme.TEAL}; font-weight: bold; }}
+QPushButton#collapse {{ padding: 8px; }}
+QPushButton#nav[collapsed="true"], QPushButton#footer[collapsed="true"] {{
+    text-align: center;
+    padding-left: 0px;
+    padding-right: 0px;
+}}
 QPushButton#footer:checked {{
     background-color: {theme.NAVY_HOVER};
     color: {theme.CREAM};
@@ -355,6 +362,9 @@ class TeacherPanel(QWidget):
         brand = QHBoxLayout()
         brand.setSpacing(10)
         self.brand_icon = QLabel()
+        self.brand_icon.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred
+        )
         brand.addWidget(self.brand_icon)
         self.brand_text = QWidget()
         text_column = QVBoxLayout(self.brand_text)
@@ -372,8 +382,11 @@ class TeacherPanel(QWidget):
         self.collapse_button = self._button(
             "collapse", "Collapse", "panel-left-close"
         )
+        self._labels.pop(self.collapse_button, None)  # solo icono
+        self.collapse_button.setText("")
+        self.collapse_button.setFixedSize(44, 40)
         self.collapse_button.clicked.connect(self.toggle_collapsed)
-        column.addWidget(self.collapse_button)
+        column.addWidget(self.collapse_button, 0, Qt.AlignRight)
         column.addSpacing(8)
 
         # Herramientas
@@ -538,5 +551,25 @@ class TeacherPanel(QWidget):
         self._collapsed = not self._collapsed
         self.sidebar.setFixedWidth(COLLAPSED_W if self._collapsed else EXPANDED_W)
         self.brand_text.setVisible(not self._collapsed)
+        self.brand_icon.setAlignment(
+            Qt.AlignHCenter if self._collapsed else Qt.AlignLeft
+        )
+        self.collapse_button.setIcon(
+            icons.icon(
+                "chevron-right" if self._collapsed else "panel-left-close",
+                theme.CREAM,
+                ICON_PX,
+            )
+        )
+        self.collapse_button.setToolTip(
+            "Expand" if self._collapsed else "Collapse"
+        )
+        self.sidebar.layout().setAlignment(
+            self.collapse_button,
+            Qt.AlignHCenter if self._collapsed else Qt.AlignRight,
+        )
         for button, label in self._labels.items():
             button.setText("" if self._collapsed else label)
+            button.setProperty("collapsed", self._collapsed)
+            button.style().unpolish(button)
+            button.style().polish(button)
