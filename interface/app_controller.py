@@ -20,7 +20,7 @@ from core import pill_bar as pb
 from modules.timer.timer_logic import CountdownTimer
 
 
-class Dashboard(QWidget):
+class AppController(QWidget):
     """Coordinador de la app. Ya no es una ventana: nunca se muestra. Crea los
     controladores, la voz, la insignia y el panel del profesor."""
 

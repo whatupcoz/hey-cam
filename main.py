@@ -14,7 +14,7 @@ def main():
 
         from core.settings import Settings
         from core.sounds import start_keepalive, stop_keepalive
-        from interface.dashboard import Dashboard
+        from interface.app_controller import AppController
     except Exception:
         log.exception("No se pudieron cargar los módulos de la aplicación")
         show_fatal_error()
@@ -33,7 +33,7 @@ def main():
         start_keepalive()
         app.aboutToQuit.connect(stop_keepalive)
 
-        dashboard = Dashboard(settings)
+        controller = AppController(settings)  # no soltar: mantiene viva la app
         return app.exec()
     except Exception:
         log.exception("Error al iniciar Hey Cam")

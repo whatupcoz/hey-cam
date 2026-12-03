@@ -1,6 +1,6 @@
 """Controlador de Class Flow: une preparacion, sesion, barra y guardado.
 
-Se crea una vez en el Dashboard. La ventana de preparacion y la barra se
+Se crea una vez en el AppController. La ventana de preparacion y la barra se
 crean la primera vez que se necesitan. Usa la misma base de datos del
 seguimiento (`get_store`), asi que debe cerrarse ANTES que el
 controlador del seguimiento.
