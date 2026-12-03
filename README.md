@@ -6,12 +6,14 @@ Asistente de aula para Windows controlado por voz. Funciona sin internet y se us
 
 ## Estado actual
 
-- **Timer** con presets, ajuste en minutos y segundos, duración personalizada y aviso al terminar (parpadeo, sonido y, si estaba minimizado, la ventana reaparece sin quitarle el teclado a la presentación)
+- **Timer** con presets, ajuste en minutos y segundos, duración personalizada y aviso al terminar (parpadeo, sonido y, si estaba oculto, vuelve a aparecer sin quitarle el teclado a la presentación)
 - **Seguimiento de tickets y Spanish freezes** por estudiante, con marcador grande para la clase, mensajes de celebración y copias de seguridad automáticas
 - **Grupos inteligentes**: arma grupos con reglas por nivel, evita repetir parejas, permite ajustar a mano y los presenta a la clase con una animación; también por voz
 - **Voz**: comandos con **F8** (desde cualquier ventana) o con una frase de activación opcional
-- **Modo compacto** (▭): solo se ven los números del timer, con un punto rojo si el micrófono está abierto
-- Dashboard flotante: mover, siempre visible (📌), elegir pantalla (🖥), ayuda con la lista de comandos (❓)
+- **Pantalla limpia para los estudiantes**: solo una insignia «Hey Cam» con el estado de la voz (Listening / Not listening). El timer aparece en su lugar solo cuando hay un tiempo puesto o corriendo, y la insignia vuelve cuando termina
+- **Panel del profesor**: se abre con un clic en la insignia, con barra lateral desplegable (Timer, Class Flow, Leaderboard, Smart Grouping, Vocabulary Flow, Display Settings, Settings, Help, Minimize y Exit)
+- **Class Flow**: el cronograma de la clase por etapas, con un reloj maestro que nunca se reinicia, ajuste automático del tiempo y pausa. Se controla desde el panel y los estudiantes no lo ven, salvo que decidas mostrarlo
+- **Display Settings**: eliges qué ven los estudiantes (timer, Vocabulary Flow y Class Flow; la insignia siempre se ve). Ocultar algo no lo detiene: solo deja de proyectarse
 - **Pantalla del aula**: lo que ven los estudiantes aparece en la pantalla que elijas, y lo privado del profesor en la otra
 - Registro de errores y aviso si Hey Cam no puede iniciar
 - La configuración y los datos se recuerdan entre sesiones
@@ -44,7 +46,7 @@ Con una pantalla extendida (por ejemplo, un televisor o proyector), Hey Cam sepa
 - **Pantalla del aula**: el mensaje grande de tickets, el marcador, la franja del seguimiento y los grupos.
 - **Tu pantalla**: el panel privado de grupos (con los niveles).
 
-Para elegirla, pulsa **🖥** y, en el submenú **«Pantalla del aula»**, marca la pantalla que ven los estudiantes. Hey Cam recuerda la elección; si esa pantalla se desconecta, usa la principal.
+Para elegirla, abre el panel del profesor → **Settings** → **Elegir pantalla del aula…** y marca la pantalla que ven los estudiantes. Hey Cam recuerda la elección; si esa pantalla se desconecta, usa la principal.
 
 Si solo hay una pantalla, el panel privado muestra un aviso: los estudiantes podrían ver los niveles, así que úsalo antes de clase.
 
@@ -54,7 +56,7 @@ Cada estudiante tiene un **número** (el orden en que pegaste la lista), **ticke
 
 ### Primeros pasos
 
-1. Pulsa **🎟** en la barra superior: aparece una franja flotante que muestra la última acción.
+1. Abre el panel del profesor y pulsa **Leaderboard**: aparece una franja flotante que muestra la última acción.
 2. Pulsa **➕** y pega los nombres, uno por línea (por ejemplo, una columna copiada de Google Sheets o Excel). Los números siguen ese orden.
 3. Pulsa **▾** para desplegar la lista y los controles manuales: número de estudiante, cantidad y los botones 🎟 + / − y ❄ + / −.
 4. **↶ Deshacer** revierte la última acción, una por una y en orden.
@@ -77,7 +79,7 @@ Arma grupos de trabajo para la clase con reglas por nivel de cada estudiante, si
 
 ### El panel privado
 
-Pulsa **👥** en la barra superior. El panel se abre en **tu pantalla** (la que no es la del aula) y tiene:
+Pulsa **Smart Grouping** en el panel del profesor. El panel se abre en **tu pantalla** (la que no es la del aula) y tiene:
 
 - **Presente** de cada estudiante: se guarda por día. Los ausentes no entran en los grupos. **Todos presentes** limpia las ausencias del día.
 - **Nivel** de cada estudiante: Alto, Medio, Bajo o Sin clasificar. Solo lo ves tú: los niveles nunca aparecen en el marcador, en los mensajes ni en la ventana de grupos.
@@ -101,7 +103,7 @@ Pulsa **👥** en la barra superior. El panel se abre en **tu pantalla** (la que
 
 ### Por voz
 
-Los comandos de grupos solo existen **con el seguimiento abierto** (🎟), y se dicen después de la frase de activación o de F8. Si no se pueden crear los grupos, el panel privado se abre en tu pantalla para que decidas.
+Los comandos de grupos solo existen **con el seguimiento abierto** (Leaderboard), y se dicen después de la frase de activación o de F8. Si no se pueden crear los grupos, el panel privado se abre en tu pantalla para que decidas.
 
 ## Datos y privacidad
 
@@ -109,7 +111,7 @@ Todo se guarda **en el computador de cada profesor**, en `%APPDATA%\HeyCam`. Los
 
 | Archivo | Contenido |
 |---|---|
-| `settings.json` | micrófono elegido, posición y tamaño de las ventanas, siempre visible, sonido, modo compacto, pantalla del aula |
+| `settings.json` | micrófono elegido, sonido, pantalla del aula, qué ven los estudiantes (Display Settings) y la posición de las ventanas del seguimiento y del vocabulario |
 | `tracker.db` | grupos, estudiantes, tickets, freezes, historial, **niveles**, asistencia y repartos confirmados |
 | `backups\` | copias de seguridad (ver abajo) |
 | `heycam.log` | registro de eventos y errores; no contiene audio ni lo que se dice |
@@ -179,7 +181,7 @@ python main.py
 ### Pruebas
 
 ```
-python -m unittest tests.test_timer_logic tests.test_command_processor tests.test_command_actions tests.test_command_router tests.test_settings tests.test_tracker_store tests.test_tracker_backup tests.test_tracker_groups tests.test_ranking tests.test_grouping tests.test_group_timeline -v
+python -c "import unittest,glob,os; n=['tests.'+os.path.basename(f)[:-3] for f in glob.glob('tests/test_*.py')]; unittest.TextTestRunner().run(unittest.defaultTestLoader.loadTestsFromNames(n))"
 ```
 
 La animación y las ventanas no tienen pruebas automáticas: se comprueban a ojo. Lo que sí está probado es la lógica: reglas de los grupos, el cronograma de la animación, los datos y los comandos.
@@ -212,15 +214,15 @@ Pulsa **F8** (en cualquier ventana) o el botón 🎤 y di un comando.
 
 ### Con la activación por voz
 
-1. Pulsa el botón **👂 Activación por voz**. Se pone rojo mientras el micrófono está abierto (en modo compacto, un punto rojo lo indica).
+1. En el panel del profesor → **Settings**, pulsa el botón **👂 Activación por voz**. La insignia muestra **Listening** mientras el micrófono está abierto.
 2. Di la frase de activación. Por ahora es **«hey jarvis»**, un modelo ya entrenado que sirve como marcador de posición hasta tener uno propio para «Hey Cam».
 3. Espera el pitido y di un comando.
 
 La activación está apagada al abrir Hey Cam y no se recuerda entre sesiones, a propósito. El interruptor 🔔 / 🔕 del timer silencia **todos** los sonidos de Hey Cam.
 
-### Botones de la barra superior
+### El panel del profesor
 
-**▭ / ⤢** modo compacto · **👥** grupos (privado) · **🎟** seguimiento · **🖥** elegir pantalla · **❓** lista de comandos · **📌** siempre visible · **–** y **✕** minimizar y cerrar. En modo compacto puedes mover la ventana arrastrando los números.
+Haz clic en la insignia «Hey Cam» (o di `show controls`) para abrirlo. Barra lateral: **Timer**, **Class Flow**, **Leaderboard** (seguimiento), **Smart Grouping**, **Vocabulary Flow** y **Display Settings**; abajo, **Settings** (voz, micrófono y pantalla del aula), **Help** (lista de comandos), **Minimize** y **Exit**. Cerrar el panel no cierra Hey Cam: para salir, usa **Exit**. La insignia se puede arrastrar.
 
 ## Comandos de voz (en inglés)
 
@@ -236,8 +238,8 @@ Solo se ejecutan frases que coincidan exactamente con esta lista. El botón **�
 
 **Ventana**
 
-- `hide controls`: modo compacto · `show controls`: vuelve a la ventana completa
-- `hide timer`: minimiza la ventana (el timer sigue corriendo) · `show timer`: la restaura
+- `hide controls`: oculta el panel del profesor · `show controls`: lo muestra
+- `hide timer`: oculta la insignia y el timer de la pantalla (el timer sigue corriendo) · `show timer`: los vuelve a mostrar
 
 **Seguimiento**
 
@@ -258,6 +260,11 @@ Solo se ejecutan frases que coincidan exactamente con esta lista. El botón **�
 - `show me yellow team` o `display yellow team`: muestra un solo equipo. Colores: blue, green, orange, purple, red, yellow, turquoise, pink, gray
 - `hide groups`
 
+**Class Flow**
+
+- `start class`: abre la preparación de la clase
+- Con la clase en marcha: `pause class`, `resume class` e `i'm in <etapa>` (el nombre de la etapa tal como está en el plan)
+
 ## Licencias
 
 - Los modelos ya entrenados de openWakeWord tienen licencia **Creative Commons de uso no comercial** (CC BY-NC-SA 4.0). Está bien para uso gratuito entre colegas, pero hay que reemplazarlos por un modelo propio antes de cualquier uso comercial.
@@ -269,7 +276,7 @@ Solo se ejecutan frases que coincidan exactamente con esta lista. El botón **�
 Muestra el vocabulario de la clase con imagen, definición y ejemplo, y guarda cada palabra en una biblioteca local para reutilizarla.
 
 - **Tarjeta grande y widget pequeño:** la palabra se abre al centro de la pantalla del aula y luego pasa a un widget pequeño en la parte superior, que rota las palabras de la clase. Se puede arrastrar y recuerda su posición. Las definiciones se pueden ocultar (modo compacto).
-- **Panel privado (📖):** se abre en la pantalla del profesor. Permite pedir una palabra, controlar la clase de hoy, ver la biblioteca, pegar la lista de palabras de la clase y guardar las claves.
+- **Panel privado (Vocabulary Flow):** se abre en la pantalla del profesor. Permite pedir una palabra, controlar la clase de hoy, ver la biblioteca, pegar la lista de palabras de la clase y guardar las claves.
 - **Palabras nuevas automáticas:** si la palabra no está en la biblioteca, Hey Cam busca la imagen en Pixabay y pide una definición sencilla y un ejemplo a Gemini, sin tocar la pantalla del aula hasta que todo esté listo. Unos 11 segundos después se guarda sola en la biblioteca (solo si tiene imagen y definición).
 - **Biblioteca local:** las palabras guardadas se muestran al instante y sin internet. Se guardan en `%APPDATA%\HeyCam\vocabulary` (base de datos e imágenes), con el autor, el identificador, la licencia y el enlace de cada imagen.
 
@@ -281,7 +288,7 @@ Muestra el vocabulario de la clase con imagen, definición y ejemplo, y guarda c
 
 Las frases de vocabulario solo existen si hay palabras en la biblioteca o en la lista de la clase. La lista de la clase se pega en el panel (una palabra por línea) antes de empezar; el panel avisa qué palabras el modelo de voz no conoce, porque esas no se pueden decir.
 
-**Palabras fuera de la lista:** también se pueden pedir, solo con la frase completa `what's the meaning of …` (o `what is the meaning of …`). Se entienden algo peor que las de la lista y, si suenan parecidas a una palabra de la lista, pueden confundirse (por ejemplo `ladder` con `lantern`). La línea de estado de la ventana principal muestra lo que se entendió; si la tarjeta es incorrecta, `remove word`.
+**Palabras fuera de la lista:** también se pueden pedir, solo con la frase completa `what's the meaning of …` (o `what is the meaning of …`). Se entienden algo peor que las de la lista y, si suenan parecidas a una palabra de la lista, pueden confundirse (por ejemplo `ladder` con `lantern`). La línea de estado de la página Settings del panel muestra lo que se entendió; si la tarjeta es incorrecta, `remove word`.
 
 ### Claves y privacidad
 
