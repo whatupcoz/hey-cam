@@ -189,6 +189,11 @@ class AppController(QWidget):
             if panel is not None:
                 self.teacher_panel.host_grouping(panel)
                 panel.show_panel()
+        elif key == "leaderboard":
+            window = self.tracker.ensure_window()
+            if window is not None:
+                self.teacher_panel.host_leaderboard(window.body)
+                window.refresh()
         elif key == "vocabulary":
             panel = self.vocabulary.ensure_panel()
             if panel is not None:
@@ -225,7 +230,7 @@ class AppController(QWidget):
         if name == "timer":
             self.timer_widget.toggle()
         elif name == "tickets":
-            self.tracker.toggle()
+            self.teacher_panel.show_page("leaderboard")
         elif name == "groups":
             self.teacher_panel.show_page("grouping")
         elif name == "vocabulary":

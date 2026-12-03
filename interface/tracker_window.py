@@ -146,8 +146,7 @@ class TrackerWindow(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
         layout.addWidget(self._build_strip())
-        self.body = self._build_body()
-        layout.addWidget(self.body)
+        self.body = self._build_body()  # vive en el panel del profesor (Leaderboard)
 
         self._ensure_class()
         self.set_expanded(False)
@@ -199,10 +198,6 @@ class TrackerWindow(QWidget):
         )
         row.addWidget(self.last_label, 1)
 
-        self.expand_button = self._strip_button(
-            "▾", "Mostrar u ocultar la lista", self.toggle_table
-        )
-        row.addWidget(self.expand_button)
         row.addWidget(
             self._strip_button(
                 "🏆", "Mostrar u ocultar el marcador grande", self.toggle_board
@@ -226,6 +221,35 @@ class TrackerWindow(QWidget):
         layout = QVBoxLayout(body)
         layout.setContentsMargins(14, 10, 14, 12)
         layout.setSpacing(10)
+
+        show_row = QHBoxLayout()
+        show_row.addWidget(
+            self._action_button(
+                "Franja en el aula",
+                "Muestra u oculta la franja con la última acción",
+                self.toggle_strip,
+            )
+        )
+        show_row.addWidget(
+            self._action_button(
+                "🏆 Marcador grande",
+                "Muestra u oculta el marcador grande",
+                self.toggle_board,
+            )
+        )
+        show_row.addWidget(
+            self._action_button(
+                "➕ Agregar estudiantes",
+                "Pega una lista de nombres",
+                self.add_students_dialog,
+            )
+        )
+        show_row.addStretch()
+        layout.addLayout(show_row)
+
+        self.feedback_label = QLabel("")
+        self.feedback_label.setWordWrap(True)
+        layout.addWidget(self.feedback_label)
 
         class_row = QHBoxLayout()
         self.class_combo = QComboBox()
@@ -299,6 +323,10 @@ class TrackerWindow(QWidget):
         )
         more.addStretch()
         layout.addLayout(more)
+
+        body.setObjectName("trackerBody")
+        body.setAttribute(Qt.WA_StyledBackground, True)
+        body.setStyleSheet(STYLE + "QWidget#trackerBody { background-color: #FAF6EC; }")
         return body
 
     # ---------- grupo y lista ----------
@@ -361,6 +389,8 @@ class TrackerWindow(QWidget):
     def _say(self, text, error=False):
         self.last_label.setText(("⚠ " if error else "") + text)
         self.last_label.setStyleSheet("color: #FF9C8F;" if error else "")
+        self.feedback_label.setText(("⚠ " if error else "") + text)
+        self.feedback_label.setStyleSheet("color: #B03A2E;" if error else "")
 
     def _on_class_chosen(self, index):
         class_id = self.class_combo.itemData(index)
@@ -417,14 +447,19 @@ class TrackerWindow(QWidget):
     # ---------- mostrar y ocultar ----------
 
     def set_expanded(self, expanded):
-        self.expanded = expanded
-        self.body.setVisible(expanded)
-        self.expand_button.setText("▴" if expanded else "▾")
-        self.setFixedWidth(EXPANDED_WIDTH if expanded else COLLAPSED_WIDTH)
+        self.expanded = False  # la lista ya no se despliega aqui
+        self.setFixedWidth(COLLAPSED_WIDTH)
         self.adjustSize()
 
     def toggle_table(self):
         self.set_expanded(not self.expanded)
+
+    def toggle_strip(self):
+        """Muestra u oculta la franja en la pantalla del aula."""
+        if self.isVisible():
+            self.hide()
+        else:
+            self.show_strip()
 
     def show_strip(self):
         """Muestra la franja sin quitarle el teclado a la presentación."""
@@ -474,7 +509,7 @@ class TrackerWindow(QWidget):
     # ---------- cuadros de diálogo ----------
 
     def add_students_dialog(self):
-        dialog = AddStudentsDialog(self)
+        dialog = AddStudentsDialog(self.body)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         try:
@@ -484,11 +519,9 @@ class TrackerWindow(QWidget):
             return
         self._say("1 student added" if added == 1 else f"{added} students added")
         self._refresh_table()
-        if not self.expanded:
-            self.set_expanded(True)  # para que se vea la lista
 
     def new_class_dialog(self):
-        dialog = QInputDialog(self)
+        dialog = QInputDialog(self.body)
         dialog.setWindowFlag(Qt.WindowStaysOnTopHint, True)
         dialog.setWindowTitle("Nuevo grupo")
         dialog.setLabelText("Nombre del grupo:")
@@ -515,7 +548,7 @@ class TrackerWindow(QWidget):
             self._say(f"There is no student number {number}.", error=True)
             return
 
-        box = QMessageBox(self)
+        box = QMessageBox(self.body)
         box.setWindowFlag(Qt.WindowStaysOnTopHint, True)
         box.setIcon(QMessageBox.Icon.Question)
         box.setWindowTitle("Quitar estudiante")
@@ -542,7 +575,7 @@ class TrackerWindow(QWidget):
             self._say(f"There is no student number {number}.", error=True)
             return
 
-        dialog = QInputDialog(self)
+        dialog = QInputDialog(self.body)
         dialog.setWindowFlag(Qt.WindowStaysOnTopHint, True)
         dialog.setWindowTitle("Renombrar estudiante")
         dialog.setLabelText(f"Nuevo nombre para #{number}:")
@@ -569,7 +602,7 @@ class TrackerWindow(QWidget):
         self._say(f"#{number} is now {new_name}")
 
     def new_period_dialog(self):
-        box = QMessageBox(self)
+        box = QMessageBox(self.body)
         box.setWindowFlag(Qt.WindowStaysOnTopHint, True)
         box.setIcon(QMessageBox.Icon.Warning)
         box.setWindowTitle("Nuevo periodo")
@@ -702,13 +735,20 @@ class TrackerController:
         else:
             self.show()
 
-    def show(self):
+    def ensure_window(self):
+        """La ventana del seguimiento (se crea la primera vez), sin mostrar
+        la franja. None si no hay datos."""
         if self.window is None:
             if self._ensure_store() is None:
-                return
+                return None
             self.window = TrackerWindow(self.store)
             self.window.apply_state(self._state)
-        self.window.show_strip()
+        return self.window
+
+    def show(self):
+        window = self.ensure_window()
+        if window is not None:
+            window.show_strip()
 
     def handle_groups_command(self, command):
         """Ejecuta un comando de voz de los grupos. Devuelve el mensaje que se

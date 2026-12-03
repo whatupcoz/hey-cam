@@ -27,7 +27,7 @@ from interface.screens import private_screen
 TOOLS = (
     ("timer", "Timer", "timer", "page"),
     ("classflow", "Class Flow", "layers", "page"),
-    ("leaderboard", "Leaderboard", "trophy", "window"),
+    ("leaderboard", "Leaderboard", "trophy", "page"),
     ("grouping", "Smart Grouping", "users", "page"),
     ("vocabulary", "Vocabulary Flow", "book-open", "page"),
     ("display", "Display Settings", "eye", "page"),
@@ -168,6 +168,7 @@ class TeacherPanel(QWidget):
         self.on_page_shown = None  # funcion(clave): se eligio una pagina
         self._grouping_hosted = False
         self._vocabulary_hosted = False
+        self._leaderboard_hosted = False
         self._toggles = {}     # clave de Display Settings -> botón
         self.setObjectName("panel")
         self.setAttribute(Qt.WA_StyledBackground, True)
@@ -253,6 +254,18 @@ class TeacherPanel(QWidget):
         self.vocabulary_scroll.setFrameShape(QFrame.NoFrame)
         column.addWidget(self.vocabulary_scroll, 1)
         self._page_index["vocabulary"] = self.pages.addWidget(vocabulary_page)
+
+        # Leaderboard: aloja la lista y los controles del seguimiento
+        leaderboard_page = QWidget()
+        column = QVBoxLayout(leaderboard_page)
+        column.setContentsMargins(36, 32, 36, 32)
+        column.setSpacing(12)
+        column.addWidget(self._heading("Leaderboard"))
+        self.leaderboard_scroll = QScrollArea()
+        self.leaderboard_scroll.setWidgetResizable(True)
+        self.leaderboard_scroll.setFrameShape(QFrame.NoFrame)
+        column.addWidget(self.leaderboard_scroll, 1)
+        self._page_index["leaderboard"] = self.pages.addWidget(leaderboard_page)
 
         # Class Flow: la clase en marcha, solo para el profesor
         self.class_page = ClassFlowPage()
@@ -458,6 +471,14 @@ class TeacherPanel(QWidget):
         self.grouping_host.addWidget(widget)
         widget.show()
         self._grouping_hosted = True
+
+    def host_leaderboard(self, widget):
+        """Aloja la lista del seguimiento en su pagina (una sola vez)."""
+        if self._leaderboard_hosted:
+            return
+        self.leaderboard_scroll.setWidget(widget)
+        widget.show()
+        self._leaderboard_hosted = True
 
     def host_vocabulary(self, widget):
         """Aloja el panel de vocabulario en su pagina (una sola vez)."""
