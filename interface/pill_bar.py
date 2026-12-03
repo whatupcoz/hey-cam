@@ -71,6 +71,7 @@ class PillBar(QWidget):
         self._low = False      # poco tiempo: el numero se pone dorado
         self._mode = pb.SMALL
         self._listening = False  # la activación por voz está encendida
+        self._tools_visible = True  # False: solo la píldora del timer
         self._progress = 0.0   # 0 pequena, 1 grande
         self._labels = {}
         self._widths = []
@@ -128,6 +129,27 @@ class PillBar(QWidget):
             self._listening = listening
             self.update()
 
+    def set_tools_visible(self, visible):
+        """Muestra u oculta las píldoras de herramientas (trofeo, grupos,
+        vocabulario y ajustes). Ocultas, queda solo la del timer."""
+        if visible != self._tools_visible:
+            self._tools_visible = visible
+            self._measure()
+            self._relayout()
+            self.update()
+
+    def collapse_now(self):
+        """Vuelve a la píldora pequeña sin animar (cuando ya no se ve)."""
+        self._anim.stop()
+        self._progress = 0.0
+        self._mode = pb.SMALL
+        self._relayout()
+        self.update()
+
+    def is_collapsed(self):
+        """True si la píldora del timer ya está pequeña y quieta."""
+        return self._mode == pb.SMALL and self._progress <= 0.0
+
     def set_tickets(self, text):
         """Texto junto al trofeo (por ejemplo el total). Vacio: solo el icono."""
         if self._labels.get("tickets", "") == text:
@@ -137,12 +159,13 @@ class PillBar(QWidget):
         self._relayout()
         self.update()
 
-    def reposition(self):
-        """Arriba a la izquierda de la pantalla del aula."""
+    def reposition(self, top_offset=0):
+        """Arriba a la izquierda de la pantalla del aula; `top_offset`
+        la baja (para dejar sitio a la insignia)."""
         area = classroom_screen().availableGeometry()
         self.move(
             area.x() + EDGE_MARGIN - pb.MARGIN,
-            area.y() + EDGE_MARGIN - pb.MARGIN,
+            area.y() + EDGE_MARGIN - pb.MARGIN + top_offset,
         )
 
     # ---------- medidas ----------
@@ -151,6 +174,9 @@ class PillBar(QWidget):
         return self._labels.get(name, default)
 
     def _measure(self):
+        if not self._tools_visible:
+            self._widths = []
+            return
         label_metrics = QFontMetrics(_font(LABEL_PX, bold=True))
         widths = []
         for name, _icon, default in PILLS:

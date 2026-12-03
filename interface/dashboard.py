@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 
 from interface.command_actions import execute_timer_command
 from interface.help_dialog import HelpDialog
+from interface.hey_cam_badge import HeyCamBadge
 from interface.screens import classroom_screen, set_classroom_screen
 from interface.tracker_window import TrackerController
 from interface.vocabulary_controller import VocabularyController
@@ -114,6 +115,8 @@ class Dashboard(QWidget):
     MIN_WIDTH = 480
     MIN_HEIGHT = 590
     DEFAULT_SIZE = (480, 620)
+    SWAP_SECONDS = 0.28   # fundido entre la insignia y el timer
+    SWAP_FRAME_MS = 16
 
     def __init__(self, settings):
         super().__init__()
@@ -243,9 +246,19 @@ class Dashboard(QWidget):
     # ---------- barra de píldoras ----------
 
     def _build_pill_bar(self):
+        self._ui_hidden = False  # ocultado con la voz (hide)
+        self._swap = 0.0         # 0 = se ve la insignia, 1 = se ve el timer
+        self._swap_target = 0.0
+        self._swap_last = time.monotonic()
+        self._swap_timer = QTimer(self)
+        self._swap_timer.setInterval(self.SWAP_FRAME_MS)
+        self._swap_timer.timeout.connect(self._swap_tick)
+        self.badge = HeyCamBadge()
+        self.badge.on_click = self.toggle_settings
         self.pill_mode = pb.TimerPillMode()
         self._pill_duration = self.timer_widget.timer.duration
         self.pill_bar = PillBar()
+        self.pill_bar.set_tools_visible(False)
         self.pill_bar.on_click = self._on_pill_click
         self.timer_widget.time_set.connect(self.pill_mode.arm)
         self.timer_widget.cleared.connect(self.pill_mode.disarm)
@@ -255,9 +268,9 @@ class Dashboard(QWidget):
         self._pill_timer.timeout.connect(self._update_pill_bar)
         self._pill_timer.start()
 
+        self.badge.reposition()
+        self.pill_bar.reposition()  # mismo sitio que la insignia: se turnan
         self._update_pill_bar()
-        self.pill_bar.reposition()
-        self.pill_bar.show()
 
     def _update_pill_bar(self):
         timer = self.timer_widget.timer
@@ -267,8 +280,46 @@ class Dashboard(QWidget):
         state = timer.state
         mode = self.pill_mode.update(state, time.monotonic())
         low = state == CountdownTimer.RUNNING and timer.remaining() <= 60
-        self.pill_bar.set_timer(format_time(timer.remaining()), mode, state, low)
-        self.pill_bar.set_listening(self.voice_widget.wake_enabled)
+        # El timer solo se ve cuando hay un tiempo puesto o corriendo
+        want = not self._ui_hidden and mode == pb.LARGE
+        self._swap_target = 1.0 if want else 0.0
+        if self._swap != self._swap_target and not self._swap_timer.isActive():
+            self._swap_last = time.monotonic()
+            self._swap_timer.start()
+        # Mientras se desvanece, conserva su tamaño grande (no se encoge)
+        bar_mode = pb.LARGE if (want or self._swap > 0.0) else pb.SMALL
+        self.pill_bar.set_timer(format_time(timer.remaining()), bar_mode, state, low)
+        self.badge.set_listening(self.voice_widget.wake_enabled)
+        self._apply_swap()
+
+    def _swap_tick(self):
+        now = time.monotonic()
+        step = max(0.0, now - self._swap_last) / self.SWAP_SECONDS
+        self._swap_last = now
+        if self._swap < self._swap_target:
+            self._swap = min(self._swap_target, self._swap + step)
+        else:
+            self._swap = max(self._swap_target, self._swap - step)
+        self._apply_swap()
+        if self._swap == self._swap_target:
+            self._swap_timer.stop()
+            if self._swap == 0.0:
+                self.pill_bar.collapse_now()  # listo para la próxima vez
+
+    def _apply_swap(self):
+        """Fundido cruzado: la insignia sale mientras el timer entra."""
+        if self._ui_hidden:
+            for widget in (self.badge, self.pill_bar):
+                if widget.isVisible():
+                    widget.hide()
+            return
+        t = pb.ease(self._swap)
+        self.pill_bar.setWindowOpacity(t)
+        self.badge.setWindowOpacity(1.0 - t)
+        if (t > 0.0) != self.pill_bar.isVisible():
+            self.pill_bar.setVisible(t > 0.0)
+        if (t < 1.0) != self.badge.isVisible():
+            self.badge.setVisible(t < 1.0)
 
     def _on_pill_click(self, name):
         if name == "timer":
@@ -380,8 +431,8 @@ class Dashboard(QWidget):
     def on_timer_finished(self):
         """Si el tiempo termina con la barra oculta (hide timer), la trae de
         vuelta; el parpadeo se ve sin quitarle el teclado a nadie."""
-        if not self.pill_bar.isVisible():
-            self.pill_bar.show()
+        self._ui_hidden = False
+        self._update_pill_bar()
 
     def on_voice_model_loaded(self, recognizer):
         """Cuando el modelo de voz termina de cargar, el vocabulario revisa
@@ -394,11 +445,14 @@ class Dashboard(QWidget):
     def handle_window_command(self, command):
         action = command.action
         if action == "window.hide":
+            self._ui_hidden = True
+            self.badge.hide()
             self.pill_bar.hide()
             self.hide()
             return "Barra oculta"
         if action == "window.show":
-            self.pill_bar.show()
+            self._ui_hidden = False
+            self._update_pill_bar()
             return "Barra visible"
         if action == "window.compact":
             self.hide()
@@ -477,7 +531,9 @@ class Dashboard(QWidget):
     def closeEvent(self, event):
         # Guarda la configuración, suelta el micrófono y espera a los hilos
         self._pill_timer.stop()
+        self._swap_timer.stop()
         self.pill_bar.close()
+        self.badge.close()
         self.settings.set("tracker", self.tracker.state())
         self.classflow.close()
         self.tracker.close()
