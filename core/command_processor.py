@@ -101,8 +101,12 @@ def group_commands():
     return commands
 
 
+# Los grupos se manejan por voz aunque el seguimiento no esté abierto
+_GROUP_COMMANDS = group_commands()
+
+
 def tracker_commands(numbers):
-    """Frases de tickets, congelamientos y grupos para los estudiantes dados.
+    """Frases de tickets y congelamientos para los estudiantes dados.
 
     Solo se incluyen los números que se pueden decir (1 a 20). Si no hay
     ninguno, no hay frases.
@@ -120,7 +124,6 @@ def tracker_commands(numbers):
             commands[phrase] = Command("tracker.tickets", amount, number)
     if commands:
         commands["undo"] = Command("tracker.undo")
-        commands.update(group_commands())
     return commands
 
 
@@ -251,6 +254,9 @@ def parse_command(text):
     command = CLASSFLOW_START.get(phrase)
     if command is not None:
         return command
+    command = _GROUP_COMMANDS.get(phrase)
+    if command is not None:
+        return command
     command = _classflow_commands.get(phrase)
     if command is not None:
         return command
@@ -265,6 +271,7 @@ def vosk_grammar():
     return (
         list(COMMANDS)
         + list(CLASSFLOW_START)
+        + list(_GROUP_COMMANDS)
         + list(_classflow_commands)
         + list(_tracker_commands)
         + list(_vocabulary_commands)
@@ -303,6 +310,10 @@ TRACKER_HELP_PATTERNS = [
     "give three tickets to number seven  (de 1 a 10 tickets; estudiantes 1 a 20)",
     "freeze number seven   /   unfreeze number seven",
     "undo  (deshace la última acción)",
+]
+
+# Frases de Smart Grouping: siempre disponibles, con o sin el seguimiento
+GROUP_HELP_PATTERNS = [
     "create groups of three  (de dos a seis; o: make pairs)",
     "reshuffle the groups   /   confirm the groups",
     "display groups (o: show me the groups again)   /   hide groups",
@@ -357,6 +368,7 @@ def command_help():
     if others:
         groups.append(("Otros", others))
 
+    groups.append(("Smart Grouping", list(GROUP_HELP_PATTERNS)))
     groups.append(("Con el seguimiento abierto", list(TRACKER_HELP_PATTERNS)))
     groups.append(
         ("Vocabulario (palabras de la biblioteca o de la clase)",

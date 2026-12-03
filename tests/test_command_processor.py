@@ -6,6 +6,7 @@ from core.command_processor import (
     CANONICAL,
     CLASSFLOW_HELP_PATTERNS,
     COMMANDS,
+    GROUP_HELP_PATTERNS,
     TRACKER_HELP_PATTERNS,
     VOCABULARY_HELP_PATTERNS,
     MAX_VOCABULARY_WORDS,
@@ -91,6 +92,7 @@ class CommandHelpTests(unittest.TestCase):
             len(shown),
             len(CANONICAL)
             + len(TRACKER_HELP_PATTERNS)
+            + len(GROUP_HELP_PATTERNS)
             + len(VOCABULARY_HELP_PATTERNS)
             + len(CLASSFLOW_HELP_PATTERNS),
         )
@@ -219,8 +221,8 @@ class TrackerCommandTests(unittest.TestCase):
         self.assertEqual(len(grammar), len(set(grammar)))
         self.assertIn("give ten tickets to number eighteen", grammar)
         # 18 estudiantes: 10 cantidades + freeze + unfreeze cada uno, más
-        # "undo", las 11 frases de grupos y las 18 de ver un equipo
-        self.assertEqual(len(grammar), base + 18 * 12 + 1 + 11 + 18)
+        # "undo" (las frases de grupos ya estaban en la base)
+        self.assertEqual(len(grammar), base + 18 * 12 + 1)
 
     def test_team_view_commands_exist_for_every_color(self):
         set_tracker_students([1])
@@ -238,12 +240,14 @@ class TrackerCommandTests(unittest.TestCase):
                 Command("groups.team", position),
             )
 
-    def test_team_commands_need_the_tracker_open(self):
-        self.assertIsNone(parse_command("show me yellow team"))
-        set_tracker_students([1])
-        self.assertIsNotNone(parse_command("show me yellow team"))
+    def test_team_commands_do_not_need_the_tracker_open(self):
         set_tracker_students([])
-        self.assertIsNone(parse_command("display yellow team"))
+        self.assertEqual(
+            parse_command("show me yellow team"), Command("groups.team", 5)
+        )
+        self.assertEqual(
+            parse_command("display yellow team"), Command("groups.team", 5)
+        )
 
     def test_team_colors_match_the_groups_window(self):
         from core.command_processor import TEAM_COLOR_NAMES
@@ -253,8 +257,13 @@ class TrackerCommandTests(unittest.TestCase):
             TEAM_COLOR_NAMES, [name.lower() for name, _, _ in TEAM_COLORS]
         )
 
-    def test_group_commands_exist_only_while_the_tracker_is_open(self):
-        self.assertIsNone(parse_command("create groups of three"))
+    def test_group_commands_exist_without_the_tracker(self):
+        set_tracker_students([])
+        self.assertIn("create groups of three", vosk_grammar())
+        self.assertIn("hide groups", vosk_grammar())
+        self.assertEqual(
+            parse_command("create groups of three"), Command("groups.create", 3)
+        )
         set_tracker_students([1, 2])
         self.assertEqual(
             parse_command("create groups of three"), Command("groups.create", 3)
@@ -272,7 +281,16 @@ class TrackerCommandTests(unittest.TestCase):
         )
         self.assertEqual(parse_command("hide groups"), Command("groups.hide"))
         set_tracker_students([])
-        self.assertIsNone(parse_command("hide groups"))
+        self.assertEqual(parse_command("hide groups"), Command("groups.hide"))
+
+    def test_ticket_commands_still_need_the_tracker(self):
+        set_tracker_students([])
+        self.assertIsNone(parse_command("give three tickets to number one"))
+        self.assertIsNone(parse_command("undo"))
+
+    def test_the_help_has_a_smart_grouping_group(self):
+        groups = dict(command_help())
+        self.assertEqual(groups["Smart Grouping"], list(GROUP_HELP_PATTERNS))
 
     def test_every_group_size_from_two_to_six(self):
         set_tracker_students([1])
