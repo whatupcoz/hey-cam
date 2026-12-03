@@ -337,6 +337,9 @@ class Dashboard(QWidget):
         """Herramientas del panel que todavía abren su ventana de siempre."""
         if key == "classflow":
             self.classflow.open_setup()
+        elif key == "quit":
+            self.close()  # guarda y suelta todo, como la ✕ de antes
+            QGuiApplication.quit()
         elif key == "screen":
             self.show_screen_menu()
         elif key == "help":

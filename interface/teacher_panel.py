@@ -34,6 +34,7 @@ FOOTER = (
     ("settings", "Settings", "settings"),
     ("help", "Help", "circle-question-mark"),
     ("minimize", "Minimize", "minimize-2"),
+    ("quit", "Exit", "power"),
 )
 
 DISPLAY_TEXT = (
