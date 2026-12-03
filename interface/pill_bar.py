@@ -23,6 +23,8 @@ BLINK_MS = 250         # repinta el parpadeo del final
 DRAG_PX = 6            # cuanto hay que mover el mouse para arrastrar
 LABEL_PX = 18
 ICON_PX = 22           # tamaño de los iconos SVG
+VOICE_SMALL_PX = 22    # icono de voz en la pildora pequena (donde va el reloj)
+VOICE_LARGE_PX = 18    # icono de voz en la esquina de la pildora grande
 PAD = 18               # margen dentro de cada pildora
 ICON_GAP = 8
 CLOCK_X = 28           # donde va el reloj de la pildora pequena
@@ -121,7 +123,7 @@ class PillBar(QWidget):
             self.update()
 
     def set_listening(self, listening):
-        """Punto rojo en la píldora del tiempo mientras la voz está activa."""
+        """Icono de voz (audio-lines, verde) en la píldora del tiempo mientras la voz está activa."""
         if listening != self._listening:
             self._listening = listening
             self.update()
@@ -265,19 +267,29 @@ class PillBar(QWidget):
         if t < 1.0:  # el reloj se desvanece al agrandarse
             painter.save()
             painter.setOpacity(1.0 - t)
-            self._paint_clock(painter, QPointF(box.x() + CLOCK_X, box.center().y()))
+            center = QPointF(box.x() + CLOCK_X, box.center().y())
+            if self._listening:  # la voz está activa: ondas en vez del reloj
+                self._paint_voice(painter, center, VOICE_SMALL_PX)
+            else:
+                self._paint_clock(painter, center)
             painter.restore()
 
-        if self._listening:  # punto rojo: la voz está activa
-            theme.paint_dot(
-                painter, QPointF(box.x() + 13, box.y() + 13), 5, theme.CORAL
-            )
+        if self._listening and t > 0.0:  # pildora grande: ondas en la esquina
+            painter.save()
+            painter.setOpacity(t)
+            corner = QPointF(box.x() + 22, box.y() + 22)
+            self._paint_voice(painter, corner, VOICE_LARGE_PX)
+            painter.restore()
 
         size = TEXT_SMALL_PX + (TEXT_LARGE_PX - TEXT_SMALL_PX) * t
         text_box = box.adjusted(CLOCK_INSET * (1.0 - t), 0, 0, 0)
         painter.setFont(_font(size, bold=True))
         painter.setPen(theme.color(self._timer_color()))
         painter.drawText(text_box, CENTER_FLAGS, self._text)
+
+    def _paint_voice(self, painter, center, size):
+        box = QRectF(center.x() - size / 2, center.y() - size / 2, size, size)
+        icons.paint_icon(painter, box, "audio-lines", theme.GREEN)
 
     def _paint_clock(self, painter, center):
         pen = QPen(theme.color(theme.CREAM), 2)
