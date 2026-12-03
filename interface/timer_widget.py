@@ -1,7 +1,7 @@
 import math
 import time
 
-from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtCore import QSize, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QApplication,
     QWidget,
@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
 )
 
+from interface import icons, theme
 from modules.timer.timer_logic import CountdownTimer
 
 try:
@@ -56,6 +57,7 @@ class TimerWidget(QWidget):
     time_set = Signal()  # el profesor fijó o ajustó el tiempo
     cleared = Signal()   # el profesor reinició el timer
     PRESET_MINUTES = (1, 3, 5, 10)
+    SOUND_ICON_PX = 20
     ALERT_COLOR = "#C0392B"
     NORMAL_COLOR = "#12263A"
 
@@ -89,12 +91,16 @@ class TimerWidget(QWidget):
         reset_button.clicked.connect(self.reset)
         controls.addWidget(reset_button, 1)
 
-        self.sound_button = QPushButton("🔔")
+        self.sound_button = QPushButton()
+        self.sound_button.setIconSize(
+            QSize(self.SOUND_ICON_PX, self.SOUND_ICON_PX)
+        )
         self.sound_button.setObjectName("secondaryButton")
         self.sound_button.setCheckable(True)
         self.sound_button.setChecked(True)
         self.sound_button.setFixedWidth(46)
         self.sound_button.setToolTip("Sonido al terminar (activado)")
+        self._update_sound_icon(True)
         self.sound_button.toggled.connect(self.set_sound_enabled)
         controls.addWidget(self.sound_button)
         layout.addLayout(controls)
@@ -205,7 +211,7 @@ class TimerWidget(QWidget):
 
     def set_sound_enabled(self, enabled):
         self.sound_enabled = enabled
-        self.sound_button.setText("🔔" if enabled else "🔕")
+        self._update_sound_icon(enabled)
         self.sound_button.setToolTip(
             "Sonido al terminar (activado)"
             if enabled
@@ -213,6 +219,13 @@ class TimerWidget(QWidget):
         )
         if enabled:
             self.play_alarm()  # suena una vez para comprobar el volumen
+
+    def _update_sound_icon(self, enabled):
+        name = "bell" if enabled else "bell-off"
+        color = theme.NAVY if enabled else theme.PENDING
+        self.sound_button.setIcon(
+            icons.icon(name, color, self.SOUND_ICON_PX)
+        )
 
     def play_alarm(self):
         if not self.sound_enabled:
