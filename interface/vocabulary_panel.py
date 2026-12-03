@@ -691,6 +691,8 @@ class VocabularyPanel(QWidget):
         self._refresh_library()
         for section in self.key_sections:
             section.update_status()
+        if self.parent() is not None:  # dentro del panel del profesor
+            return
         if not self._placed:
             area = private_screen().availableGeometry()
             self.resize(560, min(PANEL_HEIGHT, area.height() - 80))

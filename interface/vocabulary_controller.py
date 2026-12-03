@@ -248,6 +248,10 @@ class VocabularyController:
         if self.display is not None:
             self.display.set_presenting(presenting)
 
+    def ensure_panel(self):
+        """El panel privado (se crea la primera vez). None si no se pudo."""
+        return self.panel if self._ensure() else None
+
     def open_panel(self):
         """Abre el panel privado del vocabulario."""
         if self._ensure():

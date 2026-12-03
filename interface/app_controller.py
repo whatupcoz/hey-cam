@@ -189,6 +189,11 @@ class AppController(QWidget):
             if panel is not None:
                 self.teacher_panel.host_grouping(panel)
                 panel.show_panel()
+        elif key == "vocabulary":
+            panel = self.vocabulary.ensure_panel()
+            if panel is not None:
+                self.teacher_panel.host_vocabulary(panel)
+                panel.show_panel()
 
     def _on_classflow_action(self, name):
         """Botones de la página de Class Flow del panel."""
@@ -224,11 +229,7 @@ class AppController(QWidget):
         elif name == "groups":
             self.teacher_panel.show_page("grouping")
         elif name == "vocabulary":
-            panel = self.vocabulary.panel
-            if panel is not None and panel.isVisible():
-                panel.hide()
-            else:
-                self.vocabulary.open_panel()
+            self.teacher_panel.show_page("vocabulary")
         elif name == "settings":
             self.toggle_settings()
 
