@@ -18,12 +18,13 @@ from PySide6.QtWidgets import (
 )
 
 from interface import icons, theme
+from interface.class_flow_page import ClassFlowPage
 from interface.screens import private_screen
 
 # (clave, texto, icono de assets/icons, tipo)
 TOOLS = (
     ("timer", "Timer", "timer", "page"),
-    ("classflow", "Class Flow", "layers", "window"),
+    ("classflow", "Class Flow", "layers", "page"),
     ("leaderboard", "Leaderboard", "trophy", "window"),
     ("grouping", "Smart Grouping", "users", "window"),
     ("vocabulary", "Vocabulary Flow", "book-open", "window"),
@@ -98,6 +99,29 @@ QPushButton#toggle:checked {{
     color: {theme.CREAM};
     font-weight: bold;
 }}
+QPushButton#action {{
+    background-color: {theme.NAVY_HOVER};
+    color: {theme.CREAM};
+    border: none;
+    border-radius: 12px;
+    padding: 10px 16px;
+    font-size: 14px;
+}}
+QPushButton#action:hover {{ background-color: {theme.TEAL}; }}
+QPushButton#action:disabled {{ color: {theme.PENDING}; }}
+#cfStage {{ color: {theme.CREAM}; font-size: 26px; font-weight: bold; }}
+#cfClock {{ font-size: 44px; font-weight: bold; }}
+QProgressBar#cfProgress {{
+    background-color: {theme.NAVY_HOVER};
+    border: none;
+    border-radius: 5px;
+    min-height: 10px;
+    max-height: 10px;
+}}
+QProgressBar#cfProgress::chunk {{
+    background-color: {theme.TEAL_BRIGHT};
+    border-radius: 5px;
+}}
 QPushButton#toggle:checked:disabled {{
     background-color: {theme.TEAL_DISABLED};
     color: {theme.NAVY};
@@ -138,6 +162,7 @@ class TeacherPanel(QWidget):
         super().__init__()
         self.on_open = None    # funcion(clave): abre una herramienta aparte
         self.on_display_changed = None  # funcion(clave, valor)
+        self.on_classflow_action = None  # funcion(pause, skip, end, setup)
         self._toggles = {}     # clave de Display Settings -> botón
         self.setObjectName("panel")
         self.setAttribute(Qt.WA_StyledBackground, True)
@@ -201,6 +226,12 @@ class TeacherPanel(QWidget):
         column.addStretch(1)
         self._page_index["display"] = self.pages.addWidget(display_page)
 
+        # Class Flow: la clase en marcha, solo para el profesor
+        self.class_page = ClassFlowPage()
+        self.class_page.on_action = self._on_class_action
+        self.class_page.on_show_toggle = self._flip_class_flow_shown
+        self._page_index["classflow"] = self.pages.addWidget(self.class_page)
+
         # Settings: una tarjeta crema donde se alojan la voz y el micrófono
         settings_page = QWidget()
         column = QVBoxLayout(settings_page)
@@ -260,6 +291,8 @@ class TeacherPanel(QWidget):
 
     def _on_toggled(self, key, toggle, checked):
         self._refresh_toggle(toggle)
+        if key == "show_class_flow_to_students":
+            self.class_page.set_shown(checked)
         if self.on_display_changed is not None:
             self.on_display_changed(key, checked)
 
@@ -368,6 +401,21 @@ class TeacherPanel(QWidget):
             toggle.setChecked(bool(value))
             toggle.blockSignals(False)
             self._refresh_toggle(toggle)
+        shown = self._toggles.get("show_class_flow_to_students")
+        if shown is not None:
+            self.class_page.set_shown(shown.isChecked())
+
+    def set_class_flow(self, view, rows, fraction):
+        """La clase en marcha (view None = no hay clase)."""
+        self.class_page.set_class(view, rows, fraction)
+
+    def _on_class_action(self, name):
+        if self.on_classflow_action is not None:
+            self.on_classflow_action(name)
+
+    def _flip_class_flow_shown(self):
+        toggle = self._toggles["show_class_flow_to_students"]
+        toggle.setChecked(not toggle.isChecked())
 
     def set_listening(self, listening):
         if listening == self._listening:

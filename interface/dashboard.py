@@ -264,6 +264,8 @@ class Dashboard(QWidget):
             self.voice_widget, self.microphone_widget
         )
         self.teacher_panel.on_open = self._on_panel_open
+        self.teacher_panel.on_classflow_action = self._on_classflow_action
+        self.classflow.on_view = self.teacher_panel.set_class_flow
         self._show_timer = self.settings.get("show_timer_to_students")
         self.teacher_panel.set_display_options(
             {
@@ -364,6 +366,17 @@ class Dashboard(QWidget):
             self.vocabulary.set_presenting(value)
         elif key == "show_class_flow_to_students":
             self.classflow.set_presenting(value)
+
+    def _on_classflow_action(self, name):
+        """Botones de la página de Class Flow del panel."""
+        if name == "pause":
+            self.classflow.toggle_pause()
+        elif name == "skip":
+            self.classflow.skip_stage()
+        elif name == "end":
+            self.classflow.end_class()
+        elif name == "setup":
+            self.classflow.open_setup()
 
     def _on_panel_open(self, key):
         """Herramientas del panel que todavía abren su ventana de siempre."""

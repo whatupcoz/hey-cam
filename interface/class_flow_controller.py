@@ -14,6 +14,7 @@ import logging
 
 from PySide6.QtCore import QTimer
 
+from core.class_flow_rows import build_rows, overall_fraction
 from core.class_flow_view import build_bar_view
 from core.class_session import ClassSession, SessionError
 from core.command_processor import set_classflow_stages, spoken_stage_name
@@ -42,6 +43,7 @@ class ClassFlowController:
         self.bar = None
         self._saved = False
         self._presenting = False  # la barra no se proyecta por defecto
+        self.on_view = None  # funcion(vista, filas, fraccion) para el panel
 
         self._timer = QTimer(parent)
         self._timer.setInterval(REFRESH_MS)
@@ -221,8 +223,10 @@ class ClassFlowController:
     def _refresh(self):
         if self.session is None or self.bar is None:
             return
-        view = build_bar_view(self.session.schedule(), self.session.paused)
+        sched = self.session.schedule()
+        view = build_bar_view(sched, self.session.paused)
         self.bar.set_view(view if self._presenting else None)
+        self._notify(view, build_rows(sched), overall_fraction(sched))
         if self.session.finished:
             self._finish_and_save()
             self._timer.stop()
@@ -250,6 +254,11 @@ class ClassFlowController:
         if self.bar is not None:
             self.bar.set_view(None)
         self.session = None
+        self._notify(None, (), 0.0)
+
+    def _notify(self, view, rows, fraction):
+        if self.on_view is not None:
+            self.on_view(view, rows, fraction)
 
     def close(self):
         self._finish_and_save()
