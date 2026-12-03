@@ -9,6 +9,8 @@ DEFAULTS = {
     "classroom_screen": "",  # pantalla donde se proyecta (mensajes, marcador, grupos)
     "vocabulary_widget": None,  # dónde dejó el profesor el widget de vocabulario
     "sound_enabled": True,
+    "show_timer_to_students": True,       # Display Settings
+    "show_vocabulary_to_students": True,  # Display Settings
     "compact": False,        # modo compacto: solo se ven los números
     "window": {"x": None, "y": None, "width": 380, "height": 580},
     # ventana del seguimiento: si estaba abierta, si estaba desplegada y dónde
@@ -104,7 +106,13 @@ class Settings:
                 "top": float(widget["top"]),
             }
             
-        for key in ("always_on_top", "sound_enabled", "compact"):
+        for key in (
+            "always_on_top",
+            "sound_enabled",
+            "compact",
+            "show_timer_to_students",
+            "show_vocabulary_to_students",
+        ):
             if isinstance(saved.get(key), bool):
                 self.data[key] = saved[key]
         self.data["window"] = _clean_window(saved.get("window"))

@@ -264,6 +264,19 @@ class Dashboard(QWidget):
             self.voice_widget, self.microphone_widget
         )
         self.teacher_panel.on_open = self._on_panel_open
+        self._show_timer = self.settings.get("show_timer_to_students")
+        self.teacher_panel.set_display_options(
+            {
+                "show_timer_to_students": self._show_timer,
+                "show_vocabulary_to_students": self.settings.get(
+                    "show_vocabulary_to_students"
+                ),
+            }
+        )
+        self.teacher_panel.on_display_changed = self._on_display_changed
+        self.vocabulary.set_presenting(
+            self.settings.get("show_vocabulary_to_students")
+        )
         self.badge.on_click = self.teacher_panel.toggle
         self.pill_mode = pb.TimerPillMode()
         self._pill_duration = self.timer_widget.timer.duration
@@ -291,7 +304,9 @@ class Dashboard(QWidget):
         mode = self.pill_mode.update(state, time.monotonic())
         low = state == CountdownTimer.RUNNING and timer.remaining() <= 60
         # El timer solo se ve cuando hay un tiempo puesto o corriendo
-        want = not self._ui_hidden and mode == pb.LARGE
+        want = (
+            not self._ui_hidden and self._show_timer and mode == pb.LARGE
+        )
         self._swap_target = 1.0 if want else 0.0
         if self._swap != self._swap_target and not self._swap_timer.isActive():
             self._swap_last = time.monotonic()
@@ -332,6 +347,15 @@ class Dashboard(QWidget):
             self.pill_bar.setVisible(t > 0.0)
         if (t < 1.0) != self.badge.isVisible():
             self.badge.setVisible(t < 1.0)
+
+    def _on_display_changed(self, key, value):
+        """Display Settings: qué ven los estudiantes. Se recuerda."""
+        self.settings.set(key, value)
+        self.settings.save()
+        if key == "show_timer_to_students":
+            self._show_timer = value
+        elif key == "show_vocabulary_to_students":
+            self.vocabulary.set_presenting(value)
 
     def _on_panel_open(self, key):
         """Herramientas del panel que todavía abren su ventana de siempre."""

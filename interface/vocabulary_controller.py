@@ -110,6 +110,9 @@ class VocabularyController:
         if saved:
             self.display.set_ambient_position(saved["cx"], saved["top"])
         self.display.on_ambient_moved = self._remember_position
+        self.display.set_presenting(
+            self._settings.get("show_vocabulary_to_students")
+        )
 
         # Las claves viven en archivos del computador (o en variables de
         # entorno): nunca en el código ni en Git
@@ -239,6 +242,11 @@ class VocabularyController:
     def _remember_position(self, cx, top):
         self._settings.set("vocabulary_widget", {"cx": cx, "top": top})
         self._settings.save()
+
+    def set_presenting(self, presenting):
+        """Muestra u oculta el vocabulario en la pantalla de los estudiantes."""
+        if self.display is not None:
+            self.display.set_presenting(presenting)
 
     def open_panel(self):
         """Abre el panel privado del vocabulario."""

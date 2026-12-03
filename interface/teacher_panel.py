@@ -37,9 +37,16 @@ FOOTER = (
     ("quit", "Exit", "power"),
 )
 
-DISPLAY_TEXT = (
-    "Qué widgets ven los estudiantes en la pantalla proyectada.\n\n"
-    "(Provisional: aquí irán las preferencias.)"
+# (clave en la configuración, título, explicación, bloqueado)
+DISPLAY_ROWS = (
+    ("badge", "Hey Cam badge",
+     "Identidad y estado de la voz. Siempre visible.", True),
+    ("show_timer_to_students", "Timer",
+     "Mostrarlo a los estudiantes cuando fijas un tiempo. Oculto: "
+     "solo lo ves en este panel (la alarma sigue sonando).", False),
+    ("show_vocabulary_to_students", "Vocabulary Flow",
+     "Proyectar la palabra y su tarjeta. Oculto: sigue funcionando, "
+     "pero no se ve en el aula.", False),
 )
 
 EXPANDED_W = 244
@@ -73,6 +80,25 @@ QPushButton#footer:checked {{
 }}
 #pageTitle {{ color: {theme.CREAM}; font-size: 28px; font-weight: bold; }}
 #pageText {{ color: {theme.MUTED}; font-size: 15px; }}
+#rowTitle {{ color: {theme.CREAM}; font-size: 17px; font-weight: bold; }}
+#rowText {{ color: {theme.MUTED}; font-size: 13px; }}
+QPushButton#toggle {{
+    background-color: {theme.NAVY_HOVER};
+    color: {theme.MUTED};
+    border: none;
+    border-radius: 12px;
+    padding: 10px;
+    font-size: 14px;
+}}
+QPushButton#toggle:checked {{
+    background-color: {theme.TEAL};
+    color: {theme.CREAM};
+    font-weight: bold;
+}}
+QPushButton#toggle:checked:disabled {{
+    background-color: {theme.TEAL_DISABLED};
+    color: {theme.NAVY};
+}}
 #timerCard, #settingsCard {{
     background-color: {theme.CREAM};
     border-radius: 18px;
@@ -108,6 +134,8 @@ class TeacherPanel(QWidget):
     def __init__(self):
         super().__init__()
         self.on_open = None    # funcion(clave): abre una herramienta aparte
+        self.on_display_changed = None  # funcion(clave, valor)
+        self._toggles = {}     # clave de Display Settings -> botón
         self.setObjectName("panel")
         self.setAttribute(Qt.WA_StyledBackground, True)
         # Cerrar el panel nunca debe cerrar la aplicación
@@ -152,16 +180,21 @@ class TeacherPanel(QWidget):
         column.addStretch(1)
         self._page_index["timer"] = self.pages.addWidget(timer_page)
 
-        # Display Settings: provisional
+        # Display Settings: qué ven los estudiantes en la pantalla proyectada
         display_page = QWidget()
         column = QVBoxLayout(display_page)
         column.setContentsMargins(36, 32, 36, 32)
-        column.setSpacing(10)
+        column.setSpacing(18)
         column.addWidget(self._heading("Display Settings"))
-        body = QLabel(DISPLAY_TEXT)
-        body.setObjectName("pageText")
-        body.setWordWrap(True)
-        column.addWidget(body)
+        intro = QLabel(
+            "Qué ven los estudiantes en la pantalla proyectada. Ocultar "
+            "algo no lo detiene: solo deja de proyectarse."
+        )
+        intro.setObjectName("pageText")
+        intro.setWordWrap(True)
+        column.addWidget(intro)
+        for key, title, text, locked in DISPLAY_ROWS:
+            column.addLayout(self._display_row(key, title, text, locked))
         column.addStretch(1)
         self._page_index["display"] = self.pages.addWidget(display_page)
 
@@ -189,6 +222,43 @@ class TeacherPanel(QWidget):
         column.addWidget(self.settings_card, 0, Qt.AlignLeft | Qt.AlignTop)
         column.addStretch(1)
         self._page_index["settings"] = self.pages.addWidget(settings_page)
+
+    def _display_row(self, key, title, text, locked):
+        row = QHBoxLayout()
+        row.setSpacing(16)
+        labels = QVBoxLayout()
+        labels.setSpacing(2)
+        name = QLabel(title)
+        name.setObjectName("rowTitle")
+        detail = QLabel(text)
+        detail.setObjectName("rowText")
+        detail.setWordWrap(True)
+        labels.addWidget(name)
+        labels.addWidget(detail)
+        row.addLayout(labels, 1)
+
+        toggle = QPushButton()
+        toggle.setObjectName("toggle")
+        toggle.setCheckable(True)
+        toggle.setChecked(True)
+        toggle.setEnabled(not locked)
+        toggle.setFixedWidth(120)
+        toggle.setCursor(Qt.PointingHandCursor)
+        self._refresh_toggle(toggle)
+        toggle.toggled.connect(
+            lambda checked, k=key, b=toggle: self._on_toggled(k, b, checked)
+        )
+        self._toggles[key] = toggle
+        row.addWidget(toggle)
+        return row
+
+    def _refresh_toggle(self, toggle):
+        toggle.setText("Visible" if toggle.isChecked() else "Oculto")
+
+    def _on_toggled(self, key, toggle, checked):
+        self._refresh_toggle(toggle)
+        if self.on_display_changed is not None:
+            self.on_display_changed(key, checked)
 
     def _heading(self, text):
         label = QLabel(text)
@@ -284,6 +354,17 @@ class TeacherPanel(QWidget):
         """Aloja los controles de voz y micrófono en la página Settings."""
         self.settings_card_layout.insertWidget(0, voice_widget)
         self.settings_card_layout.insertWidget(1, microphone_widget)
+
+    def set_display_options(self, values):
+        """Pone los interruptores de Display Settings sin avisar al exterior."""
+        for key, value in values.items():
+            toggle = self._toggles.get(key)
+            if toggle is None:
+                continue
+            toggle.blockSignals(True)
+            toggle.setChecked(bool(value))
+            toggle.blockSignals(False)
+            self._refresh_toggle(toggle)
 
     def set_listening(self, listening):
         if listening == self._listening:

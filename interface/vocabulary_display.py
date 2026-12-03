@@ -417,6 +417,7 @@ class VocabularyDisplay:
         self.ambient.on_moved = self._ambient_moved
         self._card_pixmaps = {}
         self._positioned = False
+        self._presenting = True  # False: oculto a los estudiantes
 
         self._timer = QTimer()
         self._timer.setInterval(FAST_MS)
@@ -499,6 +500,13 @@ class VocabularyDisplay:
         self.session.new_session()
         self._start()
 
+    def set_presenting(self, presenting):
+        """Muestra u oculta el vocabulario en la pantalla de los
+        estudiantes. Ocultarlo no detiene la sesión: sigue por detrás."""
+        self._presenting = bool(presenting)
+        if self.session.phase != IDLE:
+            self._tick()
+
     def hide(self):
         self._timer.stop()
         self.card.hide()
@@ -531,6 +539,13 @@ class VocabularyDisplay:
 
         if session.phase == IDLE:
             self.hide()
+            return
+
+        if not self._presenting:  # oculto a los estudiantes: la sesión sigue
+            self.card.hide()
+            self.ambient.hide()
+            if self._timer.interval() != SLOW_MS:
+                self._timer.setInterval(SLOW_MS)
             return
 
         entry = session.current()
