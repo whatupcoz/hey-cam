@@ -31,6 +31,9 @@ class AppController(QWidget):
         super().__init__()
         self.settings = settings
         self.tracker = TrackerController(self)
+        self.tracker.on_groups_attention = (
+            lambda: self.teacher_panel.show_page("grouping")
+        )
         self.vocabulary = VocabularyController(self, self.settings)
         self.classflow = ClassFlowController(self, lambda: self.tracker._ensure_store())
 
@@ -76,6 +79,7 @@ class AppController(QWidget):
         )
         self.teacher_panel.on_open = self._on_panel_open
         self.teacher_panel.on_classflow_action = self._on_classflow_action
+        self.teacher_panel.on_page_shown = self._on_page_shown
         self.classflow.on_view = self.teacher_panel.set_class_flow
         self._show_timer = self.settings.get("show_timer_to_students")
         self.teacher_panel.set_display_options(
@@ -178,6 +182,14 @@ class AppController(QWidget):
         elif key == "show_class_flow_to_students":
             self.classflow.set_presenting(value)
 
+    def _on_page_shown(self, key):
+        """Una pagina del panel se eligio: Smart Grouping aloja su panel."""
+        if key == "grouping":
+            panel = self.tracker.ensure_groups_panel()
+            if panel is not None:
+                self.teacher_panel.host_grouping(panel)
+                panel.show_panel()
+
     def _on_classflow_action(self, name):
         """Botones de la página de Class Flow del panel."""
         if name == "pause":
@@ -210,11 +222,7 @@ class AppController(QWidget):
         elif name == "tickets":
             self.tracker.toggle()
         elif name == "groups":
-            panel = self.tracker.groups_panel
-            if panel is not None and panel.isVisible():
-                panel.hide()
-            else:
-                self.tracker.open_groups_panel()
+            self.teacher_panel.show_page("grouping")
         elif name == "vocabulary":
             panel = self.vocabulary.panel
             if panel is not None and panel.isVisible():

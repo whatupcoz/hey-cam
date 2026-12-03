@@ -26,7 +26,7 @@ TOOLS = (
     ("timer", "Timer", "timer", "page"),
     ("classflow", "Class Flow", "layers", "page"),
     ("leaderboard", "Leaderboard", "trophy", "window"),
-    ("grouping", "Smart Grouping", "users", "window"),
+    ("grouping", "Smart Grouping", "users", "page"),
     ("vocabulary", "Vocabulary Flow", "book-open", "window"),
     ("display", "Display Settings", "eye", "page"),
 )
@@ -163,6 +163,8 @@ class TeacherPanel(QWidget):
         self.on_open = None    # funcion(clave): abre una herramienta aparte
         self.on_display_changed = None  # funcion(clave, valor)
         self.on_classflow_action = None  # funcion(pause, skip, end, setup)
+        self.on_page_shown = None  # funcion(clave): se eligio una pagina
+        self._grouping_hosted = False
         self._toggles = {}     # clave de Display Settings -> botón
         self.setObjectName("panel")
         self.setAttribute(Qt.WA_StyledBackground, True)
@@ -225,6 +227,16 @@ class TeacherPanel(QWidget):
             column.addLayout(self._display_row(key, title, text, locked))
         column.addStretch(1)
         self._page_index["display"] = self.pages.addWidget(display_page)
+
+        # Smart Grouping: aloja el panel privado de grupos
+        grouping_page = QWidget()
+        column = QVBoxLayout(grouping_page)
+        column.setContentsMargins(36, 32, 36, 32)
+        column.setSpacing(12)
+        column.addWidget(self._heading("Smart Grouping"))
+        self.grouping_host = QVBoxLayout()
+        column.addLayout(self.grouping_host, 1)
+        self._page_index["grouping"] = self.pages.addWidget(grouping_page)
 
         # Class Flow: la clase en marcha, solo para el profesor
         self.class_page = ClassFlowPage()
@@ -351,6 +363,7 @@ class TeacherPanel(QWidget):
             self._nav[key] = button
             column.addWidget(button)
         self._group.idClicked.connect(self.pages.setCurrentIndex)
+        self._group.idClicked.connect(self._on_page_chosen)
 
         column.addStretch(1)
 
@@ -404,6 +417,31 @@ class TeacherPanel(QWidget):
         shown = self._toggles.get("show_class_flow_to_students")
         if shown is not None:
             self.class_page.set_shown(shown.isChecked())
+
+    def _on_page_chosen(self, index):
+        key = next((k for k, i in self._page_index.items() if i == index), None)
+        if key is not None and self.on_page_shown is not None:
+            self.on_page_shown(key)
+
+    def show_page(self, key):
+        """Muestra el panel en una de sus paginas (por ejemplo, desde la voz)."""
+        index = self._page_index.get(key)
+        if index is None:
+            return
+        button = self._nav.get(key)
+        if button is not None:
+            button.setChecked(True)
+        self.pages.setCurrentIndex(index)
+        self._on_page_chosen(index)
+        self.present()
+
+    def host_grouping(self, widget):
+        """Aloja el panel de grupos en su pagina (una sola vez)."""
+        if self._grouping_hosted:
+            return
+        self.grouping_host.addWidget(widget)
+        widget.show()
+        self._grouping_hosted = True
 
     def set_class_flow(self, view, rows, fraction):
         """La clase en marcha (view None = no hay clase)."""

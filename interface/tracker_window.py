@@ -622,6 +622,7 @@ class TrackerController:
         self.store = None
         self.window = None
         self.groups_panel = None
+        self.on_groups_attention = None  # funcion(): llevar al profesor al panel de grupos
         self._state = {"visible": False, "expanded": False, "x": None, "y": None}
 
     def _ensure_store(self):
@@ -712,12 +713,9 @@ class TrackerController:
     def handle_groups_command(self, command):
         """Ejecuta un comando de voz de los grupos. Devuelve el mensaje que se
         muestra en el panel de voz, o None si no se pudo."""
-        store = self._ensure_store()
-        if store is None:
+        panel = self.ensure_groups_panel()
+        if panel is None:
             return None
-        if self.groups_panel is None:
-            self.groups_panel = GroupsPanel(store)
-        panel = self.groups_panel
 
         action = command.action
         if action == "groups.create":
@@ -734,14 +732,27 @@ class TrackerController:
             return panel.voice_hide()
         return None
 
-    def open_groups_panel(self):
-        """Abre el panel privado de presentes y niveles."""
+    def ensure_groups_panel(self):
+        """El panel de grupos (se crea la primera vez). None si no hay datos."""
         store = self._ensure_store()
         if store is None:
-            return
+            return None
         if self.groups_panel is None:
             self.groups_panel = GroupsPanel(store)
-        self.groups_panel.show_panel()
+            self.groups_panel.on_attention = self._groups_attention
+        return self.groups_panel
+
+    def _groups_attention(self):
+        if self.on_groups_attention is not None:
+            self.on_groups_attention()
+        elif self.groups_panel is not None:
+            self.groups_panel.show_panel()
+
+    def open_groups_panel(self):
+        """Abre el panel privado de presentes y niveles."""
+        panel = self.ensure_groups_panel()
+        if panel is not None:
+            panel.show_panel()
 
     def close(self):
         if self.groups_panel is not None:

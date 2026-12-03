@@ -99,6 +99,7 @@ class GroupsPanel(QWidget):
         self._loading = False
         self._rows = {}  # número -> (casilla de presente, selector de nivel)
         self._placed = False
+        self.on_attention = None  # funcion(): pide al profesor mirar este panel
 
         self.display = GroupsDisplay()
         self.proposal = None   # reparto actual: lista de grupos con números
@@ -158,9 +159,6 @@ class GroupsPanel(QWidget):
         all_present.clicked.connect(lambda checked=False: self.mark_all_present())
         buttons.addWidget(all_present)
         buttons.addStretch()
-        close_button = QPushButton("Cerrar")
-        close_button.clicked.connect(lambda checked=False: self.close())
-        buttons.addWidget(close_button)
         layout.addLayout(buttons)
 
     def _build_creator(self):
@@ -243,6 +241,8 @@ class GroupsPanel(QWidget):
 
     def show_panel(self):
         self.refresh()
+        if self.parent() is not None:  # dentro del panel del profesor
+            return
         if not self._placed:
             area = private_screen().availableGeometry()
             self.move(
@@ -294,8 +294,8 @@ class GroupsPanel(QWidget):
         if has_private_screen():
             self.privacy_label.setObjectName("privacyOk")
             self.privacy_label.setText(
-                "🔒 Esta ventana muestra niveles. Está en tu pantalla, no en la del "
-                "aula, y los niveles no aparecen en lo que ven los estudiantes."
+                "🔒 Esta página muestra niveles. El panel está en tu pantalla, no en "
+                "la del aula, y los niveles no aparecen en lo que ven los estudiantes."
             )
         else:
             self.privacy_label.setObjectName("privacyWarn")
@@ -310,7 +310,7 @@ class GroupsPanel(QWidget):
             self.grid.addWidget(
                 QLabel(
                     "Primero crea un grupo y agrega estudiantes en el "
-                    "seguimiento (botón 🎟)."
+                    "seguimiento (Leaderboard)."
                 ),
                 0, 0,
             )
@@ -619,11 +619,19 @@ class GroupsPanel(QWidget):
         if self.store.active_class_id() != self.class_id:
             self.refresh()
 
+    def _request_attention(self):
+        """Pide al profesor mirar este panel (por ejemplo, si por voz no se
+        pudieron crear los grupos)."""
+        if self.on_attention is not None:
+            self.on_attention()
+        else:
+            self.show_panel()
+
     def _voice_result(self, before):
         """Mensaje para el panel de voz después de crear o mezclar grupos."""
         if self.proposal is before:
             # No se pudo: el panel explica por qué y el profesor decide
-            self.show_panel()
+            self._request_attention()
             return "No se pudieron crear los grupos: mira el panel en tu pantalla"
         return f"{len(self.proposal)} grupos creados"
 
