@@ -46,6 +46,7 @@ COLLAPSED_W = 76
 ICON_PX = 22
 START_SIZE = (940, 600)
 TIMER_CARD_W = 480
+SETTINGS_CARD_W = 520
 
 STYLE = f"""
 #panel {{ background-color: {theme.NAVY}; }}
@@ -65,9 +66,16 @@ QPushButton#nav:hover, QPushButton#footer:hover, QPushButton#collapse:hover {{
     background-color: {theme.NAVY_HOVER};
 }}
 QPushButton#nav:checked {{ background-color: {theme.TEAL}; font-weight: bold; }}
+QPushButton#footer:checked {{
+    background-color: {theme.NAVY_HOVER};
+    color: {theme.CREAM};
+}}
 #pageTitle {{ color: {theme.CREAM}; font-size: 28px; font-weight: bold; }}
 #pageText {{ color: {theme.MUTED}; font-size: 15px; }}
-#timerCard {{ background-color: {theme.CREAM}; border-radius: 18px; }}
+#timerCard, #settingsCard {{
+    background-color: {theme.CREAM};
+    border-radius: 18px;
+}}
 """
 
 # El TimerWidget se diseñó para el fondo crema del Dashboard; estas reglas
@@ -156,6 +164,31 @@ class TeacherPanel(QWidget):
         column.addStretch(1)
         self._page_index["display"] = self.pages.addWidget(display_page)
 
+        # Settings: una tarjeta crema donde se alojan la voz y el micrófono
+        settings_page = QWidget()
+        column = QVBoxLayout(settings_page)
+        column.setContentsMargins(36, 32, 36, 32)
+        column.setSpacing(16)
+        column.addWidget(self._heading("Settings"))
+        self.settings_card = QWidget()
+        self.settings_card.setObjectName("settingsCard")
+        self.settings_card.setAttribute(Qt.WA_StyledBackground, True)
+        self.settings_card.setStyleSheet(TIMER_STYLE)
+        self.settings_card.setFixedWidth(SETTINGS_CARD_W)
+        self.settings_card_layout = QVBoxLayout(self.settings_card)
+        self.settings_card_layout.setContentsMargins(0, 12, 0, 12)
+        self.settings_card_layout.setSpacing(8)
+        screen_button = QPushButton("Elegir pantalla del aula…")
+        screen_button.setObjectName("secondaryButton")
+        screen_button.clicked.connect(lambda: self._open("screen"))
+        screen_row = QHBoxLayout()
+        screen_row.setContentsMargins(16, 0, 16, 0)
+        screen_row.addWidget(screen_button)
+        self.settings_card_layout.addLayout(screen_row)
+        column.addWidget(self.settings_card, 0, Qt.AlignLeft | Qt.AlignTop)
+        column.addStretch(1)
+        self._page_index["settings"] = self.pages.addWidget(settings_page)
+
     def _heading(self, text):
         label = QLabel(text)
         label.setObjectName("pageTitle")
@@ -217,7 +250,10 @@ class TeacherPanel(QWidget):
         # Ajustes, ayuda y minimizar
         for key, label, icon_name in FOOTER:
             button = self._button("footer", label, icon_name)
-            if key == "minimize":
+            if key == "settings":
+                button.setCheckable(True)
+                self._group.addButton(button, self._page_index["settings"])
+            elif key == "minimize":
                 button.clicked.connect(self.showMinimized)
             else:
                 button.clicked.connect(
@@ -242,6 +278,11 @@ class TeacherPanel(QWidget):
         """Aloja el TimerWidget real en la página del Timer."""
         timer_widget.setStyleSheet(TIMER_STYLE)
         self.timer_card_layout.addWidget(timer_widget)
+
+    def host_settings(self, voice_widget, microphone_widget):
+        """Aloja los controles de voz y micrófono en la página Settings."""
+        self.settings_card_layout.insertWidget(0, voice_widget)
+        self.settings_card_layout.insertWidget(1, microphone_widget)
 
     def set_listening(self, listening):
         if listening == self._listening:

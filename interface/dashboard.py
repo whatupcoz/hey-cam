@@ -3,7 +3,7 @@ import time
 from ctypes import wintypes
 
 from PySide6.QtCore import QPoint, Qt, QTimer
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtGui import QCursor, QGuiApplication
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
@@ -258,6 +258,11 @@ class Dashboard(QWidget):
         self.teacher_panel = TeacherPanel()
         self.layout().removeWidget(self.timer_widget)
         self.teacher_panel.host_timer(self.timer_widget)
+        self.layout().removeWidget(self.voice_widget)
+        self.layout().removeWidget(self.microphone_widget)
+        self.teacher_panel.host_settings(
+            self.voice_widget, self.microphone_widget
+        )
         self.teacher_panel.on_open = self._on_panel_open
         self.badge.on_click = self.teacher_panel.toggle
         self.pill_mode = pb.TimerPillMode()
@@ -332,6 +337,8 @@ class Dashboard(QWidget):
         """Herramientas del panel que todavía abren su ventana de siempre."""
         if key == "classflow":
             self.classflow.open_setup()
+        elif key == "screen":
+            self.show_screen_menu()
         elif key == "help":
             self.show_help()
         else:
@@ -536,8 +543,7 @@ class Dashboard(QWidget):
                 lambda checked=False, target=screen: self.choose_classroom_screen(target)
             )
 
-        below_button = QPoint(0, self.screen_btn.height())
-        menu.exec(self.screen_btn.mapToGlobal(below_button))
+        menu.exec(QCursor.pos())
 
     def move_to_screen(self, screen):
         # Centra la ventana en la pantalla elegida
