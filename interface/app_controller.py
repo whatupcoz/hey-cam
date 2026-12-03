@@ -5,7 +5,7 @@ from PySide6.QtGui import QCursor, QGuiApplication
 from PySide6.QtWidgets import QMenu, QWidget
 
 from interface.command_actions import execute_timer_command
-from interface.help_dialog import HelpDialog
+from interface.help_dialog import HelpDialog, build_help_html
 from interface.hey_cam_badge import HeyCamBadge
 from interface.screens import classroom_screen, set_classroom_screen
 from interface.tracker_window import TrackerController
@@ -80,6 +80,7 @@ class AppController(QWidget):
         self.teacher_panel.on_open = self._on_panel_open
         self.teacher_panel.on_classflow_action = self._on_classflow_action
         self.teacher_panel.on_page_shown = self._on_page_shown
+        self.teacher_panel.set_help_html(build_help_html(WAKE_PHRASE))
         self.classflow.on_view = self.teacher_panel.set_class_flow
         self._show_timer = self.settings.get("show_timer_to_students")
         self.teacher_panel.set_display_options(
@@ -189,6 +190,8 @@ class AppController(QWidget):
             if panel is not None:
                 self.teacher_panel.host_grouping(panel)
                 panel.show_panel()
+        elif key == "help":
+            self.teacher_panel.set_help_html(build_help_html(WAKE_PHRASE))
         elif key == "leaderboard":
             window = self.tracker.ensure_window()
             if window is not None:

@@ -93,6 +93,7 @@ QPushButton#footer:checked {{
 }}
 #pageTitle {{ color: {theme.CREAM}; font-size: 28px; font-weight: bold; }}
 #pageText {{ color: {theme.MUTED}; font-size: 15px; }}
+#helpText {{ color: {theme.CREAM}; font-size: 14px; }}
 #rowTitle {{ color: {theme.CREAM}; font-size: 17px; font-weight: bold; }}
 #rowText {{ color: {theme.MUTED}; font-size: 13px; }}
 QPushButton#toggle {{
@@ -238,6 +239,28 @@ class TeacherPanel(QWidget):
             column.addLayout(self._display_row(key, title, text, locked))
         column.addStretch(1)
         self._page_index["display"] = self.pages.addWidget(display_page)
+
+        # Help: los comandos de voz
+        help_page = QWidget()
+        column = QVBoxLayout(help_page)
+        column.setContentsMargins(36, 32, 36, 32)
+        column.setSpacing(12)
+        column.addWidget(self._heading("Help"))
+        self.help_label = QLabel("")
+        self.help_label.setObjectName("helpText")
+        self.help_label.setTextFormat(Qt.RichText)
+        self.help_label.setWordWrap(True)
+        self.help_label.setAlignment(Qt.AlignTop | Qt.AlignLeft)
+        help_scroll = QScrollArea()
+        help_scroll.setWidgetResizable(True)
+        help_scroll.setFrameShape(QFrame.NoFrame)
+        help_scroll.setStyleSheet(
+            "QScrollArea { background: transparent; border: none; }"
+            "QScrollArea > QWidget > QWidget { background: transparent; }"
+        )
+        help_scroll.setWidget(self.help_label)
+        column.addWidget(help_scroll, 1)
+        self._page_index["help"] = self.pages.addWidget(help_page)
 
         # Smart Grouping: aloja el panel privado de grupos
         grouping_page = QWidget()
@@ -412,9 +435,10 @@ class TeacherPanel(QWidget):
         # Ajustes, ayuda y minimizar
         for key, label, icon_name in FOOTER:
             button = self._button("footer", label, icon_name)
-            if key == "settings":
+            if key in ("settings", "help"):
                 button.setCheckable(True)
-                self._group.addButton(button, self._page_index["settings"])
+                self._group.addButton(button, self._page_index[key])
+                self._nav[key] = button
             elif key == "minimize":
                 button.clicked.connect(self.showMinimized)
             else:
@@ -484,6 +508,10 @@ class TeacherPanel(QWidget):
         self.grouping_host.addWidget(widget)
         widget.show()
         self._grouping_hosted = True
+
+    def set_help_html(self, html):
+        """La lista de comandos de voz que muestra la pagina Help."""
+        self.help_label.setText(html)
 
     def host_leaderboard(self, widget):
         """Aloja la lista del seguimiento en su pagina (una sola vez)."""
