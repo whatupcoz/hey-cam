@@ -15,14 +15,14 @@ from PySide6.QtGui import QFont, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
 from core import pill_bar as pb
-from interface import theme
+from interface import icons, theme
 from interface.screens import classroom_screen
 
 FRAME_MS = 16          # paso de la animacion de agrandar y encoger
 BLINK_MS = 250         # repinta el parpadeo del final
 DRAG_PX = 6            # cuanto hay que mover el mouse para arrastrar
 LABEL_PX = 18
-EMOJI_PX = 20
+ICON_PX = 22           # tamaño de los iconos SVG
 PAD = 18               # margen dentro de cada pildora
 ICON_GAP = 8
 CLOCK_X = 28           # donde va el reloj de la pildora pequena
@@ -31,14 +31,13 @@ TEXT_SMALL_PX = 26
 TEXT_LARGE_PX = 62
 MAX_RADIUS = 28
 EDGE_MARGIN = 8        # pegada a la esquina
-EMOJI_FAMILY = "Segoe UI Emoji"
 
-# (nombre, icono, texto). El texto de tickets lo pone set_tickets().
+# (nombre, icono de assets/icons, texto). El texto de tickets lo pone set_tickets().
 PILLS = (
-    ("tickets", "\U0001F3C6", ""),
-    ("groups", "\U0001F465", ""),
-    ("vocabulary", "\U0001F4D6", ""),
-    ("settings", "\u2699", ""),
+    ("tickets", "trophy", ""),
+    ("groups", "users", ""),
+    ("vocabulary", "book-open", ""),
+    ("settings", "settings", ""),
 )
 
 CENTER_FLAGS = (
@@ -150,14 +149,13 @@ class PillBar(QWidget):
         return self._labels.get(name, default)
 
     def _measure(self):
-        emoji_metrics = QFontMetrics(_font(EMOJI_PX, family=EMOJI_FAMILY))
         label_metrics = QFontMetrics(_font(LABEL_PX, bold=True))
         widths = []
-        for name, emoji, default in PILLS:
+        for name, _icon, default in PILLS:
             label = self._label_of(name, default)
             if label:
                 content = (
-                    emoji_metrics.horizontalAdvance(emoji)
+                    ICON_PX
                     + ICON_GAP
                     + label_metrics.horizontalAdvance(label)
                 )
@@ -237,9 +235,9 @@ class PillBar(QWidget):
         painter.setRenderHint(QPainter.TextAntialiasing)
         timer, others, _ = self._layout
         self._paint_timer(painter, timer)
-        for (name, emoji, default), rect in zip(PILLS, others):
+        for (name, icon_name, default), rect in zip(PILLS, others):
             self._paint_pill(
-                painter, name, emoji, self._label_of(name, default), rect
+                painter, name, icon_name, self._label_of(name, default), rect
             )
 
     def _paint_shell(self, painter, box, hover):
@@ -269,12 +267,12 @@ class PillBar(QWidget):
             painter.setOpacity(1.0 - t)
             self._paint_clock(painter, QPointF(box.x() + CLOCK_X, box.center().y()))
             painter.restore()
-        
+
         if self._listening:  # punto rojo: la voz está activa
             theme.paint_dot(
                 painter, QPointF(box.x() + 13, box.y() + 13), 5, theme.CORAL
-            )      
-              
+            )
+
         size = TEXT_SMALL_PX + (TEXT_LARGE_PX - TEXT_SMALL_PX) * t
         text_box = box.adjusted(CLOCK_INSET * (1.0 - t), 0, 0, 0)
         painter.setFont(_font(size, bold=True))
@@ -290,21 +288,21 @@ class PillBar(QWidget):
         painter.drawLine(center, QPointF(center.x(), center.y() - 7))
         painter.drawLine(center, QPointF(center.x() + 5, center.y() + 2))
 
-    def _paint_pill(self, painter, name, emoji, label, rect):
+    def _paint_pill(self, painter, name, icon_name, label, rect):
         box = _q(rect)
         self._paint_shell(painter, box, self._hover == name)
-        painter.setPen(theme.color(theme.CREAM))
-        emoji_font = _font(EMOJI_PX, family=EMOJI_FAMILY)
-        painter.setFont(emoji_font)
-        if not label:
-            painter.drawText(box, CENTER_FLAGS, emoji)
+        top = box.center().y() - ICON_PX / 2
+        if not label:  # solo icono: centrado en el círculo
+            left = box.center().x() - ICON_PX / 2
+            icon_box = QRectF(left, top, ICON_PX, ICON_PX)
+            icons.paint_icon(painter, icon_box, icon_name, theme.CREAM)
             return
-        emoji_w = QFontMetrics(emoji_font).horizontalAdvance(emoji)
-        icon_box = QRectF(box.x() + PAD, box.y(), emoji_w, box.height())
-        painter.drawText(icon_box, LEFT_FLAGS, emoji)
+        icon_box = QRectF(box.x() + PAD, top, ICON_PX, ICON_PX)
+        icons.paint_icon(painter, icon_box, icon_name, theme.CREAM)
         text_box = QRectF(
             icon_box.right() + ICON_GAP, box.y(),
             box.right() - icon_box.right() - ICON_GAP - PAD + 4, box.height(),
         )
+        painter.setPen(theme.color(theme.CREAM))
         painter.setFont(_font(LABEL_PX, bold=True))
         painter.drawText(text_box, LEFT_FLAGS, label)
