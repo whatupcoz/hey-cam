@@ -271,11 +271,17 @@ class Dashboard(QWidget):
                 "show_vocabulary_to_students": self.settings.get(
                     "show_vocabulary_to_students"
                 ),
+                "show_class_flow_to_students": self.settings.get(
+                    "show_class_flow_to_students"
+                ),
             }
         )
         self.teacher_panel.on_display_changed = self._on_display_changed
         self.vocabulary.set_presenting(
             self.settings.get("show_vocabulary_to_students")
+        )
+        self.classflow.set_presenting(
+            self.settings.get("show_class_flow_to_students")
         )
         self.badge.on_click = self.teacher_panel.toggle
         self.pill_mode = pb.TimerPillMode()
@@ -356,6 +362,8 @@ class Dashboard(QWidget):
             self._show_timer = value
         elif key == "show_vocabulary_to_students":
             self.vocabulary.set_presenting(value)
+        elif key == "show_class_flow_to_students":
+            self.classflow.set_presenting(value)
 
     def _on_panel_open(self, key):
         """Herramientas del panel que todavía abren su ventana de siempre."""

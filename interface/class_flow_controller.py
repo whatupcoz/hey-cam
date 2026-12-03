@@ -41,6 +41,7 @@ class ClassFlowController:
         self.setup = None
         self.bar = None
         self._saved = False
+        self._presenting = False  # la barra no se proyecta por defecto
 
         self._timer = QTimer(parent)
         self._timer.setInterval(REFRESH_MS)
@@ -54,6 +55,13 @@ class ClassFlowController:
     @property
     def active(self):
         return self.session is not None and not self.session.finished
+
+    def set_presenting(self, presenting):
+        """Muestra u oculta la barra a los estudiantes. La clase, el
+        cronometro y el cronograma siguen igual: solo cambia lo que se ve."""
+        self._presenting = bool(presenting)
+        if self.session is not None:
+            self._refresh()
 
     # ---------- preparacion ----------
 
@@ -121,7 +129,7 @@ class ClassFlowController:
 
     def wake(self):
         """Vuelve a mostrar la barra completa (voz, F8)."""
-        if self.bar is not None and self.session is not None:
+        if self._presenting and self.bar is not None and self.session is not None:
             self.bar.wake()
 
     # ---------- voz ----------
@@ -214,7 +222,7 @@ class ClassFlowController:
         if self.session is None or self.bar is None:
             return
         view = build_bar_view(self.session.schedule(), self.session.paused)
-        self.bar.set_view(view)
+        self.bar.set_view(view if self._presenting else None)
         if self.session.finished:
             self._finish_and_save()
             self._timer.stop()

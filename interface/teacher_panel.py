@@ -44,6 +44,9 @@ DISPLAY_ROWS = (
     ("show_timer_to_students", "Timer",
      "Mostrarlo a los estudiantes cuando fijas un tiempo. Oculto: "
      "solo lo ves en este panel (la alarma sigue sonando).", False),
+    ("show_class_flow_to_students", "Class Flow",
+     "Mostrar la barra de etapas a los estudiantes. Oculto: la clase "
+     "sigue su curso y solo tú la controlas.", False),
     ("show_vocabulary_to_students", "Vocabulary Flow",
      "Proyectar la palabra y su tarjeta. Oculto: sigue funcionando, "
      "pero no se ve en el aula.", False),

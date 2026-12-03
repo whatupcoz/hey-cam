@@ -11,6 +11,7 @@ DEFAULTS = {
     "sound_enabled": True,
     "show_timer_to_students": True,       # Display Settings
     "show_vocabulary_to_students": True,  # Display Settings
+    "show_class_flow_to_students": False,  # Display Settings
     "compact": False,        # modo compacto: solo se ven los números
     "window": {"x": None, "y": None, "width": 380, "height": 580},
     # ventana del seguimiento: si estaba abierta, si estaba desplegada y dónde
@@ -112,6 +113,7 @@ class Settings:
             "compact",
             "show_timer_to_students",
             "show_vocabulary_to_students",
+            "show_class_flow_to_students",
         ):
             if isinstance(saved.get(key), bool):
                 self.data[key] = saved[key]
