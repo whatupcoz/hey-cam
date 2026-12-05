@@ -223,6 +223,17 @@ def set_choice_count(count):
     _choice_commands = choice_commands(count)
 
 
+def choice_open():
+    """True mientras hay opciones a la vista esperando una respuesta."""
+    return bool(_choice_commands)
+
+
+def choice_grammar():
+    """Frases de la escucha de seguimiento: solo las opciones, 'cancel options'
+    y [unk]. Una lista tan pequeña se reconoce mucho mejor."""
+    return list(_choice_commands) + ["[unk]"]
+
+
 # ---------- comandos de Class Flow (dependen de las etapas) ----------
 
 # Siempre disponible: es la forma de empezar la clase por voz.

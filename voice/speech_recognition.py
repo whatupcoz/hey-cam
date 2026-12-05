@@ -74,7 +74,7 @@ class CommandRecognizer:
             return ""
         return extract_heard_word(heard)
 
-    def listen_once(self, device_index, timeout=5.0):
+    def listen_once(self, device_index, timeout=5.0, grammar=None):
         """Escucha un comando. Devuelve (texto, Command o None).
 
         Termina cuando Vosk detecta el final de una frase o al pasar
@@ -82,7 +82,9 @@ class CommandRecognizer:
         hilo aparte para no congelar la interfaz.
         """
         recognizer = KaldiRecognizer(
-            self._model, SAMPLE_RATE, json.dumps(vosk_grammar())
+            self._model,
+            SAMPLE_RATE,
+            json.dumps(grammar if grammar is not None else vosk_grammar()),
         )
         audio_blocks = queue.Queue()
 
@@ -126,7 +128,7 @@ class CommandRecognizer:
             stream.close()
 
         command = parse_command(text)
-        if command is None and text:
+        if command is None and text and grammar is None:
             # La lista cerrada oyó algo pero no era un comando: puede ser una
             # pregunta por una palabra que no está en la lista
             open_text, open_command = self._open_word(bytes(audio))

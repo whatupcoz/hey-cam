@@ -1,6 +1,6 @@
 import threading
 
-from PySide6.QtCore import QThread, Signal
+from PySide6.QtCore import QThread, QTimer, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from core.command_processor import choice_grammar, choice_open
 from core.global_hotkey import GlobalHotkey
 from core.sounds import play
 from core.command_router import CommandRouter
@@ -25,6 +26,11 @@ except ImportError:
 WAKE_PHRASE = "hey jarvis"  # debe coincidir con el modelo de voice/wake_word.py
 WAKE_OFF_TEXT = "👂 Activación por voz (apagada)"
 WAKE_ON_TEXT = f"🔴 Escuchando: «{WAKE_PHRASE}»"
+
+# Respuesta a las opciones numeradas sin repetir la frase de activación
+FOLLOW_UP_DELAY_MS = 4000    # tiempo para leer las opciones antes del pitido
+FOLLOW_UP_BEEP_GAP_MS = 500  # pausa tras el pitido, para que no entre en el micrófono
+FOLLOW_UP_SECONDS = 6.0      # cuánto se escucha la respuesta
 
 STYLE = """
 QPushButton#wakeButton {
@@ -88,14 +94,18 @@ class ListenWorker(QThread):
     heard = Signal(str, object)  # texto reconocido y Command (o None)
     failed = Signal(str)
 
-    def __init__(self, recognizer, device_index):
+    def __init__(self, recognizer, device_index, grammar=None, timeout=5.0):
         super().__init__()
         self._recognizer = recognizer
         self._device_index = device_index
+        self._grammar = grammar    # None: todos los comandos
+        self._timeout = timeout
 
     def run(self):
         try:
-            text, command = self._recognizer.listen_once(self._device_index)
+            text, command = self._recognizer.listen_once(
+                self._device_index, timeout=self._timeout, grammar=self._grammar
+            )
         except (MicrophoneError, SpeechRecognitionError) as error:
             self.failed.emit(str(error))
             return
@@ -140,6 +150,10 @@ class VoiceWidget(QWidget):
         self.recognizer = None
         self.worker = None
         self._busy = False  # True mientras se está escuchando un comando
+        self._listening_follow_up = False  # la escucha en curso espera una opción
+        self._follow_up_timer = QTimer(self)
+        self._follow_up_timer.setSingleShot(True)
+        self._follow_up_timer.timeout.connect(self._start_follow_up)
 
         self.wake_detector = None
         self.wake_loader = None
@@ -315,8 +329,12 @@ class VoiceWidget(QWidget):
         return find_device_index(name) if name else None
 
     def start_listening(self):
+        self._listen(follow_up=False)
+
+    def _listen(self, follow_up):
         if self.recognizer is None or self._busy:
             return  # el modelo no está listo o ya se está escuchando
+        self._follow_up_timer.stop()  # una escucha nueva reemplaza a la espera
 
         index = self._current_device_index()
         if index is None:
@@ -335,11 +353,22 @@ class VoiceWidget(QWidget):
             self.worker.wait()  # asegura que el hilo anterior ya terminó
 
         self._busy = True
+        self._listening_follow_up = follow_up
         self.talk_button.setEnabled(False)
         self.talk_button.setText("🎤 Escuchando...")
-        self.set_status("Di un comando...")
+        self.set_status(
+            "Di «option one», «option two»… o «cancel options»."
+            if follow_up
+            else "Di un comando..."
+        )
 
-        self.worker = ListenWorker(self.recognizer, index)
+        if follow_up:
+            self.worker = ListenWorker(
+                self.recognizer, index,
+                grammar=choice_grammar(), timeout=FOLLOW_UP_SECONDS,
+            )
+        else:
+            self.worker = ListenWorker(self.recognizer, index)
         self.worker.heard.connect(self.on_heard)
         self.worker.failed.connect(self.on_listen_failed)
         self.worker.finished.connect(self.on_worker_finished)
@@ -349,6 +378,10 @@ class VoiceWidget(QWidget):
         sound_on = self.timer_widget.sound_enabled
 
         if command is None:
+            if self._listening_follow_up:
+                # Nadie eligió: la tarjeta se cierra sola, sin molestar con un error
+                self.set_status("No oí una opción: la tarjeta se cierra sola.")
+                return
             if text:
                 play("error", sound_on)  # oyó algo, pero no era un comando válido
             if text and text != "[unk]":
@@ -367,12 +400,36 @@ class VoiceWidget(QWidget):
             self.set_status(f'✓ "{text}" → {message}')
         else:
             self.set_status(f'Comando "{text}" todavía no disponible.', error=True)
+        self._maybe_follow_up()
 
     def on_listen_failed(self, message):
         self.set_status(message, error=True)
 
+    # ---------- responder a las opciones sin repetir la frase de activación ----------
+
+    def _maybe_follow_up(self):
+        """Si un comando dejó opciones a la vista, espera un momento (para
+        leerlas), avisa con el pitido y vuelve a abrir el micrófono con una lista
+        pequeña: option one ... cancel options."""
+        if choice_open() and not self._listening_follow_up:
+            self._follow_up_timer.start(FOLLOW_UP_DELAY_MS)
+
+    def _start_follow_up(self):
+        if not choice_open() or self._busy or self.recognizer is None:
+            return  # ya se eligió, se cerró o se está escuchando otra cosa
+        self._stop_wake_worker()  # que el pitido no active la frase de activación
+        play("wake", self.timer_widget.sound_enabled)  # el mismo pitido: ya puedes hablar
+        QTimer.singleShot(FOLLOW_UP_BEEP_GAP_MS, self._listen_follow_up)
+
+    def _listen_follow_up(self):
+        if choice_open() and not self._busy:
+            self._listen(follow_up=True)
+        else:
+            self._start_wake_worker()  # se cerró mientras tanto: vuelve a esperar
+
     def on_worker_finished(self):
         self._busy = False
+        self._listening_follow_up = False
         self.talk_button.setText("🎤 Hablar (F8)")
         self.talk_button.setEnabled(True)
         self._start_wake_worker()  # no hace nada si la activación está apagada
@@ -382,6 +439,7 @@ class VoiceWidget(QWidget):
     def shutdown(self):
         """Libera F8 y espera a que terminen los hilos antes de cerrar."""
         self.hotkey.unregister()
+        self._follow_up_timer.stop()
         self.wake_enabled = False
         self._stop_wake_worker()
         for thread in (self.loader, self.wake_loader, self.worker):
