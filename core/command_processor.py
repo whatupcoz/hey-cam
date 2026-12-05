@@ -195,6 +195,33 @@ def set_vocabulary_words(words):
     _vocabulary_commands = vocabulary_commands(list(words))
 
 
+# ---------- elegir entre palabras parecidas (solo mientras hay opciones) ----------
+
+CHOICE_NUMBERS = ("one", "two", "three", "four")
+CHOICE_CANCEL = "cancel options"
+_choice_commands = {}
+
+
+def choice_commands(count):
+    """'option one' ... hasta `count` opciones, y 'cancel options'."""
+    count = max(0, min(int(count), len(CHOICE_NUMBERS)))
+    if count == 0:
+        return {}
+    commands = {
+        f"option {CHOICE_NUMBERS[i]}": Command("vocabulary.choose", target=i + 1)
+        for i in range(count)
+    }
+    commands[CHOICE_CANCEL] = Command("vocabulary.cancel_choice")
+    return commands
+
+
+def set_choice_count(count):
+    """Con opciones a la vista (2 a 4) se pueden decir 'option one'...; con 0
+    esas frases dejan de existir."""
+    global _choice_commands
+    _choice_commands = choice_commands(count)
+
+
 # ---------- comandos de Class Flow (dependen de las etapas) ----------
 
 # Siempre disponible: es la forma de empezar la clase por voz.
@@ -267,6 +294,9 @@ def parse_command(text):
     command = _tracker_commands.get(phrase)
     if command is not None:
         return command
+    command = _choice_commands.get(phrase)
+    if command is not None:
+        return command
     return _vocabulary_commands.get(phrase)
 
 
@@ -279,6 +309,7 @@ def vosk_grammar():
         + list(_classflow_commands)
         + list(_tracker_commands)
         + list(_vocabulary_commands)
+        + list(_choice_commands)
         + ["[unk]"]
     )
 
@@ -341,6 +372,8 @@ VOCABULARY_HELP_PATTERNS = [
     "change image   /   remove word",
     "show the word list   /   hide the word list  (todas las palabras de hoy, "
     "para repasar al final)",
+    "si la palabra se parece a otra aparecen opciones numeradas: "
+    "option one … option four   /   cancel options",
 ]
 
 # Frases de Class Flow (se muestran como ejemplo)

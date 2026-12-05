@@ -543,6 +543,87 @@ def default_ambient_position():
     return x + AMBIENT_SIZE[0] / 2, y
 
 
+# ---------- elegir entre palabras parecidas ----------
+
+CHOICE_H = 200
+CHOICE_PAD = 28
+
+
+def paint_choices(painter, options, size):
+    """Opciones numeradas en una fila: 1 work   2 world   3 walk ..."""
+    width, height = size
+    painter.setPen(QPen(TEAL, 4))
+    painter.setBrush(NAVY)
+    painter.drawRoundedRect(QRectF(2, 2, width - 4, height - 4), 32, 32)
+
+    title = QRectF(CHOICE_PAD, 14, width - 2 * CHOICE_PAD, 52)
+    draw_text(
+        painter, "Which word do you mean?", title, SINGLE_LINE_CENTER,
+        make_font(34, bold=True), CREAM,
+    )
+    count = max(1, len(options))
+    slot = (width - 2 * CHOICE_PAD) / count
+    for index, word in enumerate(options):
+        left = CHOICE_PAD + index * slot
+        circle = QRectF(left + 10, 92, 68, 68)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(TEAL)
+        painter.drawEllipse(circle)
+        draw_text(
+            painter, str(index + 1), circle, SINGLE_LINE_CENTER,
+            make_font(36, bold=True), CREAM,
+        )
+        rect = QRectF(left + 90, 88, slot - 100, 76)
+        font = fitted_font(word, rect, SINGLE_LINE_LEFT, 46, 18, bold=True)
+        draw_text(
+            painter, elide(word, font, rect.width()), rect, SINGLE_LINE_LEFT,
+            font, CREAM,
+        )
+
+
+class ChoiceCard(QWidget):
+    """Ventana con las opciones numeradas. No recibe clics ni toma el teclado:
+    se responde con la voz ('option two')."""
+
+    TOP_MARGIN = 80      # deja libre arriba la insignia y el timer
+
+    def __init__(self):
+        super().__init__()
+        self._options = []
+        self.setAttribute(Qt.WA_ShowWithoutActivating, True)
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
+        self.setWindowTitle("Hey Cam - Which word?")
+        self.setWindowFlags(
+            Qt.FramelessWindowHint
+            | Qt.WindowStaysOnTopHint
+            | Qt.Tool
+            | Qt.WindowTransparentForInput
+            | Qt.WindowDoesNotAcceptFocus
+        )
+
+    def show_options(self, options):
+        self._options = list(options)
+        area = classroom_screen().availableGeometry()
+        width = min(int(area.width() * 0.8), 1500)
+        self.setGeometry(
+            area.x() + (area.width() - width) // 2,
+            area.y() + self.TOP_MARGIN,
+            width,
+            CHOICE_H,
+        )
+        self.show()
+        self.raise_()
+        self.update()
+
+    def paintEvent(self, event):
+        if not self._options:
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setRenderHint(QPainter.TextAntialiasing)
+        paint_choices(painter, self._options, (self.width(), self.height()))
+
+
 # ---------- quien lo maneja todo ----------
 
 
@@ -565,6 +646,8 @@ class VocabularyDisplay:
         self._presenting = True  # False: oculto a los estudiantes
         self.word_list = WordListCard()
         self._list_open = False  # la lista de palabras de hoy está abierta
+        self.choice_card = ChoiceCard()
+        self._choices = None     # opciones a la vista, o None
 
         self._timer = QTimer()
         self._timer.setInterval(FAST_MS)
@@ -653,8 +736,27 @@ class VocabularyDisplay:
         """Muestra u oculta el vocabulario en la pantalla de los
         estudiantes. Ocultarlo no detiene la sesión: sigue por detrás."""
         self._presenting = bool(presenting)
+        if self._choices:
+            if self._presenting:
+                self._draw_choices()
+            else:
+                self.choice_card.hide()
         if self.session.phase != IDLE:
             self._tick()
+
+    def show_choices(self, options):
+        """Muestra a los estudiantes las opciones numeradas (palabras parecidas).
+        No toca la sesión: las opciones no son una palabra de la clase."""
+        self._choices = list(options)
+        self._draw_choices()
+
+    def hide_choices(self):
+        self._choices = None
+        self.choice_card.hide()
+
+    def _draw_choices(self):
+        if self._presenting and self._choices:
+            self.choice_card.show_options(self._choices)
 
     def show_word_list(self):
         """Muestra a los estudiantes todas las palabras de hoy (para repasar).
@@ -689,6 +791,7 @@ class VocabularyDisplay:
         self.card.close()
         self.ambient.close()
         self.word_list.close()
+        self.choice_card.close()
 
     # ---------- animación ----------
 

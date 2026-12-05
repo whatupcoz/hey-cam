@@ -3,12 +3,19 @@ import logging
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QMessageBox
 
-from core.command_processor import set_vocabulary_words
+from core.command_processor import set_choice_count, set_vocabulary_words
 from interface.background_task import run_in_background
 from interface.vocabulary_display import VocabularyDisplay, default_ambient_position
 from interface.vocabulary_panel import VocabularyPanel
 from modules.vocabulary.auto_flow import AutoWordFlow
 from modules.vocabulary.auto_lookup import clear_pending
+from modules.vocabulary.choice import (
+    EXPIRE_SECONDS,
+    ChoiceState,
+    describe,
+    plan_choices,
+    valid_sensitivity,
+)
 from modules.vocabulary.class_words import ClassWordStore
 from modules.vocabulary.gemini_provider import ENV_NAME as GEMINI_ENV_NAME
 from modules.vocabulary.gemini_provider import GeminiProvider
@@ -65,6 +72,8 @@ class VocabularyController:
         self.voice = None
         self._pending_folder = None
         self._presenting = True  # lo decide AppController (ajustes y pantalla despejada)
+        self._choice = None      # opciones de palabras parecidas esperando respuesta
+        self._choice_timer = None
 
     # ---------- piezas que se crean cuando se necesitan ----------
 
@@ -147,6 +156,7 @@ class VocabularyController:
             flow=self.flow,
             gemini_key_store=gemini_keys,
             voice=self.voice,
+            confirmation=(self._get_confirmation, self._set_confirmation),
         )
         return True
 
@@ -198,9 +208,18 @@ class VocabularyController:
         (si no, la ventana diría que el comando no está disponible)."""
         action = command.action
 
+        if action == "vocabulary.choose":
+            return self._choose(command.target)
+        if action == "vocabulary.cancel_choice":
+            return self._cancel_choice()
+
         if action == "vocabulary.show":
             if not self._ensure():
                 return NO_LIBRARY
+            options = self._options_for(command.text)
+            if options:
+                return self._open_choice(options)
+            self._close_choice()  # una palabra nueva reemplaza a las opciones
             return self._say(self.flow.show_word(command.text))
 
         # Los demás comandos actúan sobre lo que ya está en la clase
@@ -241,6 +260,78 @@ class VocabularyController:
             return "Repitiendo la palabra"
         return UNKNOWN_COMMAND
 
+    # ---------- palabras parecidas ----------
+
+    def _get_confirmation(self):
+        return valid_sensitivity(self._settings.get("vocabulary_confirmation"))
+
+    def _set_confirmation(self, value):
+        self._settings.set("vocabulary_confirmation", valid_sensitivity(value))
+        self._settings.save()
+
+    def _known_words(self):
+        """Las palabras que la app ya sabe definir (biblioteca y lista de voz)."""
+        words = []
+        if self.library is not None:
+            words += [entry.word for entry in self.library.all_entries()]
+        if self.voice is not None:
+            words += list(self.voice.usable) + list(self.voice.unknown)
+        return list(dict.fromkeys(words))
+
+    def _options_for(self, word):
+        """Las opciones para confirmar la palabra pedida, o [] si no hace falta.
+        Un fallo aquí nunca debe impedir mostrar la palabra."""
+        try:
+            return plan_choices(word, self._known_words(), self._get_confirmation())
+        except Exception:
+            log.exception("No se pudieron calcular las palabras parecidas")
+            return []
+
+    def _open_choice(self, options):
+        self._close_choice()
+        self._choice = ChoiceState(tuple(options))
+        set_choice_count(len(options))
+        if self.display is not None:
+            self.display.show_choices(options)
+        self._choice_timer = _schedule(
+            int(EXPIRE_SECONDS * 1000), self._expire_choice
+        )
+        return self._say(
+            f"¿Cuál palabra? {describe(options)}. Di «option one», «option two»… "
+            "o «cancel options»."
+        )
+
+    def _close_choice(self):
+        if self._choice_timer is not None:
+            self._choice_timer.stop()
+            self._choice_timer = None
+        self._choice = None
+        set_choice_count(0)
+        if self.display is not None:
+            self.display.hide_choices()
+
+    def _expire_choice(self):
+        self._choice_timer = None
+        if self._choice is not None:
+            self._close_choice()
+            self._report("Las opciones se cerraron sin respuesta.")
+
+    def _choose(self, number):
+        state = self._choice
+        if state is None:
+            return "No hay opciones para elegir."
+        word = state.pick(number)
+        if not word:
+            return "Esa opción no existe."
+        self._close_choice()
+        return self._say(self.flow.show_word(word))
+
+    def _cancel_choice(self):
+        if self._choice is None:
+            return "No hay opciones para cancelar."
+        self._close_choice()
+        return self._say("Opciones canceladas.")
+
     # ---------- ventana ----------
 
     def new_class(self):
@@ -277,6 +368,7 @@ class VocabularyController:
             self.panel.show_panel()
 
     def close(self):
+        self._close_choice()
         if self.flow is not None:
             self.flow.close()
         if self.panel is not None:

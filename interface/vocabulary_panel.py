@@ -3,6 +3,7 @@ from pathlib import Path
 from PySide6.QtCore import QTimer, Qt
 from PySide6.QtWidgets import (
     QCheckBox,
+    QComboBox,
     QDialog,
     QFileDialog,
     QHBoxLayout,
@@ -20,6 +21,7 @@ from PySide6.QtWidgets import (
 from interface.background_task import run_in_background
 from interface.image_picker import ImagePicker
 from interface.screens import private_screen
+from modules.vocabulary.choice import SENSITIVITY_LABELS, valid_sensitivity
 from modules.vocabulary.class_words import ClassWordsError
 from modules.vocabulary.image_download import DownloadError
 from modules.vocabulary.image_search import library_fields
@@ -167,8 +169,10 @@ class VocabularyPanel(QWidget):
         flow=None,
         gemini_key_store=None,
         voice=None,
+        confirmation=None,
     ):
         super().__init__()
+        self._confirmation = confirmation  # (leer, guardar) de "palabras parecidas"
         self.library = library
         self.display = display
         self.key_store = key_store
@@ -304,6 +308,27 @@ class VocabularyPanel(QWidget):
             self.voice_label.setTextFormat(Qt.PlainText)
             self.voice_label.setWordWrap(True)
             root.addWidget(self.voice_label)
+
+        # ---- palabras parecidas ----
+        if self._confirmation is not None:
+            read_value, write_value = self._confirmation
+            root.addWidget(self._section("Palabras parecidas"))
+            hint = QLabel(
+                "Si la palabra que pides se parece a otra (work / world), en la "
+                "pantalla aparecen opciones numeradas y eliges con «option one», "
+                "«option two»…"
+            )
+            hint.setWordWrap(True)
+            root.addWidget(hint)
+            self.confirm_combo = QComboBox()
+            for value, text in SENSITIVITY_LABELS:
+                self.confirm_combo.addItem(text, value)
+            position = self.confirm_combo.findData(valid_sensitivity(read_value()))
+            self.confirm_combo.setCurrentIndex(max(0, position))
+            self.confirm_combo.currentIndexChanged.connect(
+                lambda _index: write_value(self.confirm_combo.currentData())
+            )
+            root.addWidget(self.confirm_combo)
 
         # ---- las claves ----
         if self.key_store is not None:
