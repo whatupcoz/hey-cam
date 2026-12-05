@@ -19,8 +19,6 @@ from interface.backdrop import Backdrop
 from interface.screens import classroom_screen
 from interface import theme
 
-POPUP_MS = 2500
-
 BOARD_STYLE = """
 #board { background: transparent; }
 QLabel { color: #FAF6EC; }
@@ -46,19 +44,6 @@ QFrame#rowGold QLabel, QFrame#rowSilver QLabel, QFrame#rowBronze QLabel {
 ROW_NAMES = {"🥇": "rowGold", "🥈": "rowSilver", "🥉": "rowBronze"}
 
 
-def _popup_colors(kind, applied, undone):
-    """(fondo, texto) del mensaje grande, según qué pasó."""
-    if undone:
-        return theme.PENDING, theme.CREAM    # deshacer: gris pizarra
-    if kind == "tickets":
-        if applied > 0:
-            return theme.GOLD, theme.NAVY    # tickets dados: dorado
-        return theme.PENDING, theme.CREAM    # tickets quitados: gris pizarra
-    if applied > 0:
-        return "#2E86DE", "#FFFFFF"          # congelamiento: azul hielo
-    return theme.GREEN, theme.NAVY           # congelamiento quitado: verde
-
-
 def _clear(grid):
     while grid.count():
         item = grid.takeAt(0)
@@ -67,62 +52,6 @@ def _clear(grid):
             widget.hide()
             widget.setParent(None)
             widget.deleteLater()
-
-
-class CelebrationPopup(QWidget):
-    """Mensaje grande en el centro, unos segundos.
-
-    No se puede hacer clic en él ni le quita el teclado a la presentación.
-    """
-
-    def __init__(self):
-        super().__init__()
-        self.setWindowFlags(
-            Qt.FramelessWindowHint
-            | Qt.WindowStaysOnTopHint
-            | Qt.Tool
-            | Qt.WindowTransparentForInput
-        )
-        self.setAttribute(Qt.WA_ShowWithoutActivating, True)
-        self.setAttribute(Qt.WA_TranslucentBackground, True)
-
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        self.label = QLabel("")
-        self.label.setAlignment(Qt.AlignCenter)
-        layout.addWidget(self.label)
-
-        self._timer = QTimer(self)
-        self._timer.setSingleShot(True)
-        self._timer.timeout.connect(self.hide)
-
-    def show_result(self, result, undone=False):
-        icon = "🎟" if result.kind == "tickets" else "❄"
-        sign = "+" if result.applied > 0 else "−"
-        undo_mark = "↶ " if undone else ""
-        background, color = _popup_colors(result.kind, result.applied, undone)
-
-        self.label.setStyleSheet(
-            f"background-color: {background}; color: {color}; "
-            f"font-family: '{theme.FONT_FAMILY}'; "
-            f"border: {theme.BORDER_WIDTH}px solid {theme.TEAL}; "
-            f"border-radius: {theme.RADIUS_CARD + 8}px; padding: 22px 56px;"
-        )
-        self.label.setText(
-            f'<div align="center" style="font-size:72px; font-weight:bold;">'
-            f"{undo_mark}{icon} {sign}{abs(result.applied)}</div>"
-            f'<div align="center" style="font-size:34px;">'
-            f"#{result.number} {escape(result.name)} → {result.total}</div>"
-        )
-        self.adjustSize()
-        area = classroom_screen().availableGeometry()
-        self.move(
-            area.center().x() - self.width() // 2,
-            area.center().y() - self.height() // 2,
-        )
-        self.show()
-        self.raise_()
-        self._timer.start(POPUP_MS)
 
 
 class LeaderboardWindow(QWidget):

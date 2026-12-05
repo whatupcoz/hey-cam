@@ -19,6 +19,11 @@ from interface.screens import classroom_screen
 
 FRAME_MS = 16  # unos 60 cuadros por segundo
 
+# Espacio libre arriba para que el widget de vocabulario (esquina de arriba a la
+# derecha), la insignia y el timer no queden tapados por los grupos.
+TOP_RESERVE = 172   # alcanza para el widget de vocabulario con definición (150 px + margen)
+BOTTOM_RESERVE = 24
+
 # ---- medidas de la ventana ----
 MARGIN_X, MARGIN_TOP, MARGIN_BOTTOM = 28, 20, 24
 HEADER_SPACE = 72   # alto de la fila del título y el espacio debajo
@@ -134,11 +139,10 @@ class GroupsDisplay(QWidget):
         area = classroom_screen().availableGeometry()
         width = int(area.width() * 0.86)
         height = int(area.height() * 0.84)
+        top = max(area.center().y() - height // 2, area.top() + TOP_RESERVE)
+        height = max(200, min(height, area.bottom() - BOTTOM_RESERVE - top))
         self.setFixedSize(width, height)
-        self.move(
-            area.center().x() - width // 2,
-            area.center().y() - height // 2,
-        )
+        self.move(area.center().x() - width // 2, top)
         self._size = (width, height)
 
         if only is not None:
@@ -150,6 +154,8 @@ class GroupsDisplay(QWidget):
         self._backdrop.show_over(exclude=(self,))
         self.show()
         self.raise_()
+        # lo pequeño de Hey Cam (vocabulario, insignia, timer) se queda por encima
+        self._backdrop._raise_overlays((self,))
         if animate and self._cards:
             self._timeline = Timeline([len(card.lines) for card in self._cards])
             self._start = time.monotonic()

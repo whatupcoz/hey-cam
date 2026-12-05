@@ -1,6 +1,7 @@
 import re
 
 from core.command_processor import Command, clean_vocabulary_word
+from core.phrasal_split import split_phrasal
 from core.word_categories import spoken_prefixes
 
 # Solo estas dos formas valen para palabras fuera de la lista: la frase larga
@@ -86,6 +87,8 @@ def parse_phrase(text, loose=False):
             cleaned = clean_vocabulary_word(" ".join(parts))
             if len(cleaned) < 2:
                 return None
+            if category == "phrasal verb":
+                cleaned = split_phrasal(cleaned)   # «workout» -> «work out»
             return cleaned, category
     word = extract_heard_word(phrase) if loose else extract_open_word(phrase)
     return (word, "") if word else None

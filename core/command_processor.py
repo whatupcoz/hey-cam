@@ -1,6 +1,7 @@
 import re
 from dataclasses import dataclass
 
+from core.timer_phrases import duration_phrases
 from core.word_categories import spoken_forms
 
 
@@ -68,6 +69,14 @@ ALIASES = {
 COMMANDS = {
     **CANONICAL,
     **{alias: CANONICAL[target] for alias, target in ALIASES.items()},
+}
+
+# Muchas más duraciones del timer (segundos, minutos, combinaciones), generadas
+# en core/timer_phrases.py. Las de arriba se quedan tal cual.
+DURATION_COMMANDS = {
+    phrase: Command(action, seconds)
+    for phrase, (action, seconds) in duration_phrases().items()
+    if phrase not in COMMANDS
 }
 
 # ---------- comandos del seguimiento (dependen de los estudiantes) ----------
@@ -324,6 +333,9 @@ def parse_command(text):
     command = COMMANDS.get(phrase)
     if command is not None:
         return command
+    command = DURATION_COMMANDS.get(phrase)
+    if command is not None:
+        return command
     command = CLASSFLOW_START.get(phrase)
     if command is not None:
         return command
@@ -346,6 +358,7 @@ def vosk_grammar():
     """Frases que se le entregan a Vosk, más [unk] para 'no es un comando'."""
     return (
         list(COMMANDS)
+        + list(DURATION_COMMANDS)
         + list(CLASSFLOW_START)
         + list(_GROUP_COMMANDS)
         + list(_classflow_commands)
@@ -366,7 +379,13 @@ HELP_GROUPS = [
     ),
     ("Iniciar con una duración", ("timer.start_with",)),
     ("Sumar o restar tiempo", ("timer.add", "timer.subtract")),
-    ("Fijar la duración", ("timer.set",)),
+    (
+        "Fijar la duración (puedes decir cualquier duración: set twenty seconds, "
+        "set forty five seconds, set one minute thirty seconds, "
+        "set two and a half minutes, set ninety minutes; igual con add, "
+        "subtract y start a ten second timer)",
+        ("timer.set",),
+    ),
     (
         "Mostrar u ocultar la ventana",
         ("window.show", "window.hide", "window.compact", "window.full"),

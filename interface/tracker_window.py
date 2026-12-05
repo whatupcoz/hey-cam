@@ -21,7 +21,8 @@ from core.command_processor import set_tracker_students
 from core.placement import inside, settle, top_center
 from core.tracker_backup import backup_folder, backup_if_needed, start_new_period
 from core.tracker_store import MAX_AMOUNT, TrackerError, TrackerStore
-from interface.leaderboard_window import CelebrationPopup, LeaderboardWindow
+from interface.celebration_popup import CelebrationPopup
+from interface.leaderboard_window import LeaderboardWindow
 from interface.groups_panel import GroupsPanel
 from interface.screens import classroom_area, classroom_screen
 from interface import theme
@@ -141,6 +142,7 @@ class TrackerWindow(QWidget):
 
         # Ventanas auxiliares: el mensaje grande y el marcador para la clase
         self.celebration = CelebrationPopup()
+        self.celebration.rank_of = self._rank_of
         self.board = LeaderboardWindow()
 
         self.setObjectName("trackerRoot")
@@ -515,6 +517,12 @@ class TrackerWindow(QWidget):
         if result.applied != 0:
             self.celebration.show_result(result)
         return text
+
+    def _rank_of(self, number):
+        """Lugar del estudiante en el marcador (para la corona de la tarjeta)."""
+        from core.celebration import position_of
+
+        return position_of(self.store.students(self.class_id), number)
 
     def _manual(self, kind, sign):
         self.give(self.number_spin.value(), kind, sign * self.amount_spin.value())
