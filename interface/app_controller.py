@@ -52,6 +52,8 @@ class AppController(QWidget):
         self.voice_widget.router.register("classflow", self.classflow.handle_command)
         self.vocabulary.attach_voice(self.voice_widget)
         self.classflow.attach_voice(self.voice_widget)
+        # Una clase nueva empieza con la lista de palabras de hoy en cero
+        self.classflow.on_start = self.vocabulary.new_class
         self.voice_widget.loader.loaded.connect(self.on_voice_model_loaded)
 
         # El micrófono se guarda en el momento en que el profesor lo elige
@@ -198,7 +200,7 @@ class AppController(QWidget):
         pieza (si los ajustes permiten proyectar el vocabulario)."""
         if (
             self._cleared
-            and command.action == "vocabulary.show"
+            and command.action in ("vocabulary.show", "vocabulary.list_show")
             and self.settings.get("show_vocabulary_to_students")
         ):
             self.vocabulary.set_presenting(True)

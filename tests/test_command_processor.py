@@ -384,9 +384,33 @@ class VocabularyCommandTests(unittest.TestCase):
             "repeat the example": "vocabulary.repeat",
             "change image": "vocabulary.change_image",
             "remove word": "vocabulary.remove",
+            "show the word list": "vocabulary.list_show",
+            "hide the word list": "vocabulary.list_hide",
         }
         for phrase, action in expected.items():
             self.assertEqual(parse_command(phrase), Command(action), phrase)
+
+    def test_the_word_list_commands_need_vocabulary_words(self):
+        self.assertIsNone(parse_command("show the word list"))
+        set_vocabulary_words(["harbor"])
+        self.assertEqual(
+            parse_command("show the word list"), Command("vocabulary.list_show")
+        )
+        self.assertEqual(
+            parse_command("Hide  the WORD list"), Command("vocabulary.list_hide")
+        )
+
+    def test_the_word_list_near_misses_are_not_commands(self):
+        set_vocabulary_words(["harbor"])
+        for phrase in (
+            "show word list",
+            "show the list",
+            "hide the list",
+            "show the words list",
+            "show the word list now",
+            "show vocabulary list",
+        ):
+            self.assertIsNone(parse_command(phrase), phrase)
 
     def test_clean_vocabulary_word(self):
         self.assertEqual(clean_vocabulary_word("  Harbor "), "harbor")
@@ -411,18 +435,18 @@ class VocabularyCommandTests(unittest.TestCase):
 
     def test_the_number_of_phrases(self):
         commands = vocabulary_commands(["harbor", "lantern", "anchor"])
-        self.assertEqual(len(commands), 9 + 3 * 4)
+        self.assertEqual(len(commands), 11 + 3 * 4)
 
     def test_the_word_list_is_capped(self):
         words = [f"{chr(97 + i // 26)}{chr(97 + i % 26)}x" for i in range(400)]
         commands = vocabulary_commands(words)
-        self.assertEqual(len(commands), 9 + MAX_VOCABULARY_WORDS * 4)
+        self.assertEqual(len(commands), 11 + MAX_VOCABULARY_WORDS * 4)
 
     def test_the_grammar_includes_the_vocabulary_phrases(self):
         base = len(vosk_grammar())
         set_vocabulary_words(["harbor", "lantern"])
         grammar = vosk_grammar()
-        self.assertEqual(len(grammar), base + 9 + 2 * 4)
+        self.assertEqual(len(grammar), base + 11 + 2 * 4)
         self.assertEqual(len(grammar), len(set(grammar)))
         self.assertIn("what does lantern mean", grammar)
         self.assertEqual(grammar[-1], "[unk]")

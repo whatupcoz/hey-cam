@@ -14,6 +14,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import QWidget
 
 from core.placement import inside, settle, top_right
+from core.word_grid import CELL_H, CELL_W, best_grid, cell_rects, show_details
 from interface.screens import classroom_area, classroom_screen
 from modules.vocabulary.vocabulary_manager import IDLE, SPOTLIGHT, VocabularySession
 from modules.vocabulary.vocabulary_timeline import (
@@ -397,6 +398,130 @@ class AmbientWidget(QWidget):
         draw_text(painter, f"{done} of {total}", progress_rect, flags, make_font(13), SOFT)
 
 
+# ---------- la lista de palabras de hoy (repaso) ----------
+
+LIST_PAD = 28                # margen dentro de la tarjeta
+LIST_TITLE_H = 76            # alto de la franja del título
+CELL_FILL = QColor("#17304A")
+
+
+def paint_word_cell(painter, entry, images, details):
+    """Una palabra en su casilla, en un lienzo de CELL_W x CELL_H. Con 'details'
+    lleva también la definición; si no, la imagen ocupa más sitio."""
+    painter.setPen(Qt.NoPen)
+    painter.setBrush(CELL_FILL)
+    painter.drawRoundedRect(QRectF(0, 0, CELL_W, CELL_H), 18, 18)
+
+    image_height = 190.0 if details else 250.0
+    draw_contain(
+        painter, images.get(entry.image_path),
+        QRectF(8, 8, CELL_W - 16, image_height), 12,
+    )
+    word_top = 8 + image_height + 6
+    rect = QRectF(12, word_top, CELL_W - 24, 50 if details else 54)
+    font = fitted_font(entry.word, rect, SINGLE_LINE_CENTER, 40, 16, bold=True)
+    text = elide(entry.word, font, rect.width())
+    draw_text(painter, text, rect, SINGLE_LINE_CENTER, font, CREAM)
+
+    if details and entry.definition:
+        top = word_top + 52
+        rect = QRectF(14, top, CELL_W - 28, CELL_H - top - 8)
+        font = fitted_font(entry.definition, rect, WRAP_CENTER, 22, 12)
+        draw_text(painter, entry.definition, rect, WRAP_CENTER, font, SOFT)
+
+
+def paint_word_list(painter, entries, size, images):
+    """La tarjeta de repaso: todas las palabras de hoy en una sola página."""
+    width, height = size
+    painter.setPen(QPen(TEAL, 4))
+    painter.setBrush(NAVY)
+    painter.drawRoundedRect(QRectF(2, 2, width - 4, height - 4), 36, 36)
+
+    title = QRectF(LIST_PAD + 8, 16, width * 0.6, LIST_TITLE_H - 16)
+    draw_text(
+        painter, "Words of today", title, SINGLE_LINE_LEFT,
+        make_font(40, bold=True), CREAM,
+    )
+    count = len(entries)
+    label = f"{count} word" if count == 1 else f"{count} words"
+    counter = QRectF(width * 0.6, 16, width * 0.4 - LIST_PAD - 8, LIST_TITLE_H - 16)
+    draw_text(painter, label, counter, SINGLE_LINE_RIGHT, make_font(28), SOFT)
+
+    area_width = width - 2 * LIST_PAD
+    area_height = height - LIST_TITLE_H - LIST_PAD
+    grid = best_grid(count, area_width, area_height)
+    details = show_details(grid)
+    for entry, (x, y, _w, _h) in zip(
+        entries, cell_rects(grid, count, area_width, area_height)
+    ):
+        painter.save()
+        painter.translate(LIST_PAD + x, LIST_TITLE_H + y)
+        painter.scale(grid.scale, grid.scale)
+        paint_word_cell(painter, entry, images, details)
+        painter.restore()
+
+
+def render_word_list(entries, size, images):
+    """La tarjeta de repaso ya dibujada: se hace una sola vez al mostrarla."""
+    width, height = size
+    pixmap = QPixmap(int(width * CARD_RENDER_SCALE), int(height * CARD_RENDER_SCALE))
+    pixmap.fill(Qt.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.Antialiasing)
+    painter.setRenderHint(QPainter.TextAntialiasing)
+    painter.setRenderHint(QPainter.SmoothPixmapTransform)
+    painter.scale(CARD_RENDER_SCALE, CARD_RENDER_SCALE)
+    paint_word_list(painter, entries, size, images)
+    painter.end()
+    return pixmap
+
+
+class WordListCard(QWidget):
+    """Ventana de la lista de palabras de hoy. No se puede hacer clic en ella ni
+    le quita el teclado a la presentación. Se cierra con la voz o desde el panel."""
+
+    TOP_MARGIN = 80      # deja libre arriba la insignia y el timer
+    BOTTOM_MARGIN = 40
+
+    def __init__(self):
+        super().__init__()
+        self._pixmap = None
+        self.setAttribute(Qt.WA_ShowWithoutActivating, True)
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
+        self.setWindowTitle("Hey Cam - Word list")
+        self.setWindowFlags(
+            Qt.FramelessWindowHint
+            | Qt.WindowStaysOnTopHint
+            | Qt.Tool
+            | Qt.WindowTransparentForInput
+            | Qt.WindowDoesNotAcceptFocus
+        )
+
+    def show_entries(self, entries, images):
+        area = classroom_screen().availableGeometry()
+        width = int(area.width() * 0.92)
+        height = area.height() - self.TOP_MARGIN - self.BOTTOM_MARGIN
+        self._pixmap = render_word_list(entries, (width, height), images)
+        self.setGeometry(
+            area.x() + (area.width() - width) // 2,
+            area.y() + self.TOP_MARGIN,
+            width,
+            height,
+        )
+        self.show()
+        self.raise_()
+        self.update()
+
+    def paintEvent(self, event):
+        if self._pixmap is None:
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.SmoothPixmapTransform)
+        painter.drawPixmap(
+            QRectF(self.rect()), self._pixmap, QRectF(self._pixmap.rect())
+        )
+
+
 # ---------- quien lo maneja todo ----------
 
 
@@ -417,6 +542,8 @@ class VocabularyDisplay:
         self._card_pixmaps = {}
         self._positioned = False
         self._presenting = True  # False: oculto a los estudiantes
+        self.word_list = WordListCard()
+        self._list_open = False  # la lista de palabras de hoy está abierta
 
         self._timer = QTimer()
         self._timer.setInterval(FAST_MS)
@@ -485,7 +612,7 @@ class VocabularyDisplay:
     def set_compact(self, compact):
         self.session.set_compact(compact)
         self.ambient.set_compact(self.session.compact)
-        self._start()
+        self._start(keep_list=True)  # la lista de palabras no se cierra por esto
 
     def remove(self):
         removed = self.session.remove()
@@ -503,7 +630,30 @@ class VocabularyDisplay:
         if self.session.phase != IDLE:
             self._tick()
 
+    def show_word_list(self):
+        """Muestra a los estudiantes todas las palabras de hoy (para repasar).
+        Devuelve cuántas son; con 0 no hace nada. La palabra actual y la sesión
+        no cambian: al cerrar la lista vuelve el widget pequeño."""
+        count = len(self.session.entries)
+        if count == 0:
+            return 0
+        self._list_open = True
+        self._draw_word_list()
+        self._tick()
+        return count
+
+    def hide_word_list(self):
+        self._list_open = False
+        self.word_list.hide()
+        self._tick()
+
+    def _draw_word_list(self):
+        if self._presenting and self.session.entries:
+            self.word_list.show_entries(list(self.session.entries), self.images)
+
     def hide(self):
+        self._list_open = False
+        self.word_list.hide()
         self._timer.stop()
         self.card.hide()
         self.ambient.hide()
@@ -512,6 +662,7 @@ class VocabularyDisplay:
         self.hide()
         self.card.close()
         self.ambient.close()
+        self.word_list.close()
 
     # ---------- animación ----------
 
@@ -523,7 +674,11 @@ class VocabularyDisplay:
             self._card_pixmaps[entry] = render_card(entry, self.images)
         return self._card_pixmaps[entry]
 
-    def _start(self):
+    def _start(self, keep_list=False):
+        if self._list_open and not keep_list:
+            # Pedir otra palabra, avanzar o quitar cierra la lista de repaso
+            self._list_open = False
+            self.word_list.hide()
         self._timer.setInterval(FAST_MS)
         self._tick()
         if self.session.phase != IDLE:
@@ -540,6 +695,16 @@ class VocabularyDisplay:
         if not self._presenting:  # oculto a los estudiantes: la sesión sigue
             self.card.hide()
             self.ambient.hide()
+            self.word_list.hide()
+            if self._timer.interval() != SLOW_MS:
+                self._timer.setInterval(SLOW_MS)
+            return
+
+        if self._list_open:  # con la lista de repaso abierta, lo demás espera
+            self.card.hide()
+            self.ambient.hide()
+            if not self.word_list.isVisible():
+                self._draw_word_list()  # por ejemplo, al restaurar la pantalla
             if self._timer.interval() != SLOW_MS:
                 self._timer.setInterval(SLOW_MS)
             return

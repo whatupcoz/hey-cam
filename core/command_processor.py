@@ -151,6 +151,8 @@ VOCABULARY_CONTROLS = {
     "repeat the example": Command("vocabulary.repeat"),
     "change image": Command("vocabulary.change_image"),
     "remove word": Command("vocabulary.remove"),
+    "show the word list": Command("vocabulary.list_show"),
+    "hide the word list": Command("vocabulary.list_hide"),
 }
 
 _vocabulary_commands = {}
@@ -337,6 +339,8 @@ VOCABULARY_HELP_PATTERNS = [
     "hide definitions   /   show definitions",
     "repeat the example",
     "change image   /   remove word",
+    "show the word list   /   hide the word list  (todas las palabras de hoy, "
+    "para repasar al final)",
 ]
 
 # Frases de Class Flow (se muestran como ejemplo)

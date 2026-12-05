@@ -254,7 +254,11 @@ class VocabularyPanel(QWidget):
                 ("Ocultar definiciones", lambda: display.set_compact(True)),
                 ("Mostrar definiciones", lambda: display.set_compact(False)),
             ),
-            (("Nueva sesión", display.new_session),),
+            (
+                ("Nueva sesión", display.new_session),
+                ("Mostrar lista a los estudiantes", display.show_word_list),
+                ("Ocultar lista", display.hide_word_list),
+            ),
         ):
             row = QHBoxLayout()
             for text, handler in buttons:

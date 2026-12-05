@@ -213,6 +213,11 @@ class VocabularyController:
             return self._say(self.flow.remove_word())
 
         display = self.display
+        if action == "vocabulary.list_show":
+            return f"Lista de palabras de hoy ({display.show_word_list()})"
+        if action == "vocabulary.list_hide":
+            display.hide_word_list()
+            return "Lista de palabras oculta"
         if action == "vocabulary.next":
             display.next()
             return "Siguiente palabra"
@@ -237,6 +242,12 @@ class VocabularyController:
         return UNKNOWN_COMMAND
 
     # ---------- ventana ----------
+
+    def new_class(self):
+        """Empieza una clase nueva (Class Flow): la lista de palabras de hoy
+        parte de cero. Lo guardado en la biblioteca no cambia."""
+        if self.display is not None:
+            self.display.new_session()
 
     def _remember_position(self, cx, top):
         self._settings.set("vocabulary_widget", {"cx": cx, "top": top})

@@ -44,6 +44,7 @@ class ClassFlowController:
         self._saved = False
         self._presenting = False  # la barra no se proyecta por defecto
         self.on_view = None  # funcion(vista, filas, fraccion) para el panel
+        self.on_start = None  # funcion() cada vez que empieza una clase
 
         self._timer = QTimer(parent)
         self._timer.setInterval(REFRESH_MS)
@@ -89,6 +90,7 @@ class ClassFlowController:
         self.session = ClassSession(plan)
         self.session.start()
         self._saved = False
+        self._notify_start()
         self._enable_voice_stages(plan)
         self._ensure_bar()
         self._timer.start()
@@ -161,6 +163,15 @@ class ClassFlowController:
             else:
                 names.append("")
         return names
+
+    def _notify_start(self):
+        if self.on_start is None:
+            return
+        try:
+            self.on_start()
+        except Exception:
+            # Empezar la clase nunca debe fallar por algo que se prepara aparte
+            log.exception("No se pudo avisar que empezó la clase")
 
     def _enable_voice_stages(self, plan):
         try:
