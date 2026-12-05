@@ -15,6 +15,7 @@ from PySide6.QtGui import QFont, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
 from core import pill_bar as pb
+from core.placement import SCREEN_MARGIN
 from interface import icons, theme
 from interface.screens import classroom_screen
 
@@ -32,7 +33,6 @@ CLOCK_INSET = 36       # lo que se corre el texto para dejarle sitio
 TEXT_SMALL_PX = 26
 TEXT_LARGE_PX = 62
 MAX_RADIUS = 28
-EDGE_MARGIN = 8        # pegada a la esquina
 
 # (nombre, icono de assets/icons, texto). El texto de tickets lo pone set_tickets().
 PILLS = (
@@ -164,8 +164,8 @@ class PillBar(QWidget):
         la baja (para dejar sitio a la insignia)."""
         area = classroom_screen().availableGeometry()
         self.move(
-            area.x() + EDGE_MARGIN - pb.MARGIN,
-            area.y() + EDGE_MARGIN - pb.MARGIN + top_offset,
+            area.x() + SCREEN_MARGIN - pb.MARGIN,
+            area.y() + SCREEN_MARGIN - pb.MARGIN + top_offset,
         )
 
     # ---------- medidas ----------

@@ -19,6 +19,13 @@ def classroom_screen():
     return QGuiApplication.primaryScreen()
 
 
+def classroom_area():
+    """El área útil de la pantalla del aula como (izquierda, arriba, ancho,
+    alto), para las cuentas de posición de core/placement.py."""
+    area = classroom_screen().availableGeometry()
+    return (area.x(), area.y(), area.width(), area.height())
+
+
 def private_screen():
     """Una pantalla distinta a la del aula, si hay otra: para los diálogos que
     los estudiantes no deben ver. Con una sola pantalla devuelve esa misma."""

@@ -5,7 +5,6 @@ from PySide6.QtGui import (
     QColor,
     QFont,
     QFontMetrics,
-    QGuiApplication,
     QImage,
     QPainter,
     QPainterPath,
@@ -14,7 +13,8 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QWidget
 
-from interface.screens import classroom_screen
+from core.placement import inside, settle, top_right
+from interface.screens import classroom_area, classroom_screen
 from modules.vocabulary.vocabulary_manager import IDLE, SPOTLIGHT, VocabularySession
 from modules.vocabulary.vocabulary_timeline import (
     SLIDE_SECONDS,
@@ -39,7 +39,6 @@ CARD_W, CARD_H = 1000.0, 790.0      # tamaño de diseño de la tarjeta grande
 CARD_RENDER_SCALE = 1.5             # se dibuja a más resolución y luego se reduce
 AMBIENT_SIZE = (560, 150)           # widget pequeño con definición y ejemplo
 COMPACT_SIZE = (360, 100)           # widget pequeño sin definición ni ejemplo
-AMBIENT_TOP_MARGIN = 24             # separación del borde de arriba por defecto
 
 BASE_FAMILY = "Segoe UI"
 
@@ -426,23 +425,20 @@ class VocabularyDisplay:
     # ---------- posición del widget pequeño ----------
 
     def set_ambient_position(self, cx, top):
-        """Usa una posición recordada, si todavía cae dentro de alguna pantalla."""
-        x, y = int(cx), int(top) + 20
-        visible = any(
-            screen.availableGeometry().contains(x, y)
-            for screen in QGuiApplication.screens()
-        )
-        if visible:
-            self.ambient.place(cx, top)
-            self._positioned = True
+        """Usa una posición recordada, si todavía cae dentro de la pantalla del
+        aula, y la acomoda para que el widget nunca quede cortado por el borde."""
+        area = classroom_area()
+        if not inside(area, int(cx), int(top) + 20):
+            return
+        half = AMBIENT_SIZE[0] / 2
+        x, y = settle(cx - half, top, AMBIENT_SIZE[0], AMBIENT_SIZE[1], area)
+        self.ambient.place(x + half, y)
+        self._positioned = True
 
     def _ensure_position(self):
         if not self._positioned:
-            area = classroom_screen().availableGeometry()
-            self.ambient.place(
-                area.right() - AMBIENT_SIZE[0] / 2 - AMBIENT_TOP_MARGIN,
-                area.top() + AMBIENT_TOP_MARGIN,
-            )
+            x, y = top_right(classroom_area(), AMBIENT_SIZE[0])
+            self.ambient.place(x + AMBIENT_SIZE[0] / 2, y)
             self._positioned = True
 
     def _ambient_moved(self, cx, top):

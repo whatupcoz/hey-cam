@@ -11,13 +11,13 @@ from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QFont, QPainter
 from PySide6.QtWidgets import QWidget
 
+from core.placement import SCREEN_MARGIN
 from interface import icons, theme
 from interface.screens import classroom_screen
 
 CARD_W = 214
 CARD_H = 56
 MARGIN = 8             # espacio alrededor, para que la sombra no se corte
-EDGE_MARGIN = 8        # pegada a la esquina de la pantalla
 PAD = 14
 ICON_PX = 24
 ICON_GAP = 12
@@ -68,8 +68,8 @@ class HeyCamBadge(QWidget):
         """Arriba a la izquierda de la pantalla del aula."""
         area = classroom_screen().availableGeometry()
         self.move(
-            area.x() + EDGE_MARGIN - MARGIN,
-            area.y() + EDGE_MARGIN - MARGIN,
+            area.x() + SCREEN_MARGIN - MARGIN,
+            area.y() + SCREEN_MARGIN - MARGIN,
         )
 
     # ---------- mouse ----------

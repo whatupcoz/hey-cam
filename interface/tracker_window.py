@@ -1,5 +1,5 @@
 from PySide6.QtCore import QPoint, QRectF, Qt
-from PySide6.QtGui import QGuiApplication, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -18,11 +18,12 @@ from PySide6.QtWidgets import (
 )
 
 from core.command_processor import set_tracker_students
+from core.placement import settle, top_center
 from core.tracker_backup import backup_folder, backup_if_needed, start_new_period
 from core.tracker_store import MAX_AMOUNT, TrackerError, TrackerStore
 from interface.leaderboard_window import CelebrationPopup, LeaderboardWindow
 from interface.groups_panel import GroupsPanel
-from interface.screens import classroom_screen
+from interface.screens import classroom_area, classroom_screen
 from interface import theme
 
 STRIP_HEIGHT = 48
@@ -432,17 +433,16 @@ class TrackerWindow(QWidget):
         """Restaura dónde estaba la ventana y si estaba desplegada."""
         x, y = state.get("x"), state.get("y")
         if x is not None and y is not None and self._is_position_visible(x, y):
+            # Entera dentro de la pantalla del aula y con el margen de siempre
+            x, y = settle(x, y, self.width(), self.height(), classroom_area())
             self.move(x, y)
             self._placed = True
         self.set_expanded(bool(state.get("expanded")))
 
     def _is_position_visible(self, x, y):
-        # Un punto de la franja debe quedar dentro de alguna pantalla
+        # Un punto de la franja debe quedar dentro de la pantalla del aula
         point = QPoint(x + 60, y + STRIP_HEIGHT // 2)
-        return any(
-            screen.availableGeometry().contains(point)
-            for screen in QGuiApplication.screens()
-        )
+        return classroom_screen().availableGeometry().contains(point)
 
     # ---------- mostrar y ocultar ----------
 
@@ -464,8 +464,7 @@ class TrackerWindow(QWidget):
     def show_strip(self):
         """Muestra la franja sin quitarle el teclado a la presentación."""
         if not self._placed:
-            area = classroom_screen().availableGeometry()
-            self.move(area.right() - self.width() - 20, area.top() + 20)
+            self.move(*top_center(classroom_area(), self.width()))
             self._placed = True
         self.refresh()
         self.setAttribute(Qt.WA_ShowWithoutActivating, True)
