@@ -10,6 +10,7 @@ class Command:
     value: int = 0   # segundos, cantidad o tamaño, cuando la acción lo necesita
     target: int = 0  # número de estudiante (o posición de la etapa), cuando la acción lo necesita
     text: str = ""   # una palabra, cuando la acción lo necesita
+    heard: str = ""  # vocabulario: lo que oyó un segundo reconocedor, sin lista
 
 
 # Frases principales de la lista blanca.

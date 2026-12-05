@@ -216,7 +216,7 @@ class VocabularyController:
         if action == "vocabulary.show":
             if not self._ensure():
                 return NO_LIBRARY
-            options = self._options_for(command.text)
+            options = self._options_for(command.text, command.heard)
             if options:
                 return self._open_choice(options)
             self._close_choice()  # una palabra nueva reemplaza a las opciones
@@ -278,11 +278,13 @@ class VocabularyController:
             words += list(self.voice.usable) + list(self.voice.unknown)
         return list(dict.fromkeys(words))
 
-    def _options_for(self, word):
+    def _options_for(self, word, heard=""):
         """Las opciones para confirmar la palabra pedida, o [] si no hace falta.
         Un fallo aquí nunca debe impedir mostrar la palabra."""
         try:
-            return plan_choices(word, self._known_words(), self._get_confirmation())
+            return plan_choices(
+                word, self._known_words(), self._get_confirmation(), heard
+            )
         except Exception:
             log.exception("No se pudieron calcular las palabras parecidas")
             return []

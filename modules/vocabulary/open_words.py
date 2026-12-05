@@ -35,6 +35,33 @@ def extract_open_word(text):
     return word
 
 
+# Las cuatro formas de pedir una palabra; sirven para comprobar lo que oyó el
+# reconocedor sin lista (no para crear comandos: eso lo hace FRAME)
+HEARD_FRAMES = (
+    re.compile(r"(?:what's|what is) the meaning of (.+)"),
+    re.compile(r"what does (.+) mean"),
+    re.compile(r"define (.+)"),
+)
+
+
+def extract_heard_word(text):
+    """La palabra (una sola) que dice un texto en cualquiera de las formas de
+    pedirla, o '' si no tiene esa forma o la palabra no sirve."""
+    phrase = " ".join(str(text).lower().split())
+    for frame in HEARD_FRAMES:
+        match = frame.fullmatch(phrase)
+        if match is None:
+            continue
+        parts = match.group(1).split()
+        if len(parts) != 1:
+            return ""
+        word = clean_vocabulary_word(parts[0])
+        if len(word) < 2 or word in STOP_WORDS:
+            return ""
+        return word
+    return ""
+
+
 def open_word_command(word):
     """El comando para mostrar una palabra que no estaba en la lista."""
     return Command("vocabulary.show", text=word)

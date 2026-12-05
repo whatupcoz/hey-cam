@@ -1,13 +1,18 @@
 import json
 import queue
 import time
+from dataclasses import replace
 
 import sounddevice as sd
 from vosk import KaldiRecognizer, Model, SetLogLevel
 
 from core.command_processor import parse_command, vosk_grammar
 from core.paths import app_dir
-from modules.vocabulary.open_words import extract_open_word, open_word_command
+from modules.vocabulary.open_words import (
+    extract_heard_word,
+    extract_open_word,
+    open_word_command,
+)
 from voice.microphone import BLOCK_SIZE, SAMPLE_RATE, MicrophoneError
 
 MODEL_PATH = str(app_dir() / "models" / "vosk-model-small-en-us-0.15")
@@ -54,6 +59,20 @@ class CommandRecognizer:
         if not word:
             return "", None
         return heard, open_word_command(word)
+
+    def _heard_word(self, audio):
+        """Segunda opinión: el mismo audio pasa por un reconocedor sin lista y,
+        si la frase pedía una palabra, se devuelve esa palabra. La lista cerrada
+        siempre "pega" lo que oye a una frase que conoce; este reconocedor no.
+        Si difieren, el profesor puede elegir. Nunca lanza errores: si algo
+        falla, devuelve ''."""
+        try:
+            recognizer = KaldiRecognizer(self._model, SAMPLE_RATE)
+            recognizer.AcceptWaveform(audio)
+            heard = json.loads(recognizer.FinalResult())["text"]
+        except Exception:
+            return ""
+        return extract_heard_word(heard)
 
     def listen_once(self, device_index, timeout=5.0):
         """Escucha un comando. Devuelve (texto, Command o None).
@@ -113,4 +132,8 @@ class CommandRecognizer:
             open_text, open_command = self._open_word(bytes(audio))
             if open_command is not None:
                 return open_text, open_command
+        if command is not None and command.action == "vocabulary.show":
+            heard = self._heard_word(bytes(audio))
+            if heard:
+                command = replace(command, heard=heard)
         return text, command

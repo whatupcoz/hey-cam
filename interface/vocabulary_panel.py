@@ -314,7 +314,8 @@ class VocabularyPanel(QWidget):
             read_value, write_value = self._confirmation
             root.addWidget(self._section("Palabras parecidas"))
             hint = QLabel(
-                "Si la palabra que pides se parece a otra (work / world), en la "
+                "Si el reconocedor duda (oyó una palabra distinta a la que "
+                "entendió, como wake / work) o la palabra se parece a otra, en la "
                 "pantalla aparecen opciones numeradas y eliges con «option one», "
                 "«option two»…"
             )
