@@ -35,6 +35,7 @@ class AutoCard:
     image_ext: str = ""
     notes: tuple = ()        # avisos para el profesor: qué faltó
     saved_before: bool = False  # la palabra ya estaba en la biblioteca antes
+    category: str = ""       # tipo de palabra (phrasal verb, noun...); vacío = ninguno
 
     @property
     def has_image(self):
@@ -84,7 +85,7 @@ def _better_candidates(word, meaning, text, search):
         return None
     return tuple(better) or None
 
-def build_card(word, meaning, search, define, fetch):
+def build_card(word, meaning, search, define, fetch, category=""):
     """Arma la tarjeta de una palabra nueva. Es una llamada lenta: la interfaz
     debe hacerla en un hilo aparte.
 
@@ -96,7 +97,10 @@ def build_card(word, meaning, search, define, fetch):
     # a la vez para esperar menos
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
         image_job = pool.submit(search, word, meaning)
-        text_job = pool.submit(define, word, meaning)
+        if category:  # el tipo ayuda a definir bien (phrasal verb, adjective...)
+            text_job = pool.submit(define, word, meaning, category)
+        else:
+            text_job = pool.submit(define, word, meaning)
         candidates, image_error = _outcome(image_job)
         text, text_error = _outcome(text_job)
 
@@ -132,6 +136,7 @@ def build_card(word, meaning, search, define, fetch):
         image_data=data,
         image_ext=extension,
         notes=tuple(notes),
+        category=category,
     )
 
 
@@ -220,5 +225,6 @@ def save_card(card, library):
         card.definition,
         card.example,
         image_file=image_file,
+        category=card.category or None,
         **fields,
     )

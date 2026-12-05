@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from core.word_categories import CATEGORIES
 from interface.background_task import run_in_background
 from interface.image_picker import ImagePicker
 from interface.screens import private_screen
@@ -74,7 +75,9 @@ QPushButton#primary:hover { background-color: #187272; }
 
 
 def _label_of(entry):
-    return entry.word if not entry.meaning else f"{entry.word} — {entry.meaning}"
+    label = entry.word if not entry.meaning else f"{entry.word} — {entry.meaning}"
+    category = getattr(entry, "category", "")
+    return f"{label}  [{category}]" if category else label
 
 
 def _error_text(error):
@@ -183,6 +186,7 @@ class VocabularyPanel(QWidget):
         self._fetch = fetch
         self._entries = {}              # id -> entrada de la biblioteca
         self._pending = ("", "")        # palabra y sentido del formulario abierto
+        self._pending_category = ""     # tipo de la palabra del formulario abierto
         self._image_source = ""         # imagen del computador elegida
         self._pixabay_choice = None     # (bytes, extensión, candidato) de Pixabay
         self._busy = False              # buscando o descargando en el formulario
@@ -211,6 +215,11 @@ class VocabularyPanel(QWidget):
         self.meaning_edit.setPlaceholderText("Sentido (opcional): river")
         self.meaning_edit.returnPressed.connect(self.lookup)
         lookup.addWidget(self.meaning_edit, 2)
+        self.category_combo = QComboBox()
+        self.category_combo.addItem("Tipo (opcional)", "")
+        for name in CATEGORIES:
+            self.category_combo.addItem(name, name)
+        lookup.addWidget(self.category_combo, 2)
         lookup.addWidget(self._button("Mostrar", self.lookup, primary=True))
         root.addLayout(lookup)
 
@@ -289,12 +298,19 @@ class VocabularyPanel(QWidget):
             root.addWidget(self._section("Palabras de la clase (para pedir por voz)"))
             hint = QLabel(
                 "Pega aquí las palabras de la clase, una por línea. Con la voz "
-                "podrás pedir cualquiera de ellas, y también las de la biblioteca."
+                "podrás pedir cualquiera de ellas, y también las de la biblioteca. "
+                "Pueden ser frases (pick up) y llevar el tipo delante, con dos "
+                "puntos: «phrasal verb: pick up». Con el tipo se define mejor y "
+                "se puede pedir «phrasal verb pick up». Tipos: "
+                + ", ".join(CATEGORIES)
+                + "."
             )
             hint.setWordWrap(True)
             root.addWidget(hint)
             self.class_words_edit = QPlainTextEdit()
-            self.class_words_edit.setPlaceholderText("harbor\nlantern\nanchor")
+            self.class_words_edit.setPlaceholderText(
+                "harbor\nphrasal verb: pick up\nadjective: crowded"
+            )
             self.class_words_edit.setFixedHeight(90)
             self.class_words_edit.setPlainText(self.voice.load_class_text())
             root.addWidget(self.class_words_edit)
@@ -447,6 +463,7 @@ class VocabularyPanel(QWidget):
     def lookup(self):
         word = " ".join(self.word_edit.text().split())
         meaning = " ".join(self.meaning_edit.text().split())
+        category = self.category_combo.currentData() or ""
         self._hide_form()
         if not word:
             self._say("Escribe una palabra.", error=True)
@@ -462,12 +479,13 @@ class VocabularyPanel(QWidget):
 
         if not matches:
             if self.flow is not None and self.auto_check.isChecked():
-                self._say(self.flow.show_word(word, meaning))
+                self._say(self.flow.show_word(word, meaning, category))
                 if self.flow.busy:  # empezó a armarse: se vacían los campos
                     self.word_edit.clear()
                     self.meaning_edit.clear()
+                    self.category_combo.setCurrentIndex(0)
             else:
-                self._open_form(word, meaning)
+                self._open_form(word, meaning, category)
         elif len(matches) == 1:
             self._show_entry(matches[0])
         else:
@@ -482,12 +500,14 @@ class VocabularyPanel(QWidget):
         self._say(f"Mostrando: {_label_of(entry)}")
         self.word_edit.clear()
         self.meaning_edit.clear()
+        self.category_combo.setCurrentIndex(0)
         self._update_session()
 
     # ---------- formulario de una palabra nueva ----------
 
-    def _open_form(self, word, meaning):
+    def _open_form(self, word, meaning, category=""):
         self._pending = (word, meaning)
+        self._pending_category = category
         self._image_source = ""
         self._pixabay_choice = None
         self.image_label.setText("Sin imagen")
@@ -505,6 +525,7 @@ class VocabularyPanel(QWidget):
     def _hide_form(self):
         self.form.hide()
         self._pending = ("", "")
+        self._pending_category = ""
         self._pixabay_choice = None
         # Lo que esté buscándose o descargándose ya no importa
         self._token += 1
@@ -619,7 +640,8 @@ class VocabularyPanel(QWidget):
                     "license_info": "Imagen elegida por el profesor",
                 }
             entry = self.library.save(
-                word, meaning, definition, example, image_file=image_file, **fields
+                word, meaning, definition, example, image_file=image_file,
+                category=self._pending_category or None, **fields
             )
         except LibraryError as error:
             self._say(str(error), error=True)

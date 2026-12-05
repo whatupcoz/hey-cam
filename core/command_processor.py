@@ -1,6 +1,8 @@
 import re
 from dataclasses import dataclass
 
+from core.word_categories import spoken_forms
+
 
 @dataclass(frozen=True)
 class Command:
@@ -11,6 +13,9 @@ class Command:
     target: int = 0  # número de estudiante (o posición de la etapa), cuando la acción lo necesita
     text: str = ""   # una palabra, cuando la acción lo necesita
     heard: str = ""  # vocabulario: lo que oyó un segundo reconocedor, sin lista
+    category: str = ""  # vocabulario: tipo de palabra (phrasal verb, noun...)
+    heard_category: str = ""  # vocabulario: tipo de lo que oyó el segundo reconocedor
+    options: tuple = ()  # vocabulario: lecturas posibles, como (frase, tipo)
 
 
 # Frases principales de la lista blanca.
@@ -166,7 +171,7 @@ def clean_vocabulary_word(text):
     return word if VOCABULARY_WORD.fullmatch(word) else ""
 
 
-def vocabulary_commands(words):
+def vocabulary_commands(words, categories=None):
     """Frases de vocabulario para las palabras dadas. Si no hay ninguna
     palabra, no hay frases."""
     clean = []
@@ -181,19 +186,44 @@ def vocabulary_commands(words):
 
     commands = dict(VOCABULARY_CONTROLS)
     for word in clean:
-        command = Command("vocabulary.show", text=word)
+        category = (categories or {}).get(word, "")
+        command = Command("vocabulary.show", text=word, category=category)
         commands[f"what's the meaning of {word}"] = command
         commands[f"what is the meaning of {word}"] = command
         commands[f"what does {word} mean"] = command
         commands[f"define {word}"] = command
+        if category:
+            # «phrasal verb pick up»: el tipo delante de la palabra
+            for spoken in spoken_forms(category):
+                commands[f"{spoken} {word}"] = command
     return commands
+
+
+_vocabulary_words = []
+_vocabulary_categories = {}
+
+
+def _rebuild_vocabulary():
+    global _vocabulary_commands
+    _vocabulary_commands = vocabulary_commands(
+        _vocabulary_words, _vocabulary_categories
+    )
 
 
 def set_vocabulary_words(words):
     """Se llama con las palabras que se pueden pedir por voz (las de la
     biblioteca y las de la lista de la clase). Sin palabras, no hay frases."""
-    global _vocabulary_commands
-    _vocabulary_commands = vocabulary_commands(list(words))
+    global _vocabulary_words
+    _vocabulary_words = list(words)
+    _rebuild_vocabulary()
+
+
+def set_vocabulary_categories(categories):
+    """El tipo de cada palabra que lo tiene ({palabra: tipo}). Con él se puede
+    pedir «phrasal verb pick up»."""
+    global _vocabulary_categories
+    _vocabulary_categories = dict(categories)
+    _rebuild_vocabulary()
 
 
 # ---------- elegir entre palabras parecidas (solo mientras hay opciones) ----------
@@ -377,6 +407,13 @@ VOCABULARY_HELP_PATTERNS = [
     "what does harbor mean, define harbor)",
     "con palabras que NO están en la lista solo vale «what's the meaning of …» "
     "(se entienden algo peor)",
+    "con el tipo delante: phrasal verb pick up  /  compound noun ice cream  /  "
+    "adjective crowded  (tipos: noun, verb, adjective, adverb, phrasal verb, "
+    "compound noun, expression; en la lista de la clase se escribe "
+    "«phrasal verb: pick up»)",
+    "frases nuevas (que no están en la lista): di el tipo y la frase, de hasta "
+    "4 palabras: phrasal verb come over  /  adjective crowded  (si hay duda "
+    "aparecen opciones)",
     "next word   /   previous word",
     "pause vocabulary   /   resume vocabulary",
     "hide definitions   /   show definitions",

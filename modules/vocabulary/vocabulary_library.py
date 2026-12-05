@@ -7,14 +7,15 @@ from datetime import datetime
 from pathlib import Path
 
 from core.settings import default_settings_path
+from core.word_categories import valid_category
 from modules.vocabulary.vocabulary_manager import VocabEntry, normalize
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif")
 
 COLUMNS = (
     "id, word, meaning, definition, example, image_file, provider, "
-    "image_ref, author, license_info, source_url, added_at"
+    "image_ref, author, license_info, source_url, added_at, category"
 )
 
 
@@ -38,6 +39,7 @@ class LibraryEntry:
     license_info: str
     source_url: str
     added_at: str
+    category: str = ""  # tipo de palabra (phrasal verb, noun...); vacío = ninguno
 
 
 def default_library_folder():
@@ -62,6 +64,7 @@ def _to_entry(row):
         row["id"], row["word"], row["meaning"], row["definition"],
         row["example"], row["image_file"], row["provider"], row["image_ref"],
         row["author"], row["license_info"], row["source_url"], row["added_at"],
+        row["category"],
     )
 
 
@@ -114,10 +117,17 @@ class VocabularyLibrary:
                 license_info TEXT NOT NULL DEFAULT '',
                 source_url TEXT NOT NULL DEFAULT '',
                 added_at TEXT NOT NULL,
+                category TEXT NOT NULL DEFAULT '',
                 UNIQUE (word_key, meaning_key)
             );
             """
         )
+        # Una biblioteca de la versión 1 todavía no tiene el tipo de palabra
+        columns = {row[1] for row in self._db.execute("PRAGMA table_info(entries)")}
+        if "category" not in columns:
+            self._db.execute(
+                "ALTER TABLE entries ADD COLUMN category TEXT NOT NULL DEFAULT ''"
+            )
         self._db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
     def close(self):
@@ -173,6 +183,16 @@ class VocabularyLibrary:
                 result.append(row["word"])
         return result
 
+    def categories(self):
+        """El tipo de cada palabra que lo tiene: {palabra: tipo}."""
+        rows = self._db.execute(
+            "SELECT word, category FROM entries WHERE category != '' ORDER BY id"
+        ).fetchall()
+        result = {}
+        for row in rows:
+            result.setdefault(normalize(row["word"]), row["category"])
+        return result
+
     # ---------- guardar y quitar ----------
 
     def save(
@@ -187,6 +207,7 @@ class VocabularyLibrary:
         author="",
         license_info="",
         source_url="",
+        category=None,
     ):
         """Guarda una palabra. Si ya existía (misma palabra y mismo sentido), la
         actualiza en lugar de duplicarla. Devuelve la entrada guardada."""
@@ -196,6 +217,10 @@ class VocabularyLibrary:
             raise LibraryError("La palabra no puede estar vacía.")
 
         existing = self.get(word, meaning)
+        if category is None:  # sin tipo nuevo: se conserva el que ya tenía
+            kind = existing.category if existing is not None else ""
+        else:
+            kind = valid_category(category)
         values = (
             _clean(definition), _clean(example), image_file, provider,
             str(image_ref), _clean(author), _clean(license_info), source_url,
@@ -205,18 +230,19 @@ class VocabularyLibrary:
                 cursor = self._db.execute(
                     "INSERT INTO entries (word, meaning, word_key, meaning_key, "
                     "definition, example, image_file, provider, image_ref, "
-                    "author, license_info, source_url, added_at) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "author, license_info, source_url, added_at, category) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (word, meaning, normalize(word), normalize(meaning),
-                     *values, _now()),
+                     *values, _now(), kind),
                 )
                 entry_id = cursor.lastrowid
             else:
                 self._db.execute(
                     "UPDATE entries SET word = ?, meaning = ?, definition = ?, "
                     "example = ?, image_file = ?, provider = ?, image_ref = ?, "
-                    "author = ?, license_info = ?, source_url = ? WHERE id = ?",
-                    (word, meaning, *values, existing.id),
+                    "author = ?, license_info = ?, source_url = ?, category = ? "
+                    "WHERE id = ?",
+                    (word, meaning, *values, kind, existing.id),
                 )
                 entry_id = existing.id
 

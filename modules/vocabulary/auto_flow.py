@@ -103,7 +103,7 @@ class AutoWordFlow:
         found = self.library.find(word)
         return found[0] if found else None
 
-    def show_word(self, word, meaning=""):
+    def show_word(self, word, meaning="", category=""):
         """Muestra una palabra. Devuelve el texto para el profesor; si la
         palabra es nueva, lo demás ocurre en segundo plano y se avisa con
         on_status."""
@@ -121,7 +121,10 @@ class AutoWordFlow:
 
         token = self._begin()
         self._run(
-            lambda: build_card(word, meaning, self._search, self._define, self._fetch),
+            lambda: build_card(
+                word, meaning, self._search, self._define, self._fetch,
+                category=category,
+            ),
             lambda card, error: self._on_card(token, card, error),
         )
         return f"Buscando «{word}»..."
@@ -271,6 +274,7 @@ class AutoWordFlow:
             candidates=candidates,
             index=index,
             saved_before=True,
+            category=entry.category,
         )
         return next_image(card, self._fetch)
 

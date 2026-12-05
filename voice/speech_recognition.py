@@ -6,16 +6,13 @@ from dataclasses import replace
 import sounddevice as sd
 from vosk import KaldiRecognizer, Model, SetLogLevel
 
-from core.command_processor import parse_command, vosk_grammar
+from core.command_processor import Command, parse_command, vosk_grammar
 from core.paths import app_dir
-from modules.vocabulary.open_words import (
-    extract_heard_word,
-    extract_open_word,
-    open_word_command,
-)
+from modules.vocabulary.open_words import parse_phrase, phrase_options
 from voice.microphone import BLOCK_SIZE, SAMPLE_RATE, MicrophoneError
 
 MODEL_PATH = str(app_dir() / "models" / "vosk-model-small-en-us-0.15")
+MAX_ALTERNATIVES = 5  # lecturas posibles que se piden al reconocedor sin lista
 
 class SpeechRecognitionError(Exception):
     """Error al cargar o usar el reconocimiento de voz."""
@@ -41,38 +38,51 @@ class CommandRecognizer:
         except Exception:
             return True  # ante la duda, la palabra no se descarta
 
+    def _transcripts(self, audio):
+        """Las mejores lecturas del audio con un reconocedor SIN lista (la
+        primera es la mejor). Nunca lanza errores: si algo falla, devuelve []."""
+        try:
+            recognizer = KaldiRecognizer(self._model, SAMPLE_RATE)
+            recognizer.SetMaxAlternatives(MAX_ALTERNATIVES)
+            recognizer.AcceptWaveform(audio)
+            data = json.loads(recognizer.FinalResult())
+        except Exception:
+            return []
+        alternatives = data.get("alternatives")
+        if alternatives:
+            texts = [str(item.get("text", "")) for item in alternatives]
+        else:
+            texts = [str(data.get("text", ""))]
+        return [text for text in texts if text.strip()]
+
     def _open_word(self, audio):
         """Segundo intento, solo cuando la lista cerrada no entendió ningún
         comando: el mismo audio pasa por un reconocedor sin lista. Si el
-        profesor preguntó «what's the meaning of X» con una palabra que no
-        estaba en la lista, se devuelve esa palabra como un comando.
+        profesor pidió una palabra o frase que no estaba en la lista («what's
+        the meaning of X» o «phrasal verb come over»), se devuelve como un
+        comando con las lecturas posibles, para poder elegir.
 
-        Devuelve (texto oído, Command), o ("", None) si no hay nada. Nunca
-        lanza errores: si algo falla, queda el resultado de siempre."""
-        try:
-            recognizer = KaldiRecognizer(self._model, SAMPLE_RATE)
-            recognizer.AcceptWaveform(audio)
-            heard = json.loads(recognizer.FinalResult())["text"]
-        except Exception:
+        Devuelve (texto oído, Command), o ("", None) si no hay nada."""
+        texts = self._transcripts(audio)
+        options = phrase_options(texts)
+        if not options:
             return "", None
-        word = extract_open_word(heard)
-        if not word:
-            return "", None
-        return heard, open_word_command(word)
+        phrase, category = options[0]
+        command = Command(
+            "vocabulary.show", text=phrase, category=category,
+            options=tuple(options),
+        )
+        return texts[0], command
 
     def _heard_word(self, audio):
         """Segunda opinión: el mismo audio pasa por un reconocedor sin lista y,
-        si la frase pedía una palabra, se devuelve esa palabra. La lista cerrada
-        siempre "pega" lo que oye a una frase que conoce; este reconocedor no.
-        Si difieren, el profesor puede elegir. Nunca lanza errores: si algo
-        falla, devuelve ''."""
-        try:
-            recognizer = KaldiRecognizer(self._model, SAMPLE_RATE)
-            recognizer.AcceptWaveform(audio)
-            heard = json.loads(recognizer.FinalResult())["text"]
-        except Exception:
-            return ""
-        return extract_heard_word(heard)
+        si pedía una palabra o frase, se devuelve (frase, tipo). La lista
+        cerrada siempre "pega" lo que oye a una frase que conoce; este
+        reconocedor no. Si difieren, el profesor puede elegir. Si no hay nada,
+        devuelve ('', '')."""
+        texts = self._transcripts(audio)
+        parsed = parse_phrase(texts[0], loose=True) if texts else None
+        return parsed if parsed is not None else ("", "")
 
     def listen_once(self, device_index, timeout=5.0, grammar=None):
         """Escucha un comando. Devuelve (texto, Command o None).
@@ -128,14 +138,16 @@ class CommandRecognizer:
             stream.close()
 
         command = parse_command(text)
-        if command is None and text and grammar is None:
+        if command is None and audio and grammar is None:
             # La lista cerrada oyó algo pero no era un comando: puede ser una
             # pregunta por una palabra que no está en la lista
             open_text, open_command = self._open_word(bytes(audio))
             if open_command is not None:
                 return open_text, open_command
         if command is not None and command.action == "vocabulary.show":
-            heard = self._heard_word(bytes(audio))
+            heard, heard_category = self._heard_word(bytes(audio))
             if heard:
-                command = replace(command, heard=heard)
+                command = replace(
+                    command, heard=heard, heard_category=heard_category
+                )
         return text, command

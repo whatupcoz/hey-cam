@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from core.settings import default_settings_path
+from core.word_categories import context_hint
 
 # El modelo puede cambiar con el tiempo: si Google lo retira, solo hay que
 # cambiar este nombre
@@ -91,13 +92,16 @@ def clean_term(text, limit=MAX_TERM_LENGTH):
     return " ".join(cleaned.split())[:limit].strip()
 
 
-def build_request(word, meaning="", model=MODEL):
+def build_request(word, meaning="", model=MODEL, category=""):
     """La dirección y el cuerpo de la petición. La clave NO va aquí: se envía
     en un encabezado."""
     prompt = f"{INSTRUCTIONS}\n\nWord: {clean_term(word)}"
     meaning = clean_term(meaning)
     if meaning:
         prompt += f"\nMeaning or context: {meaning}"
+    hint = context_hint(category)
+    if hint:
+        prompt += f"\nType: {hint}"
     body = {
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {
@@ -171,7 +175,7 @@ class GeminiProvider:
         self._opener = opener if opener is not None else urllib.request.urlopen
         self._model = model
 
-    def define(self, word, meaning=""):
+    def define(self, word, meaning="", category=""):
         """Devuelve una Definition o lanza DefinitionError. Es una llamada
         lenta: la interfaz debe hacerla en un hilo aparte."""
         if not clean_term(word):
@@ -181,7 +185,7 @@ class GeminiProvider:
             raise DefinitionError(
                 "Falta la clave de Gemini. Pégala en el panel de vocabulario."
             )
-        url, body = build_request(word, meaning, self._model)
+        url, body = build_request(word, meaning, self._model, category)
         return parse_response(self._post(url, body, key))
 
     def _post(self, url, body, key):

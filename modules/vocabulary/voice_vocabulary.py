@@ -1,4 +1,5 @@
-from modules.vocabulary.class_words import parse_class_words, voice_words
+from core.command_processor import clean_vocabulary_word
+from modules.vocabulary.class_words import parse_class_entries, voice_words
 
 LIST_LIMIT = 12  # cuántas palabras se muestran en un aviso antes de decir "y N más"
 
@@ -21,13 +22,27 @@ class VoiceVocabulary:
     knows(): la función que dice si el modelo de voz conoce una palabra, o None
         si el modelo todavía no cargó (entonces no se descarta ninguna)
     apply(palabras): recibe las palabras que se pueden pedir por voz
+    library_categories(): {palabra: tipo} de la biblioteca (opcional)
+    apply_categories({palabra: tipo}): recibe el tipo de las palabras que lo
+        tienen, para poder pedirlas con el tipo delante (opcional)
     """
 
-    def __init__(self, store, library_words, knows, apply):
+    def __init__(
+        self,
+        store,
+        library_words,
+        knows,
+        apply,
+        library_categories=None,
+        apply_categories=None,
+    ):
         self._store = store
         self._library_words = library_words
         self._knows = knows
         self._apply = apply
+        self._library_categories = library_categories
+        self._apply_categories = apply_categories
+        self.categories = {}
         self.usable = []
         self.unknown = []
         self.rejected = []
@@ -35,14 +50,33 @@ class VoiceVocabulary:
 
     def refresh(self):
         """Vuelve a calcular las palabras y las entrega. Devuelve el resumen."""
-        class_words, self.rejected = parse_class_words(self._store.load())
+        entries, self.rejected = parse_class_entries(self._store.load())
+        class_words = [word for word, _ in entries]
         knows = self._knows()
         self.model_ready = knows is not None
         self.usable, self.unknown = voice_words(
             class_words, self._library_words(), knows
         )
+        # El tipo de la lista de la clase manda sobre el de la biblioteca
+        categories = {}
+        if self._library_categories is not None:
+            for word, category in self._library_categories().items():
+                cleaned = clean_vocabulary_word(word)
+                if cleaned and category:
+                    categories[cleaned] = category
+        for word, category in entries:
+            if category:
+                categories[word] = category
+        known = set(self.usable)
+        self.categories = {w: c for w, c in categories.items() if w in known}
+        if self._apply_categories is not None:
+            self._apply_categories(self.categories)
         self._apply(self.usable)
         return self.summary()
+
+    def category_of(self, word):
+        """El tipo de una palabra ('' si no tiene)."""
+        return self.categories.get(clean_vocabulary_word(word), "")
 
     def save_class_text(self, text):
         """Guarda el texto de la lista de la clase y vuelve a calcular. Si no se
@@ -80,4 +114,10 @@ class VoiceVocabulary:
                 "Entradas que no sirven (solo letras, sin números ni acentos): "
                 + _listing(self.rejected)
             )
+            if any(":" in item for item in self.rejected):
+                lines.append(
+                    "El tipo va antes de los dos puntos y debe ser uno de: "
+                    "noun, verb, adjective, adverb, phrasal verb, compound noun, "
+                    "expression (por ejemplo «phrasal verb: pick up»)."
+                )
         return "\n".join(lines)

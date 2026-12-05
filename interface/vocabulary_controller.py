@@ -3,7 +3,11 @@ import logging
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QMessageBox
 
-from core.command_processor import set_choice_count, set_vocabulary_words
+from core.command_processor import (
+    set_choice_count,
+    set_vocabulary_categories,
+    set_vocabulary_words,
+)
 from interface.background_task import run_in_background
 from interface.vocabulary_display import VocabularyDisplay, default_ambient_position
 from interface.vocabulary_panel import VocabularyPanel
@@ -24,6 +28,7 @@ from modules.vocabulary.image_search import fetch_image, search_with_previews
 from modules.vocabulary.pixabay_key import KeyStore
 from modules.vocabulary.pixabay_provider import PixabayProvider
 from modules.vocabulary.vocabulary_library import LibraryError, VocabularyLibrary
+from modules.vocabulary.phrase_choice import phrase_choices
 from modules.vocabulary.voice_vocabulary import VoiceVocabulary
 
 log = logging.getLogger(__name__)
@@ -74,6 +79,7 @@ class VocabularyController:
         self._presenting = True  # lo decide AppController (ajustes y pantalla despejada)
         self._choice = None      # opciones de palabras parecidas esperando respuesta
         self._choice_timer = None
+        self._choice_categories = {}  # frase -> tipo, de las opciones a la vista
 
     # ---------- piezas que se crean cuando se necesitan ----------
 
@@ -105,6 +111,8 @@ class VocabularyController:
             lambda: [entry.word for entry in self.library.all_entries()],
             self._knows,
             set_vocabulary_words,
+            library_categories=lambda: self.library.categories(),
+            apply_categories=set_vocabulary_categories,
         )
 
     def _ensure(self):
@@ -216,11 +224,17 @@ class VocabularyController:
         if action == "vocabulary.show":
             if not self._ensure():
                 return NO_LIBRARY
-            options = self._options_for(command.text, command.heard)
-            if options:
-                return self._open_choice(options)
+            text = command.text
+            category = command.category or self._category_of(text)
+            # Las frases de varias palabras salen de tu lista: no se confunden
+            # con otras palabras, así que no piden confirmación
+            pairs = phrase_choices(command, self._category_of, self._options_for)
+            if pairs:
+                return self._open_choice(
+                    [phrase for phrase, _ in pairs], dict(pairs)
+                )
             self._close_choice()  # una palabra nueva reemplaza a las opciones
-            return self._say(self.flow.show_word(command.text))
+            return self._say(self.flow.show_word(text, "", category))
 
         # Los demás comandos actúan sobre lo que ya está en la clase
         if self.display is None or not self.display.session.words():
@@ -262,6 +276,10 @@ class VocabularyController:
 
     # ---------- palabras parecidas ----------
 
+    def _category_of(self, word):
+        """El tipo de una palabra de la lista o de la biblioteca ('' si no tiene)."""
+        return self.voice.category_of(word) if self.voice is not None else ""
+
     def _get_confirmation(self):
         return valid_sensitivity(self._settings.get("vocabulary_confirmation"))
 
@@ -289,8 +307,9 @@ class VocabularyController:
             log.exception("No se pudieron calcular las palabras parecidas")
             return []
 
-    def _open_choice(self, options):
+    def _open_choice(self, options, categories=None):
         self._close_choice()
+        self._choice_categories = dict(categories or {})
         self._choice = ChoiceState(tuple(options))
         set_choice_count(len(options))
         if self.display is not None:
@@ -308,6 +327,7 @@ class VocabularyController:
             self._choice_timer.stop()
             self._choice_timer = None
         self._choice = None
+        self._choice_categories = {}
         set_choice_count(0)
         if self.display is not None:
             self.display.hide_choices()
@@ -325,8 +345,9 @@ class VocabularyController:
         word = state.pick(number)
         if not word:
             return "Esa opción no existe."
+        category = self._choice_categories.get(word) or self._category_of(word)
         self._close_choice()
-        return self._say(self.flow.show_word(word))
+        return self._say(self.flow.show_word(word, "", category))
 
     def _cancel_choice(self):
         if self._choice is None:
