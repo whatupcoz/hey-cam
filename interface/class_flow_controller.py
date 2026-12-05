@@ -19,7 +19,7 @@ from core.class_flow_view import build_bar_view
 from core.class_session import ClassSession, SessionError
 from core.command_processor import set_classflow_stages, spoken_stage_name
 from interface.class_flow_bar import ClassFlowBar
-from interface.class_setup_window import ClassSetupWindow
+from interface.class_setup_view import ClassSetupView
 
 REFRESH_MS = 250        # la barra solo se repinta cuando algo cambia
 FINISHED_HOLD_MS = 8000  # cuanto se ve "Class finished" antes de ocultarse
@@ -45,6 +45,8 @@ class ClassFlowController:
         self._presenting = False  # la barra no se proyecta por defecto
         self.on_view = None  # funcion(vista, filas, fraccion) para el panel
         self.on_start = None  # funcion() cada vez que empieza una clase
+        self.host_setup = None  # funcion(vista): la pagina del panel la aloja
+        self.show_setup = None  # funcion(): muestra la preparacion en el panel
 
         self._timer = QTimer(parent)
         self._timer.setInterval(REFRESH_MS)
@@ -74,9 +76,13 @@ class ClassFlowController:
         if store is None:
             return False
         if self.setup is None:
-            self.setup = ClassSetupWindow(store)
+            self.setup = ClassSetupView(store)
             self.setup.on_start = self.start_class
-        self.setup.show_window()
+            if self.host_setup is not None:
+                self.host_setup(self.setup)
+        self.setup.load()
+        if self.show_setup is not None:
+            self.show_setup()
         return True
 
     # ---------- la clase ----------
@@ -279,7 +285,6 @@ class ClassFlowController:
         if self.bar is not None:
             self.bar.set_view(None)
             self.bar.close()
-        if self.setup is not None:
-            self.setup.close()
+        self.setup = None  # es hija del panel: se cierra con él
         self.session = None
         self._voice_widget = None

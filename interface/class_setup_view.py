@@ -1,10 +1,11 @@
-"""Ventana de preparacion de clase (privada, en la pantalla del docente).
+"""Preparacion de clase, dentro de la pagina Class Flow del panel del profesor.
 
-Se abre antes de empezar: pasar lista, revisar el plan de etapas y pulsar
-"Iniciar clase". Todo el texto es para el docente (espanol). La asistencia
-se guarda al momento en el mismo registro del dia que usa el panel de
-grupos, asi que los ausentes ya no entran en los grupos de hoy.
-La logica de edicion vive en core.plan_editor; aqui solo hay ventana.
+Antes de empezar: pasar lista, revisar el plan de etapas y pulsar "Empezar
+clase". Todo el texto es para el docente (espanol). La asistencia se guarda al
+momento en el mismo registro del dia que usa el panel de grupos, asi que los
+ausentes ya no entran en los grupos de hoy. El contenido se desplaza con
+scroll y los botones de abajo quedan siempre a la vista.
+La logica de edicion vive en core.plan_editor; aqui solo hay pantalla.
 """
 
 from datetime import date
@@ -43,10 +44,9 @@ from core.plan_editor import (
 )
 from core.tracker_store import TrackerError
 from interface import theme
-from interface.screens import private_screen
 
 STYLE = f"""
-QWidget#classSetup {{ background-color: {theme.CREAM}; }}
+QWidget#classSetup {{ background-color: {theme.CREAM}; border-radius: 18px; }}
 QWidget#setupBody {{ background: transparent; }}
 QLabel {{ color: {theme.NAVY}; font-size: 13px; }}
 QLabel#title {{ font-size: 18px; font-weight: bold; }}
@@ -78,6 +78,7 @@ QPushButton#primary {{
 }}
 QPushButton#primary:hover {{ background-color: {theme.TEAL_HOVER}; }}
 QPushButton#primary:disabled {{ background-color: {theme.TEAL_DISABLED}; }}
+QPushButton#primary {{ padding: 11px 28px; font-size: 15px; }}
 QPushButton#tiny {{ padding: 4px 0px; min-width: 26px; max-width: 26px; }}
 QScrollArea {{ border: none; background: transparent; }}
 """
@@ -94,23 +95,20 @@ def _label(text, name=None, wrap=False):
     return label
 
 
-class ClassSetupWindow(QWidget):
+class ClassSetupView(QWidget):
     def __init__(self, store):
         super().__init__()
         self.store = store
         self.class_id = None
         self.plan = default_plan()
-        self.on_start = None   # funcion(plan) al pulsar "Iniciar clase"
-        self.on_skip = None    # funcion() al pulsar "Saltar"
+        self.on_start = None   # funcion(plan) al pulsar "Empezar clase"
+        self.on_cancel = None  # funcion() al pulsar "Cancelar"
         self._present = {}     # numero -> casilla de presente
         self._rows = []        # una entrada por etapa, con sus controles
-        self._placed = False
 
         self.setObjectName("classSetup")
         self.setAttribute(Qt.WA_StyledBackground, True)
-        self.setWindowTitle("Hey Cam - Preparar la clase (privado)")
         self.setStyleSheet(STYLE)
-        self.resize(720, 820)
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(16, 14, 16, 14)
@@ -182,32 +180,20 @@ class ClassSetupWindow(QWidget):
         outer.addWidget(self.status_label)
 
         buttons = QHBoxLayout()
-        skip_button = QPushButton("Saltar")
-        skip_button.clicked.connect(lambda checked=False: self._skip())
-        buttons.addWidget(skip_button)
+        cancel_button = QPushButton("Cancelar")
+        cancel_button.clicked.connect(lambda checked=False: self._cancel())
+        buttons.addWidget(cancel_button)
         buttons.addStretch()
-        self.start_button = QPushButton("Iniciar clase")
+        self.start_button = QPushButton("Empezar clase")
         self.start_button.setObjectName("primary")
         self.start_button.clicked.connect(lambda checked=False: self._start())
         buttons.addWidget(self.start_button)
         outer.addLayout(buttons)
 
-    # ---------- mostrar ----------
+    # ---------- cargar ----------
 
-    def show_window(self):
-        self._load()
-        if not self._placed:
-            area = private_screen().availableGeometry()
-            self.move(
-                area.center().x() - self.width() // 2,
-                area.center().y() - self.height() // 2,
-            )
-            self._placed = True
-        self.show()
-        self.raise_()
-        self.activateWindow()
-
-    def _load(self):
+    def load(self):
+        """Lee otra vez el grupo activo, la asistencia y el plan guardado."""
         self.class_id = self.store.active_class_id()
         self.plan = load_plan(self.store.load_class_plan())
         today = f"{date.today():%d/%m/%Y}"
@@ -447,17 +433,15 @@ class ClassSetupWindow(QWidget):
 
     def _start(self):
         if self.plan.problems():
-            self._say("⚠ Corrige los avisos del plan antes de iniciar.")
+            self._say("⚠ Corrige los avisos del plan antes de empezar.")
             return
         try:
             self.store.save_class_plan(self.plan.to_dict())
         except Exception as error:  # la clase no debe depender de guardar
             self._say(f"⚠ No se pudo guardar el plan: {error}")
-        self.hide()
         if self.on_start is not None:
             self.on_start(self.plan)
 
-    def _skip(self):
-        self.hide()
-        if self.on_skip is not None:
-            self.on_skip()
+    def _cancel(self):
+        if self.on_cancel is not None:
+            self.on_cancel()

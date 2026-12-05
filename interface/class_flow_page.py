@@ -29,13 +29,26 @@ class ClassFlowPage(QWidget):
         self.on_action = None   # funcion(nombre): pause, skip, end, setup
         self.on_show_toggle = None  # funcion(): cambiar "mostrar a estudiantes"
         self._last = None
+        self._setup_open = False  # la preparacion de la clase esta a la vista
+        self.setup_view = None
 
         column = QVBoxLayout(self)
+        self._column = column
         column.setContentsMargins(36, 32, 36, 32)
         column.setSpacing(14)
         title = QLabel("Class Flow")
         title.setObjectName("pageTitle")
         column.addWidget(title)
+
+        # Lo que ven los estudiantes (el mismo ajuste de Display Settings)
+        self.show_button = QPushButton()
+        self.show_button.setObjectName("toggle")
+        self.show_button.setCheckable(True)
+        self.show_button.setFixedWidth(260)
+        self.show_button.setCursor(Qt.PointingHandCursor)
+        self.show_button.clicked.connect(self._on_show_clicked)
+        column.addWidget(self.show_button, 0, Qt.AlignLeft)
+        self.set_shown(False)
 
         # Sin clase en marcha
         self.idle_box = QWidget()
@@ -84,15 +97,10 @@ class ClassFlowPage(QWidget):
         active.addLayout(buttons)
         column.addWidget(self.active_box)
 
-        # Lo que ven los estudiantes (el mismo ajuste de Display Settings)
-        self.show_button = QPushButton()
-        self.show_button.setObjectName("toggle")
-        self.show_button.setCheckable(True)
-        self.show_button.setFixedWidth(260)
-        self.show_button.setCursor(Qt.PointingHandCursor)
-        self.show_button.clicked.connect(self._on_show_clicked)
-        column.addWidget(self.show_button, 0, Qt.AlignLeft)
-        self.set_shown(False)
+        # Preparacion de la clase: la aloja el panel la primera vez que hace falta
+        self.setup_host = QVBoxLayout()
+        self.setup_host.setContentsMargins(0, 0, 0, 0)
+        column.addLayout(self.setup_host)
 
         column.addStretch(1)
         self.set_class(None, (), 0.0)
@@ -122,6 +130,33 @@ class ClassFlowPage(QWidget):
             "Estudiantes: ven la barra" if shown else "Estudiantes: no la ven"
         )
 
+    def host_setup(self, view):
+        """Aloja la preparacion de la clase en la pagina (una sola vez)."""
+        if self.setup_view is not None:
+            return
+        self.setup_view = view
+        view.on_cancel = lambda: self.show_setup(False)
+        self.setup_host.addWidget(view)
+        self._update_boxes()
+
+    def show_setup(self, show):
+        """Muestra u oculta la preparacion de la clase en lugar del estado
+        'sin clase'. Con una clase en marcha no se muestra."""
+        self._setup_open = bool(show)
+        self._update_boxes()
+
+    def _update_boxes(self):
+        running = self._last is not None and self._last[0] is not None
+        setup_visible = (
+            self._setup_open and not running and self.setup_view is not None
+        )
+        self.idle_box.setVisible(not running and not setup_visible)
+        self.active_box.setVisible(running)
+        if self.setup_view is not None:
+            self.setup_view.setVisible(setup_visible)
+        # La preparacion ocupa todo el alto que sobra, con sus botones abajo
+        self._column.setStretchFactor(self.setup_host, 100 if setup_visible else 0)
+
     def set_class(self, view, rows, fraction):
         """Muestra la clase en marcha; view None = no hay clase."""
         state = (view, rows, fraction)
@@ -129,8 +164,9 @@ class ClassFlowPage(QWidget):
             return
         self._last = state
         running = view is not None
-        self.idle_box.setVisible(not running)
-        self.active_box.setVisible(running)
+        if running:
+            self._setup_open = False  # la clase empezo: la preparacion ya cumplio
+        self._update_boxes()
         if not running:
             return
 

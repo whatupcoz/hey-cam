@@ -553,6 +553,15 @@ class TeacherPanel(QWidget):
         widget.show()
         self._vocabulary_hosted = True
 
+    def host_class_setup(self, view):
+        """Aloja la preparacion de la clase en la pagina Class Flow."""
+        self.class_page.host_setup(view)
+
+    def show_class_setup(self):
+        """Abre el panel en Class Flow, en la vista de preparacion."""
+        self.class_page.show_setup(True)
+        self.show_page("classflow")
+
     def set_class_flow(self, view, rows, fraction):
         """La clase en marcha (view None = no hay clase)."""
         self.class_page.set_class(view, rows, fraction)

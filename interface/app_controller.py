@@ -86,6 +86,8 @@ class AppController(QWidget):
         self.teacher_panel.on_page_shown = self._on_page_shown
         self.teacher_panel.set_help_html(build_help_html(WAKE_PHRASE))
         self.classflow.on_view = self.teacher_panel.set_class_flow
+        self.classflow.host_setup = self.teacher_panel.host_class_setup
+        self.classflow.show_setup = self.teacher_panel.show_class_setup
         self._show_timer = self.settings.get("show_timer_to_students")
         self.teacher_panel.set_display_options(
             {
