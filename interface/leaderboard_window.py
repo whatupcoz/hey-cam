@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.ranking import medal, rank_students
+from interface.backdrop import Backdrop
 from interface.screens import classroom_screen
 from interface import theme
 
@@ -134,6 +135,10 @@ class LeaderboardWindow(QWidget):
         self._students = []
         self._placed = False
 
+        # La foto difuminada que se ve detrás del marcador
+        self._backdrop = Backdrop()
+        self._backdrop.on_clicked = self.hide
+
         self.setObjectName("board")
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.setAttribute(Qt.WA_ShowWithoutActivating, True)
@@ -183,6 +188,7 @@ class LeaderboardWindow(QWidget):
             self._placed = True
 
         self.set_data(title, students)
+        self._backdrop.show_over(exclude=(self,))
         self.show()
         self.raise_()
 
@@ -264,6 +270,14 @@ class LeaderboardWindow(QWidget):
         freezes.setMinimumWidth(int(size * 3.0))
         layout.addWidget(freezes)
         return frame
+
+    def hideEvent(self, event):
+        self._backdrop.hide()
+        super().hideEvent(event)
+
+    def closeEvent(self, event):
+        self._backdrop.hide()
+        super().closeEvent(event)
 
     def paintEvent(self, event):
         painter = QPainter(self)

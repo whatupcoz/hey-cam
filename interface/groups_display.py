@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
 
 from core.group_timeline import CardState, Timeline
 from core.text_fit import fit_text_size, line_spacing, title_size
+from interface.backdrop import Backdrop
 from interface.screens import classroom_screen
 
 FRAME_MS = 16  # unos 60 cuadros por segundo
@@ -95,6 +96,10 @@ class GroupsDisplay(QWidget):
         self._spacing = 4
         self._size = (0, 0)
 
+        # La foto difuminada que se ve detrás de los equipos
+        self._backdrop = Backdrop()
+        self._backdrop.on_clicked = self.hide
+
         self._timer = QTimer(self)
         self._timer.setInterval(FRAME_MS)
         self._timer.timeout.connect(self._tick)
@@ -142,6 +147,7 @@ class GroupsDisplay(QWidget):
         else:
             self._build(groups, width, height)
 
+        self._backdrop.show_over(exclude=(self,))
         self.show()
         self.raise_()
         if animate and self._cards:
@@ -300,7 +306,12 @@ class GroupsDisplay(QWidget):
 
     def hideEvent(self, event):
         self._stop_animation()
+        self._backdrop.hide()
         super().hideEvent(event)
+
+    def closeEvent(self, event):
+        self._backdrop.hide()
+        super().closeEvent(event)
 
     def mousePressEvent(self, event):
         if self._start is not None:

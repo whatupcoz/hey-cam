@@ -15,6 +15,7 @@ from PySide6.QtWidgets import QWidget
 
 from core.placement import inside, settle, top_right
 from core.word_grid import CELL_H, CELL_W, best_grid, cell_rects, show_details
+from interface.backdrop import Backdrop
 from interface.screens import classroom_area, classroom_screen
 from modules.vocabulary.vocabulary_manager import IDLE, SPOTLIGHT, VocabularySession
 from modules.vocabulary.vocabulary_timeline import (
@@ -500,6 +501,8 @@ class WordListCard(QWidget):
     def __init__(self):
         super().__init__()
         self._pixmap = None
+        # La foto difuminada detrás de la lista; los clics la atraviesan
+        self._backdrop = Backdrop(click_through=True)
         self.setAttribute(Qt.WA_ShowWithoutActivating, True)
         self.setAttribute(Qt.WA_TranslucentBackground, True)
         self.setWindowTitle("Hey Cam - Word list")
@@ -522,9 +525,18 @@ class WordListCard(QWidget):
             width,
             height,
         )
+        self._backdrop.show_over(exclude=(self,))
         self.show()
         self.raise_()
         self.update()
+
+    def hideEvent(self, event):
+        self._backdrop.hide()
+        super().hideEvent(event)
+
+    def closeEvent(self, event):
+        self._backdrop.hide()
+        super().closeEvent(event)
 
     def paintEvent(self, event):
         if self._pixmap is None:
