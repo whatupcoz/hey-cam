@@ -64,6 +64,7 @@ class VocabularyController:
         self.flow = None
         self.voice = None
         self._pending_folder = None
+        self._presenting = True  # lo decide AppController (ajustes y pantalla despejada)
 
     # ---------- piezas que se crean cuando se necesitan ----------
 
@@ -110,9 +111,7 @@ class VocabularyController:
         if saved:
             self.display.set_ambient_position(saved["cx"], saved["top"])
         self.display.on_ambient_moved = self._remember_position
-        self.display.set_presenting(
-            self._settings.get("show_vocabulary_to_students")
-        )
+        self.display.set_presenting(self._presenting)
 
         # Las claves viven en archivos del computador (o en variables de
         # entorno): nunca en el código ni en Git
@@ -245,6 +244,7 @@ class VocabularyController:
 
     def set_presenting(self, presenting):
         """Muestra u oculta el vocabulario en la pantalla de los estudiantes."""
+        self._presenting = bool(presenting)
         if self.display is not None:
             self.display.set_presenting(presenting)
 

@@ -120,6 +120,39 @@ class WindowCommandTests(unittest.TestCase):
         self.assertEqual(parse_command("show controls"), Command("window.full"))
 
 
+class ClearScreenCommandTests(unittest.TestCase):
+    def test_clear_and_restore_the_screen(self):
+        self.assertEqual(parse_command("clear the screen"), Command("window.clear"))
+        self.assertEqual(
+            parse_command("Restore  the SCREEN"), Command("window.restore")
+        )
+
+    def test_they_are_always_in_the_grammar(self):
+        grammar = vosk_grammar()
+        self.assertIn("clear the screen", grammar)
+        self.assertIn("restore the screen", grammar)
+
+    def test_near_misses_are_not_commands(self):
+        for phrase in (
+            "clear screen",
+            "restore screen",
+            "clear the board",
+            "please clear the screen",
+            "clear the screen now",
+            "show the screen",
+        ):
+            self.assertIsNone(parse_command(phrase), phrase)
+
+    def test_they_are_different_from_hide_and_show_controls(self):
+        self.assertNotEqual(parse_command("clear the screen"), parse_command("hide controls"))
+        self.assertNotEqual(parse_command("restore the screen"), parse_command("show controls"))
+
+    def test_the_help_lists_them_in_their_own_group(self):
+        groups = dict(command_help())
+        title = next(t for t in groups if t.startswith("Despejar"))
+        self.assertEqual(groups[title], ["clear the screen", "restore the screen"])
+
+
 class AliasTests(unittest.TestCase):
     def test_short_forms_do_the_same_as_the_full_phrase(self):
         for alias, target in ALIASES.items():

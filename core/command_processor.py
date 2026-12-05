@@ -40,6 +40,8 @@ CANONICAL = {
     "hide timer": Command("window.hide"),
     "hide controls": Command("window.compact"),
     "show controls": Command("window.full"),
+    "clear the screen": Command("window.clear"),
+    "restore the screen": Command("window.restore"),
     "show tracker": Command("tracker.show"),
     "hide tracker": Command("tracker.hide"),
     "display leaderboard": Command("tracker.board_show"),
@@ -293,6 +295,10 @@ HELP_GROUPS = [
     (
         "Mostrar u ocultar la ventana",
         ("window.show", "window.hide", "window.compact", "window.full"),
+    ),
+    (
+        "Despejar la pantalla de los estudiantes (el timer en marcha se queda)",
+        ("window.clear", "window.restore"),
     ),
     (
         "Seguimiento: abrir y mostrar el marcador",

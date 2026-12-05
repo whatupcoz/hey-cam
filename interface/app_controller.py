@@ -30,6 +30,8 @@ class AppController(QWidget):
     def __init__(self, settings):
         super().__init__()
         self.settings = settings
+        self._cleared = False       # pantalla despejada con la voz (clear the screen)
+        self._cleared_seen = None
         self.tracker = TrackerController(self)
         self.tracker.on_groups_attention = (
             lambda: self.teacher_panel.show_page("grouping")
@@ -46,7 +48,7 @@ class AppController(QWidget):
         self.voice_widget.router.register("window", self.handle_window_command)
         self.voice_widget.router.register("tracker", self.tracker.handle_command)
         self.voice_widget.router.register("groups", self.tracker.handle_groups_command)
-        self.voice_widget.router.register("vocabulary", self.vocabulary.handle_command)
+        self.voice_widget.router.register("vocabulary", self.handle_vocabulary_command)
         self.voice_widget.router.register("classflow", self.classflow.handle_command)
         self.vocabulary.attach_voice(self.voice_widget)
         self.classflow.attach_voice(self.voice_widget)
@@ -95,12 +97,7 @@ class AppController(QWidget):
             }
         )
         self.teacher_panel.on_display_changed = self._on_display_changed
-        self.vocabulary.set_presenting(
-            self.settings.get("show_vocabulary_to_students")
-        )
-        self.classflow.set_presenting(
-            self.settings.get("show_class_flow_to_students")
-        )
+        self._apply_presenting()
         self.badge.on_click = self.teacher_panel.toggle
         self.pill_mode = pb.TimerPillMode()
         self._pill_duration = self.timer_widget.timer.duration
@@ -169,8 +166,10 @@ class AppController(QWidget):
         self.badge.setWindowOpacity(1.0 - t)
         if (t > 0.0) != self.pill_bar.isVisible():
             self.pill_bar.setVisible(t > 0.0)
-        if (t < 1.0) != self.badge.isVisible():
-            self.badge.setVisible(t < 1.0)
+        # Con la pantalla despejada la insignia no vuelve; el timer sí se ve
+        badge_visible = t < 1.0 and not self._cleared
+        if badge_visible != self.badge.isVisible():
+            self.badge.setVisible(badge_visible)
 
     def _on_display_changed(self, key, value):
         """Display Settings: qué ven los estudiantes. Se recuerda."""
@@ -178,10 +177,54 @@ class AppController(QWidget):
         self.settings.save()
         if key == "show_timer_to_students":
             self._show_timer = value
-        elif key == "show_vocabulary_to_students":
-            self.vocabulary.set_presenting(value)
-        elif key == "show_class_flow_to_students":
-            self.classflow.set_presenting(value)
+        elif key in (
+            "show_vocabulary_to_students", "show_class_flow_to_students"
+        ):
+            self._apply_presenting()
+
+    def _apply_presenting(self):
+        """Vocabulario y Class Flow se proyectan solo si los ajustes lo
+        permiten Y la pantalla no está despejada. Nada se reinicia."""
+        show = not self._cleared
+        self.vocabulary.set_presenting(
+            show and self.settings.get("show_vocabulary_to_students")
+        )
+        self.classflow.set_presenting(
+            show and self.settings.get("show_class_flow_to_students")
+        )
+
+    def handle_vocabulary_command(self, command):
+        """Con la pantalla despejada, pedir una palabra muestra solo esa
+        pieza (si los ajustes permiten proyectar el vocabulario)."""
+        if (
+            self._cleared
+            and command.action == "vocabulary.show"
+            and self.settings.get("show_vocabulary_to_students")
+        ):
+            self.vocabulary.set_presenting(True)
+        return self.vocabulary.handle_command(command)
+
+    def clear_screen(self):
+        """Oculta todo lo que ven los estudiantes, salvo un timer en marcha.
+        Solo se deja de proyectar: nada se detiene ni se reinicia."""
+        if self._cleared:
+            return "La pantalla ya está despejada"
+        self._cleared = True
+        self._cleared_seen = self.tracker.clear_for_students()
+        self._apply_presenting()
+        self._apply_swap()
+        return "Pantalla despejada"
+
+    def restore_screen(self):
+        """Vuelve a mostrar lo que estaba visible antes de despejar."""
+        if not self._cleared:
+            return "La pantalla no estaba despejada"
+        self._cleared = False
+        seen, self._cleared_seen = self._cleared_seen, None
+        self._apply_presenting()
+        self.tracker.restore_for_students(seen)
+        self._apply_swap()
+        return "Pantalla restaurada"
 
     def _on_page_shown(self, key):
         """Una pagina del panel se eligio: Smart Grouping aloja su panel."""
@@ -306,6 +349,10 @@ class AppController(QWidget):
         if action == "window.full":
             self.show_settings()
             return "Ajustes visibles"
+        if action == "window.clear":
+            return self.clear_screen()
+        if action == "window.restore":
+            return self.restore_screen()
         return None
 
     def choose_classroom_screen(self, screen):

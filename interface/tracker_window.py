@@ -656,6 +656,7 @@ class TrackerController:
         self.groups_panel = None
         self.on_groups_attention = None  # funcion(): llevar al profesor al panel de grupos
         self._state = {"visible": False, "expanded": False, "x": None, "y": None}
+        self._seen_on_clear = None  # lo que estaba visible al despejar la pantalla
 
     def _ensure_store(self):
         """Abre el archivo de datos la primera vez que hace falta."""
@@ -679,7 +680,7 @@ class TrackerController:
         if self.window is not None:
             position = self.window.pos()
             self._state = {
-                "visible": self.window.isVisible(),
+                "visible": self.window.isVisible() or self._strip_was_visible(),
                 "expanded": self.window.expanded,
                 "x": position.x(),
                 "y": position.y(),
@@ -786,6 +787,43 @@ class TrackerController:
             self.on_groups_attention()
         elif self.groups_panel is not None:
             self.groups_panel.show_panel()
+
+    # ---------- despejar la pantalla de los estudiantes ----------
+
+    def _strip_was_visible(self):
+        # Si la app se cierra con la pantalla despejada, la franja se
+        # recuerda como visible (así vuelve en la próxima sesión)
+        return bool(self._seen_on_clear and self._seen_on_clear.get("strip"))
+
+    def clear_for_students(self):
+        """Oculta la franja, el marcador grande, el mensaje de celebración y
+        los grupos. No cambia ningún dato. Devuelve qué estaba visible."""
+        seen = {"strip": False, "board": False, "groups": False}
+        window = self.window
+        if window is not None:
+            seen["strip"] = window.isVisible()
+            seen["board"] = window.board.isVisible()
+            window.celebration.hide()
+            window.board.hide()
+            window.hide()
+        panel = self.groups_panel
+        if panel is not None and panel.display.isVisible():
+            seen["groups"] = True
+            panel.display.hide()
+        self._seen_on_clear = seen
+        return seen
+
+    def restore_for_students(self, seen=None):
+        """Vuelve a mostrar lo que estaba visible antes de despejar."""
+        if seen is None:
+            seen = self._seen_on_clear or {}
+        self._seen_on_clear = None
+        if seen.get("strip"):
+            self.show()
+        if seen.get("board") and self.window is not None:
+            self.window.show_board()
+        if seen.get("groups") and self.groups_panel is not None:
+            self.groups_panel.voice_show()  # sin repetir la animación
 
     def open_groups_panel(self):
         """Abre el panel privado de presentes y niveles."""
