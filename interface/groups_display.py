@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.group_timeline import CardState, Timeline
+from core.text_fit import fit_text_size, line_spacing, title_size
 from interface.screens import classroom_screen
 
 FRAME_MS = 16  # unos 60 cuadros por segundo
@@ -22,17 +23,19 @@ MARGIN_X, MARGIN_TOP, MARGIN_BOTTOM = 28, 20, 24
 HEADER_SPACE = 72   # alto de la fila del título y el espacio debajo
 GAP = 18            # espacio entre cajas
 PAD_X, PAD_Y = 18, 14   # margen dentro de cada caja
+MIN_FONT_SIZE = 12      # la letra más pequeña permitida
 
 # (nombre, color de fondo, color del texto)
+# Todo el texto es blanco: los fondos son lo bastante oscuros para que se lea
 TEAM_COLORS = [
     ("Blue", "#2E86DE", "#FFFFFF"),
-    ("Green", "#2E9E6B", "#FFFFFF"),
-    ("Orange", "#F28C28", "#12263A"),
+    ("Green", "#238A5A", "#FFFFFF"),
+    ("Orange", "#D45F00", "#FFFFFF"),
     ("Purple", "#8E5BD9", "#FFFFFF"),
     ("Red", "#E0453A", "#FFFFFF"),
-    ("Yellow", "#F2B705", "#12263A"),
-    ("Turquoise", "#1AA6B7", "#FFFFFF"),
-    ("Pink", "#E8629A", "#FFFFFF"),
+    ("Yellow", "#A87C00", "#FFFFFF"),
+    ("Turquoise", "#12909F", "#FFFFFF"),
+    ("Pink", "#D44A86", "#FFFFFF"),
     ("Gray", "#64748B", "#FFFFFF"),
 ]
 
@@ -147,6 +150,14 @@ class GroupsDisplay(QWidget):
             self._timer.start()
         self.update()
 
+    def _measure(self, text, pixel_size, bold):
+        """(ancho, alto) en píxeles de 'text' con la letra real de esta ventana."""
+        font = QFont(self.font())
+        font.setPixelSize(pixel_size)
+        font.setBold(bold)
+        metrics = QFontMetrics(font)
+        return metrics.horizontalAdvance(text), metrics.height()
+
     def _build(self, groups, width, height, team_indexes=None):
         self._cards = []
         count = len(groups)
@@ -172,21 +183,25 @@ class GroupsDisplay(QWidget):
             cell_width = min(cell_width, area.width() * 0.55)
             cell_height = min(cell_height, area.height() * 0.9)
 
-        # Tamaño de letra: que quepan las líneas de la caja más larga y el
-        # nombre más largo
-        longest = max((len(name) for group in groups for name in group), default=1)
-        biggest = max((len(group) for group in groups), default=1)
-        size_by_height = (cell_height - 2 * PAD_Y) / (1.7 + 1.5 * biggest)
-        size_by_width = (cell_width - 2 * PAD_X) / (max(longest, 8) * 0.62)
+        # Tamaño de letra: el más grande con el que TODAS las cajas caben,
+        # medido con la letra real (el título va en negrita y más grande)
+        titles = [f"Team {team_color(i)[0]}" for i in team_indexes]
         limit = 64 if single else 44
-        size = int(max(14, min(size_by_height * 0.95, size_by_width, limit)))
+        size = fit_text_size(
+            list(zip(titles, groups)),
+            cell_width - 2 * PAD_X,
+            cell_height - 2 * PAD_Y,
+            self._measure,
+            limit,
+            MIN_FONT_SIZE,
+        )
 
         self._name_font = QFont(self.font())
         self._name_font.setPixelSize(size)
         self._title_font = QFont(self.font())
-        self._title_font.setPixelSize(int(size * 1.15))
+        self._title_font.setPixelSize(title_size(size))
         self._title_font.setBold(True)
-        self._spacing = max(2, size // 5)
+        self._spacing = line_spacing(size)
 
         for index, members in enumerate(groups):
             team, background, text = team_color(team_indexes[index])
