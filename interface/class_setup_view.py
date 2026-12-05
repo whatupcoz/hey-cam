@@ -65,6 +65,9 @@ QLineEdit, QSpinBox {{
     border-radius: 4px;
     padding: 3px;
 }}
+QLineEdit:read-only {{
+    background-color: transparent; border: none; font-weight: bold;
+}}
 QPushButton {{
     background-color: {theme.BEIGE};
     color: {theme.NAVY};
@@ -105,6 +108,8 @@ class ClassSetupView(QWidget):
         self.on_cancel = None  # funcion() al pulsar "Cancelar"
         self._present = {}     # numero -> casilla de presente
         self._rows = []        # una entrada por etapa, con sus controles
+        self._attendance_open = False  # lista completa a la vista
+        self._adjusting = False        # "Ajustar plan" abierto
 
         self.setObjectName("classSetup")
         self.setAttribute(Qt.WA_StyledBackground, True)
@@ -126,29 +131,37 @@ class ClassSetupView(QWidget):
         layout.addWidget(self.title_label)
 
         layout.addWidget(_label("1. Asistencia de hoy", "section"))
+        # Una linea de resumen; la lista completa solo se ve con "Cambiar"
+        summary_row = QHBoxLayout()
+        self.attendance_summary = _label("", "header")
+        summary_row.addWidget(self.attendance_summary)
+        self.attendance_toggle = QPushButton("Cambiar")
+        self.attendance_toggle.clicked.connect(
+            lambda checked=False: self._toggle_attendance()
+        )
+        summary_row.addWidget(self.attendance_toggle)
+        summary_row.addStretch()
+        layout.addLayout(summary_row)
+
+        self.attendance_detail = QWidget()
+        detail = QVBoxLayout(self.attendance_detail)
+        detail.setContentsMargins(0, 0, 0, 0)
+        detail.setSpacing(8)
         self.attendance_hint = _label("", "hint", wrap=True)
-        layout.addWidget(self.attendance_hint)
+        detail.addWidget(self.attendance_hint)
         self.attendance_box = QWidget()
         self.attendance_grid = QGridLayout(self.attendance_box)
         self.attendance_grid.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(self.attendance_box)
-        attendance_row = QHBoxLayout()
+        detail.addWidget(self.attendance_box)
         self.all_present_button = QPushButton("Todos presentes")
         self.all_present_button.clicked.connect(
             lambda checked=False: self._mark_all_present()
         )
-        attendance_row.addWidget(self.all_present_button)
-        self.attendance_summary = _label("")
-        attendance_row.addWidget(self.attendance_summary)
-        attendance_row.addStretch()
-        layout.addLayout(attendance_row)
+        detail.addWidget(self.all_present_button, 0, Qt.AlignLeft)
+        self.attendance_detail.hide()
+        layout.addWidget(self.attendance_detail)
 
         layout.addWidget(_label("2. Etapas de la clase", "section"))
-        layout.addWidget(_label(
-            "Las etapas esenciales no se recortan nunca. Las flexibles "
-            "pueden ceder tiempo, hasta su mínimo, si la clase se atrasa.",
-            "hint", wrap=True,
-        ))
         self.rows_box = QWidget()
         self.rows_grid = QGridLayout(self.rows_box)
         self.rows_grid.setContentsMargins(0, 0, 0, 0)
@@ -156,6 +169,31 @@ class ClassSetupView(QWidget):
         self.rows_grid.setVerticalSpacing(6)
         layout.addWidget(self.rows_box)
 
+        self.total_label = _label("")
+        layout.addWidget(self.total_label)
+        self.problem_label = _label("", "warn", wrap=True)
+        self.problem_label.hide()
+        layout.addWidget(self.problem_label)
+
+        # Ajustes del plan (esencial, minimo, orden, quitar, anadir): plegados
+        adjust_row = QHBoxLayout()
+        self.adjust_button = QPushButton("Ajustar plan ▾")
+        self.adjust_button.clicked.connect(
+            lambda checked=False: self._toggle_adjust()
+        )
+        adjust_row.addWidget(self.adjust_button)
+        adjust_row.addStretch()
+        layout.addLayout(adjust_row)
+
+        self.adjust_extras = QWidget()
+        extras = QVBoxLayout(self.adjust_extras)
+        extras.setContentsMargins(0, 0, 0, 0)
+        extras.setSpacing(8)
+        extras.addWidget(_label(
+            "Las etapas esenciales no se recortan nunca. Las flexibles "
+            "pueden ceder tiempo, hasta su mínimo, si la clase se atrasa.",
+            "hint", wrap=True,
+        ))
         plan_buttons = QHBoxLayout()
         add_button = QPushButton("+ Añadir etapa")
         add_button.clicked.connect(lambda checked=False: self._add())
@@ -164,13 +202,9 @@ class ClassSetupView(QWidget):
         restore_button.clicked.connect(lambda checked=False: self._restore())
         plan_buttons.addWidget(restore_button)
         plan_buttons.addStretch()
-        layout.addLayout(plan_buttons)
-
-        self.total_label = _label("")
-        layout.addWidget(self.total_label)
-        self.problem_label = _label("", "warn", wrap=True)
-        self.problem_label.hide()
-        layout.addWidget(self.problem_label)
+        extras.addLayout(plan_buttons)
+        self.adjust_extras.hide()
+        layout.addWidget(self.adjust_extras)
         layout.addStretch(1)
 
         scroll.setWidget(body)
@@ -204,6 +238,8 @@ class ClassSetupView(QWidget):
             f"{name}  ·  hoy {today}" if name else f"Preparar la clase  ·  hoy {today}"
         )
         self.status_label.setText("")
+        self._attendance_open = False
+        self._adjusting = False
         self._rebuild_attendance()
         self._rebuild_rows()
         self._refresh_summary()
@@ -229,14 +265,13 @@ class ClassSetupView(QWidget):
         if self.class_id is not None:
             students = self.store.students(self.class_id)
         if not students:
-            self.attendance_hint.setText(
-                "No hay estudiantes en el grupo activo. Puedes iniciar la "
-                "clase sin pasar lista."
+            self.attendance_summary.setText(
+                "Sin estudiantes en el grupo activo: puedes empezar sin pasar lista."
             )
-            self.attendance_summary.setText("")
-            self.all_present_button.setEnabled(False)
+            self.attendance_toggle.hide()
+            self.attendance_detail.hide()
             return
-        self.all_present_button.setEnabled(True)
+        self.attendance_toggle.show()
         self.attendance_hint.setText(
             "Desmarca a quien falte. Los ausentes no entran en los grupos de hoy."
         )
@@ -251,11 +286,21 @@ class ClassSetupView(QWidget):
             self.attendance_grid.addWidget(box, position // 2, position % 2)
             self._present[student.number] = box
         self._update_attendance_summary()
+        self._show_attendance()
 
     def _update_attendance_summary(self):
         total = len(self._present)
         present = sum(1 for box in self._present.values() if box.isChecked())
-        self.attendance_summary.setText(f"Presentes: {present} de {total}")
+        self.attendance_summary.setText(f"{present} de {total} presentes")
+
+    def _toggle_attendance(self):
+        self._attendance_open = not self._attendance_open
+        self._show_attendance()
+
+    def _show_attendance(self):
+        has_students = bool(self._present)
+        self.attendance_detail.setVisible(self._attendance_open and has_students)
+        self.attendance_toggle.setText("Listo" if self._attendance_open else "Cambiar")
 
     def _on_present(self, number, checked):
         absent = [n for n, box in self._present.items() if not box.isChecked()]
@@ -347,6 +392,26 @@ class ClassSetupView(QWidget):
                  "essential": essential, "minimum": minimum}
             )
         self.rows_grid.setColumnStretch(1, 1)
+        self._apply_mode()
+
+    def _toggle_adjust(self):
+        self._adjusting = not self._adjusting
+        self._apply_mode()
+
+    def _apply_mode(self):
+        """Vista simple (nombre + minutos) o con todos los ajustes del plan."""
+        adjusting = self._adjusting
+        for r in range(self.rows_grid.rowCount()):
+            for c in (0, 3, 4, 5):  # orden, esencial, minimo, quitar
+                item = self.rows_grid.itemAtPosition(r, c)
+                if item is not None and item.widget() is not None:
+                    item.widget().setVisible(adjusting)
+        for row in self._rows:
+            row["name"].setReadOnly(not adjusting)
+        self.adjust_extras.setVisible(adjusting)
+        self.adjust_button.setText(
+            "Cerrar ajustes ▴" if adjusting else "Ajustar plan ▾"
+        )
 
     def _sync_row(self, index):
         """Pone al dia el minimo y la casilla de una fila sin recrearla."""
