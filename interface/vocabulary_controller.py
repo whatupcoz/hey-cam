@@ -5,7 +5,7 @@ from PySide6.QtWidgets import QMessageBox
 
 from core.command_processor import set_vocabulary_words
 from interface.background_task import run_in_background
-from interface.vocabulary_display import VocabularyDisplay
+from interface.vocabulary_display import VocabularyDisplay, default_ambient_position
 from interface.vocabulary_panel import VocabularyPanel
 from modules.vocabulary.auto_flow import AutoWordFlow
 from modules.vocabulary.auto_lookup import clear_pending
@@ -248,6 +248,14 @@ class VocabularyController:
         parte de cero. Lo guardado en la biblioteca no cambia."""
         if self.display is not None:
             self.display.new_session()
+
+    def reset_position(self):
+        """Devuelve el widget pequeño a su sitio de siempre (arriba a la derecha
+        de la pantalla del aula) y lo recuerda, aunque todavía no se haya creado."""
+        cx, top = default_ambient_position()
+        if self.display is not None:
+            self.display.place_ambient(cx, top)
+        self._remember_position(cx, top)
 
     def _remember_position(self, cx, top):
         self._settings.set("vocabulary_widget", {"cx": cx, "top": top})

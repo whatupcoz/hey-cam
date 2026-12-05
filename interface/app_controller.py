@@ -99,6 +99,7 @@ class AppController(QWidget):
             }
         )
         self.teacher_panel.on_display_changed = self._on_display_changed
+        self.teacher_panel.on_reset_positions = self.reset_positions
         self._apply_presenting()
         self.badge.on_click = self.teacher_panel.toggle
         self.pill_mode = pb.TimerPillMode()
@@ -361,6 +362,19 @@ class AppController(QWidget):
         set_classroom_screen(screen.name())
         self.settings.set("classroom_screen", screen.name())
         self.settings.save()
+        self.reset_positions()  # todo lo que ven los estudiantes pasa a la nueva pantalla
+
+    def reset_positions(self):
+        """Pone lo que ven los estudiantes en su sitio de siempre dentro de la
+        pantalla del aula: insignia, timer, barra de Class Flow, franja de
+        tickets y widget de vocabulario."""
+        self.badge.reposition()
+        self.pill_bar.reposition()
+        bar = self.classflow.bar
+        if bar is not None and bar.isVisible():
+            bar.reposition()
+        self.tracker.reset_position()
+        self.vocabulary.reset_position()
 
     def show_help(self):
         # La ventana de ayuda se crea una vez y se reutiliza

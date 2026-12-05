@@ -323,6 +323,19 @@ class AmbientWidget(QWidget):
         self._top = float(self.y())
         self._moved_timer.start()  # avisa medio segundo después de dejar de moverlo
 
+    def _snap_to_margin(self):
+        """Al soltarlo cerca de un borde de la pantalla del aula, se pega al
+        margen de siempre. Si lo dejaron en otra pantalla, no se toca."""
+        area = classroom_area()
+        if not inside(area, int(self._cx), int(self._top) + 20):
+            return
+        half = AMBIENT_SIZE[0] / 2
+        x, y = settle(
+            self._cx - half, self._top, AMBIENT_SIZE[0], AMBIENT_SIZE[1], area
+        )
+        if abs(x + half - self._cx) >= 1 or abs(y - self._top) >= 1:
+            self.place(x + half, y)
+
     def _notify_moved(self):
         # Solo cuenta si de verdad se movió (no al mostrarse por primera vez)
         if (
@@ -330,6 +343,7 @@ class AmbientWidget(QWidget):
             and abs(self._top - self._last_saved[1]) < 2
         ):
             return
+        self._snap_to_margin()
         self._last_saved = (self._cx, self._top)
         if self.on_moved is not None:
             self.on_moved(self._cx, self._top)
@@ -522,6 +536,13 @@ class WordListCard(QWidget):
         )
 
 
+def default_ambient_position():
+    """(centro, borde de arriba) del widget pequeño en su sitio de siempre:
+    arriba a la derecha de la pantalla del aula."""
+    x, y = top_right(classroom_area(), AMBIENT_SIZE[0])
+    return x + AMBIENT_SIZE[0] / 2, y
+
+
 # ---------- quien lo maneja todo ----------
 
 
@@ -567,6 +588,11 @@ class VocabularyDisplay:
             x, y = top_right(classroom_area(), AMBIENT_SIZE[0])
             self.ambient.place(x + AMBIENT_SIZE[0] / 2, y)
             self._positioned = True
+
+    def place_ambient(self, cx, top):
+        """Pone el widget pequeño en una posición (centro, borde de arriba)."""
+        self.ambient.place(cx, top)
+        self._positioned = True
 
     def _ambient_moved(self, cx, top):
         if self.on_ambient_moved is not None:

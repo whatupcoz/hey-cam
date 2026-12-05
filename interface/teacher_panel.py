@@ -174,6 +174,7 @@ class TeacherPanel(QWidget):
         self.on_display_changed = None  # funcion(clave, valor)
         self.on_classflow_action = None  # funcion(pause, skip, end, setup)
         self.on_page_shown = None  # funcion(clave): se eligio una pagina
+        self.on_reset_positions = None  # funcion(): restablecer posiciones
         self._grouping_hosted = False
         self._vocabulary_hosted = False
         self._leaderboard_hosted = False
@@ -237,6 +238,21 @@ class TeacherPanel(QWidget):
         column.addWidget(intro)
         for key, title, text, locked in DISPLAY_ROWS:
             column.addLayout(self._display_row(key, title, text, locked))
+        reset_row = QHBoxLayout()
+        reset_button = QPushButton("Restablecer posiciones")
+        reset_button.setObjectName("action")
+        reset_button.setCursor(Qt.PointingHandCursor)
+        reset_button.clicked.connect(self._on_reset_positions)
+        reset_row.addWidget(reset_button)
+        reset_row.addStretch(1)
+        column.addLayout(reset_row)
+        self.reset_note = QLabel(
+            "Devuelve la franja de tickets y el widget de vocabulario a su "
+            "sitio de siempre en la pantalla del aula."
+        )
+        self.reset_note.setObjectName("rowText")
+        self.reset_note.setWordWrap(True)
+        column.addWidget(self.reset_note)
         column.addStretch(1)
         self._page_index["display"] = self.pages.addWidget(display_page)
 
@@ -366,6 +382,14 @@ class TeacherPanel(QWidget):
             self.class_page.set_shown(checked)
         if self.on_display_changed is not None:
             self.on_display_changed(key, checked)
+
+    def _on_reset_positions(self):
+        if self.on_reset_positions is not None:
+            self.on_reset_positions()
+        self.reset_note.setText(
+            "Listo: la franja de tickets y el widget de vocabulario volvieron "
+            "a su sitio."
+        )
 
     def _heading(self, text):
         label = QLabel(text)

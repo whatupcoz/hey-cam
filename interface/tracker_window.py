@@ -1,4 +1,4 @@
-from PySide6.QtCore import QPoint, QRectF, Qt
+from PySide6.QtCore import QPoint, QRectF, QTimer, Qt
 from PySide6.QtGui import QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QComboBox,
@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.command_processor import set_tracker_students
-from core.placement import settle, top_center
+from core.placement import inside, settle, top_center
 from core.tracker_backup import backup_folder, backup_if_needed, start_new_period
 from core.tracker_store import MAX_AMOUNT, TrackerError, TrackerStore
 from interface.leaderboard_window import CelebrationPopup, LeaderboardWindow
@@ -131,6 +131,13 @@ class TrackerWindow(QWidget):
         self.class_id = None
         self.expanded = False
         self._placed = False
+        self._settling = False  # la franja se está acomodando sola
+
+        # Medio segundo después de dejar de moverla, se pega al margen
+        self._settle_timer = QTimer(self)
+        self._settle_timer.setSingleShot(True)
+        self._settle_timer.setInterval(500)
+        self._settle_timer.timeout.connect(self._settle_position)
 
         # Ventanas auxiliares: el mensaje grande y el marcador para la clase
         self.celebration = CelebrationPopup()
@@ -152,6 +159,28 @@ class TrackerWindow(QWidget):
         self._ensure_class()
         self.set_expanded(False)
         self.refresh()
+
+    def moveEvent(self, event):
+        super().moveEvent(event)
+        if not self._settling:
+            self._settle_timer.start()
+
+    def _settle_position(self):
+        """Al soltarla cerca de un borde de la pantalla del aula, se pega al
+        margen de siempre. Si la dejaron en otra pantalla, no se toca."""
+        area = classroom_area()
+        if not inside(area, self.x() + 60, self.y() + STRIP_HEIGHT // 2):
+            return
+        x, y = settle(self.x(), self.y(), self.width(), self.height(), area)
+        if (x, y) != (self.x(), self.y()):
+            self._settling = True
+            self.move(x, y)
+            self._settling = False
+
+    def reset_position(self):
+        """Vuelve a su sitio de siempre: arriba y al centro de la pantalla del aula."""
+        self.move(*top_center(classroom_area(), self.width()))
+        self._placed = True
 
     def paintEvent(self, event):
         painter = QPainter(self)
@@ -728,6 +757,12 @@ class TrackerController:
         if action == "tracker.undo":
             return self.window.undo()
         return None
+
+    def reset_position(self):
+        """Devuelve la franja a su sitio de siempre en la pantalla del aula."""
+        self._state = dict(self._state, x=None, y=None)
+        if self.window is not None:
+            self.window.reset_position()
 
     def toggle(self):
         if self.window is not None and self.window.isVisible():
