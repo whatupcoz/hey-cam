@@ -47,6 +47,10 @@ CANONICAL = {
     "hide timer": Command("window.hide"),
     "hide controls": Command("window.compact"),
     "show controls": Command("window.full"),
+    "hide class flow": Command("display.hide", text="class_flow"),
+    "show class flow": Command("display.show", text="class_flow"),
+    "hide vocabulary": Command("display.hide", text="vocabulary"),
+    "show vocabulary": Command("display.show", text="vocabulary"),
     "clear the screen": Command("window.clear"),
     "restore the screen": Command("window.restore"),
     "show tracker": Command("tracker.show"),
@@ -63,6 +67,8 @@ ALIASES = {
     "reset timer": "reset the timer",
     "leaderboard on": "display leaderboard",
     "leaderboard off": "hide leaderboard",
+    "hide tickets": "hide tracker",
+    "show tickets": "show tracker",
 }
 
 # Lista blanca fija: frases principales y sus versiones cortas.
@@ -387,8 +393,13 @@ HELP_GROUPS = [
         ("timer.set",),
     ),
     (
-        "Mostrar u ocultar la ventana",
-        ("window.show", "window.hide", "window.compact", "window.full"),
+        "Mostrar u ocultar la ventana (y cada pieza por separado: "
+        "hide class flow, hide vocabulary, hide tickets, hide groups, "
+        "hide leaderboard; igual con show)",
+        (
+            "window.show", "window.hide", "window.compact", "window.full",
+            "display.hide", "display.show",
+        ),
     ),
     (
         "Despejar la pantalla de los estudiantes (el timer en marcha se queda)",

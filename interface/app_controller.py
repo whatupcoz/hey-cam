@@ -17,6 +17,7 @@ from interface.teacher_panel import TeacherPanel
 from interface.timer_widget import TimerWidget, format_time
 from interface.voice_widget import WAKE_PHRASE, VoiceWidget
 from core import pill_bar as pb
+from core.display_voice import TARGETS, plan_display
 from modules.timer.timer_logic import CountdownTimer
 
 
@@ -50,6 +51,7 @@ class AppController(QWidget):
         self.voice_widget.router.register("groups", self.tracker.handle_groups_command)
         self.voice_widget.router.register("vocabulary", self.handle_vocabulary_command)
         self.voice_widget.router.register("classflow", self.classflow.handle_command)
+        self.voice_widget.router.register("display", self.handle_display_command)
         self.vocabulary.attach_voice(self.voice_widget)
         self.classflow.attach_voice(self.voice_widget)
         # Una clase nueva empieza con la lista de palabras de hoy en cero
@@ -208,6 +210,22 @@ class AppController(QWidget):
         ):
             self.vocabulary.set_presenting(True)
         return self.vocabulary.handle_command(command)
+
+    def handle_display_command(self, command):
+        """"hide/show class flow" y "hide/show vocabulary": mueven el mismo
+        interruptor de Display Settings (se ve en el panel y se recuerda)."""
+        target = TARGETS.get(command.text)
+        if target is None:
+            return None
+        key = target[0]
+        show = command.action == "display.show"
+        _, change, message = plan_display(
+            command.text, show, self.settings.get(key), self._cleared
+        )
+        if change:
+            self.teacher_panel.set_display_options({key: show})
+            self._on_display_changed(key, show)
+        return message
 
     def clear_screen(self):
         """Oculta todo lo que ven los estudiantes, salvo un timer en marcha.
