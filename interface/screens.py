@@ -1,5 +1,7 @@
 from PySide6.QtGui import QGuiApplication
 
+from core.scale import ui_scale
+
 _classroom_name = ""
 
 
@@ -17,6 +19,13 @@ def classroom_screen():
             if screen.name() == _classroom_name:
                 return screen
     return QGuiApplication.primaryScreen()
+
+
+def classroom_scale():
+    """Escala de lo que ven los estudiantes según la pantalla del aula
+    (1.0 = 1920x1080; ver core/scale.py)."""
+    size = classroom_screen().geometry()
+    return ui_scale(size.width(), size.height())
 
 
 def classroom_area():

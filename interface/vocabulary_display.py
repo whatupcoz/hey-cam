@@ -13,10 +13,11 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QWidget
 
+from core.layout import fit_in_main
 from core.placement import inside, settle, top_right
 from core.word_grid import CELL_H, CELL_W, best_grid, cell_rects, show_details
 from interface.backdrop import Backdrop
-from interface.screens import classroom_area, classroom_screen
+from interface.screens import classroom_area, classroom_scale, classroom_screen
 from modules.vocabulary.vocabulary_manager import IDLE, SPOTLIGHT, VocabularySession
 from modules.vocabulary.vocabulary_timeline import (
     SLIDE_SECONDS,
@@ -274,6 +275,7 @@ class AmbientWidget(QWidget):
         self._cx = 0.0        # centro horizontal
         self._top = 0.0       # borde de arriba
         self._placing = False
+        self._scale = 1.0     # escala de la pantalla del aula (core/scale.py)
         self.on_moved = None  # función(cx, top)
         self._last_saved = (0.0, 0.0)  # última posición puesta o avisada
 
@@ -301,14 +303,17 @@ class AmbientWidget(QWidget):
         self._apply_geometry()
 
     def _apply_geometry(self):
-        width, height = COMPACT_SIZE if self._compact else AMBIENT_SIZE
+        self._scale = classroom_scale()
+        width, height = scaled(
+            COMPACT_SIZE if self._compact else AMBIENT_SIZE, self._scale
+        )
         self._placing = True
-        right = self._cx + AMBIENT_SIZE[0] / 2  # borde derecho fijo
+        right = self._cx + scaled(AMBIENT_SIZE, self._scale)[0] / 2  # borde derecho fijo
         self.setGeometry(int(right - width), int(self._top), width, height)
         self._placing = False
 
     def center_point(self):
-        right = self._cx + AMBIENT_SIZE[0] / 2
+        right = self._cx + scaled(AMBIENT_SIZE, self._scale)[0] / 2
         return QPointF(right - self.width() / 2, self._top + self.height() / 2)
     
     def set_compact(self, compact):
@@ -320,7 +325,7 @@ class AmbientWidget(QWidget):
         super().moveEvent(event)
         if self._placing:
             return
-        self._cx = self.x() + self.width() - AMBIENT_SIZE[0] / 2
+        self._cx = self.x() + self.width() - scaled(AMBIENT_SIZE, self._scale)[0] / 2
         self._top = float(self.y())
         self._moved_timer.start()  # avisa medio segundo después de dejar de moverlo
 
@@ -330,10 +335,9 @@ class AmbientWidget(QWidget):
         area = classroom_area()
         if not inside(area, int(self._cx), int(self._top) + 20):
             return
-        half = AMBIENT_SIZE[0] / 2
-        x, y = settle(
-            self._cx - half, self._top, AMBIENT_SIZE[0], AMBIENT_SIZE[1], area
-        )
+        full_w, full_h = scaled(AMBIENT_SIZE, self._scale)
+        half = full_w / 2
+        x, y = settle(self._cx - half, self._top, full_w, full_h, area)
         if abs(x + half - self._cx) >= 1 or abs(y - self._top) >= 1:
             self.place(x + half, y)
 
@@ -368,7 +372,7 @@ class AmbientWidget(QWidget):
         painter.save()
         painter.setOpacity(self._alpha * alpha)
         painter.translate(offset, 0)
-        size = (self.width(), self.height())
+        size = (self.width() / self._scale, self.height() / self._scale)
         paint_ambient_content(painter, size, entry, self._compact, self._images)
         painter.restore()
 
@@ -379,8 +383,10 @@ class AmbientWidget(QWidget):
         painter.setRenderHint(QPainter.Antialiasing)
         painter.setRenderHint(QPainter.TextAntialiasing)
         painter.setRenderHint(QPainter.SmoothPixmapTransform)
+        painter.scale(self._scale, self._scale)  # se dibuja a tamaño de diseño
+        design_w = self.width() / self._scale
 
-        rect = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+        rect = QRectF(0, 0, design_w, self.height() / self._scale).adjusted(1, 1, -1, -1)
         painter.setOpacity(self._alpha)
         painter.setPen(QPen(TEAL, 2))
         painter.setBrush(QColor(18, 38, 58, 245))
@@ -391,7 +397,7 @@ class AmbientWidget(QWidget):
         clip.addRoundedRect(rect, 22, 22)
         painter.setClipPath(clip)
         if self._slide is not None and self._old_entry is not None:
-            width = self.width()
+            width = design_w
             self._paint_content(
                 painter, self._old_entry,
                 self._slide.old_offset * width, self._slide.old_alpha,
@@ -409,7 +415,7 @@ class AmbientWidget(QWidget):
         if self._compact:
             progress_rect, flags = QRectF(104, 62, 200, 24), SINGLE_LINE_LEFT
         else:
-            progress_rect, flags = QRectF(self.width() - 86, 16, 72, 22), SINGLE_LINE_RIGHT
+            progress_rect, flags = QRectF(design_w - 86, 16, 72, 22), SINGLE_LINE_RIGHT
         draw_text(painter, f"{done} of {total}", progress_rect, flags, make_font(13), SOFT)
 
 
@@ -517,11 +523,12 @@ class WordListCard(QWidget):
     def show_entries(self, entries, images):
         area = classroom_screen().availableGeometry()
         width = int(area.width() * 0.92)
-        height = area.height() - self.TOP_MARGIN - self.BOTTOM_MARGIN
+        top_margin = round(self.TOP_MARGIN * classroom_scale())  # libre arriba: insignia y timer
+        height = area.height() - top_margin - self.BOTTOM_MARGIN
         self._pixmap = render_word_list(entries, (width, height), images)
         self.setGeometry(
             area.x() + (area.width() - width) // 2,
-            area.y() + self.TOP_MARGIN,
+            area.y() + top_margin,
             width,
             height,
         )
@@ -548,11 +555,17 @@ class WordListCard(QWidget):
         )
 
 
+def scaled(size, scale):
+    """(ancho, alto) de diseño a la escala de la pantalla (core/scale.py)."""
+    return round(size[0] * scale), round(size[1] * scale)
+
+
 def default_ambient_position():
     """(centro, borde de arriba) del widget pequeño en su sitio de siempre:
-    arriba a la derecha de la pantalla del aula."""
-    x, y = top_right(classroom_area(), AMBIENT_SIZE[0])
-    return x + AMBIENT_SIZE[0] / 2, y
+    arriba a la derecha de la pantalla del aula, a la escala de esa pantalla."""
+    width, _height = scaled(AMBIENT_SIZE, classroom_scale())
+    x, y = top_right(classroom_area(), width)
+    return x + width / 2, y
 
 
 # ---------- elegir entre palabras parecidas ----------
@@ -597,11 +610,10 @@ class ChoiceCard(QWidget):
     """Ventana con las opciones numeradas. No recibe clics ni toma el teclado:
     se responde con la voz ('option two')."""
 
-    TOP_MARGIN = 80      # deja libre arriba la insignia y el timer
-
     def __init__(self):
         super().__init__()
         self._options = []
+        self._scale = 1.0     # escala de la pantalla del aula (core/scale.py)
         self.setAttribute(Qt.WA_ShowWithoutActivating, True)
         self.setAttribute(Qt.WA_TranslucentBackground, True)
         self.setWindowTitle("Hey Cam - Which word?")
@@ -616,13 +628,16 @@ class ChoiceCard(QWidget):
     def show_options(self, options):
         self._options = list(options)
         area = classroom_screen().availableGeometry()
-        width = min(int(area.width() * 0.8), 1500)
-        self.setGeometry(
-            area.x() + (area.width() - width) // 2,
-            area.y() + self.TOP_MARGIN,
-            width,
-            CHOICE_H,
+        self._scale = classroom_scale()
+        # Justo debajo de la banda de arriba: no tapa el widget de vocabulario
+        x, y, width, height = fit_in_main(
+            classroom_area(),
+            min(int(area.width() * 0.8), round(1500 * self._scale)),
+            round(CHOICE_H * self._scale),
+            top_aligned=True,
+            scale=self._scale,
         )
+        self.setGeometry(x, y, width, height)
         self.show()
         self.raise_()
         self.update()
@@ -633,7 +648,11 @@ class ChoiceCard(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
         painter.setRenderHint(QPainter.TextAntialiasing)
-        paint_choices(painter, self._options, (self.width(), self.height()))
+        painter.scale(self._scale, self._scale)  # se dibuja a tamaño de diseño
+        paint_choices(
+            painter, self._options,
+            (self.width() / self._scale, self.height() / self._scale),
+        )
 
 
 # ---------- quien lo maneja todo ----------
@@ -673,15 +692,17 @@ class VocabularyDisplay:
         area = classroom_area()
         if not inside(area, int(cx), int(top) + 20):
             return
-        half = AMBIENT_SIZE[0] / 2
-        x, y = settle(cx - half, top, AMBIENT_SIZE[0], AMBIENT_SIZE[1], area)
+        full_w, full_h = scaled(AMBIENT_SIZE, classroom_scale())
+        half = full_w / 2
+        x, y = settle(cx - half, top, full_w, full_h, area)
         self.ambient.place(x + half, y)
         self._positioned = True
 
     def _ensure_position(self):
         if not self._positioned:
-            x, y = top_right(classroom_area(), AMBIENT_SIZE[0])
-            self.ambient.place(x + AMBIENT_SIZE[0] / 2, y)
+            width, _height = scaled(AMBIENT_SIZE, classroom_scale())
+            x, y = top_right(classroom_area(), width)
+            self.ambient.place(x + width / 2, y)
             self._positioned = True
 
     def place_ambient(self, cx, top):

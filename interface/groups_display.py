@@ -13,16 +13,18 @@ from PySide6.QtWidgets import (
 )
 
 from core.group_timeline import CardState, Timeline
+from core.layout import BOTTOM_RESERVE, top_band
 from core.text_fit import fit_text_size, line_spacing, title_size
 from interface.backdrop import Backdrop
-from interface.screens import classroom_screen
+from interface.screens import classroom_scale, classroom_screen
 
 FRAME_MS = 16  # unos 60 cuadros por segundo
 
 # Espacio libre arriba para que el widget de vocabulario (esquina de arriba a la
 # derecha), la insignia y el timer no queden tapados por los grupos.
-TOP_RESERVE = 172   # alcanza para el widget de vocabulario con definición (150 px + margen)
-BOTTOM_RESERVE = 24
+# La banda de arriba (top_band, que depende de la escala de la pantalla) y el
+# margen de abajo (BOTTOM_RESERVE) viven en core/layout.py y son los mismos
+# para todas las ventanas grandes.
 
 # ---- medidas de la ventana ----
 MARGIN_X, MARGIN_TOP, MARGIN_BOTTOM = 28, 20, 24
@@ -139,7 +141,10 @@ class GroupsDisplay(QWidget):
         area = classroom_screen().availableGeometry()
         width = int(area.width() * 0.86)
         height = int(area.height() * 0.84)
-        top = max(area.center().y() - height // 2, area.top() + TOP_RESERVE)
+        top = max(
+            area.center().y() - height // 2,
+            area.top() + top_band(classroom_scale()),
+        )
         height = max(200, min(height, area.bottom() - BOTTOM_RESERVE - top))
         self.setFixedSize(width, height)
         self.move(area.center().x() - width // 2, top)

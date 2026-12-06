@@ -17,7 +17,7 @@ from PySide6.QtWidgets import QWidget
 from core import pill_bar as pb
 from core.placement import SCREEN_MARGIN
 from interface import icons, theme
-from interface.screens import classroom_screen
+from interface.screens import classroom_scale, classroom_screen
 
 FRAME_MS = 16          # paso de la animacion de agrandar y encoger
 BLINK_MS = 250         # repinta el parpadeo del final
@@ -75,6 +75,7 @@ class PillBar(QWidget):
         self._progress = 0.0   # 0 pequena, 1 grande
         self._labels = {}
         self._widths = []
+        self._scale = 1.0      # escala de la pantalla del aula (core/scale.py)
         self._layout = None
         self._hover = ""
         self._press = None     # (posicion global, nombre) al apretar
@@ -160,12 +161,17 @@ class PillBar(QWidget):
         self.update()
 
     def reposition(self, top_offset=0):
-        """Arriba a la izquierda de la pantalla del aula; `top_offset`
-        la baja (para dejar sitio a la insignia)."""
+        """Arriba a la izquierda de la pantalla del aula, al tamaño que le toca;
+        `top_offset` la baja (para dejar sitio a la insignia)."""
+        scale = classroom_scale()
+        if scale != self._scale:
+            self._scale = scale
+            self._relayout()
         area = classroom_screen().availableGeometry()
+        shadow = round(pb.MARGIN * self._scale)
         self.move(
-            area.x() + SCREEN_MARGIN - pb.MARGIN,
-            area.y() + SCREEN_MARGIN - pb.MARGIN + top_offset,
+            area.x() + SCREEN_MARGIN - shadow,
+            area.y() + SCREEN_MARGIN - shadow + top_offset,
         )
 
     # ---------- medidas ----------
@@ -193,8 +199,10 @@ class PillBar(QWidget):
         self._widths = widths
 
     def _relayout(self):
+        # El diseño se calcula a tamaño de diseño; la ventana es `scale` veces más grande
         self._layout = pb.compute_layout(self._progress, self._widths)
-        width, height = self._layout[2]
+        width = round(self._layout[2][0] * self._scale)
+        height = round(self._layout[2][1] * self._scale)
         if (width, height) != (self.width(), self.height()):
             self.resize(width, height)
 
@@ -212,6 +220,7 @@ class PillBar(QWidget):
     # ---------- mouse ----------
 
     def _hit(self, point):
+        point = QPointF(point.x() / self._scale, point.y() / self._scale)
         timer, others, _ = self._layout
         names = ["timer"] + [name for name, _, _ in PILLS]
         for name, rect in zip(names, [timer] + others):
@@ -261,6 +270,7 @@ class PillBar(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
         painter.setRenderHint(QPainter.TextAntialiasing)
+        painter.scale(self._scale, self._scale)  # se dibuja a tamaño de diseño
         timer, others, _ = self._layout
         self._paint_timer(painter, timer)
         for (name, icon_name, default), rect in zip(PILLS, others):

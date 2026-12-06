@@ -14,9 +14,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from core.layout import fit_in_main
+from core.placement import clamp, inside
 from core.ranking import medal, rank_students
 from interface.backdrop import Backdrop
-from interface.screens import classroom_screen
+from interface.screens import classroom_area, classroom_scale, classroom_screen
 from interface import theme
 
 BOARD_STYLE = """
@@ -106,15 +108,22 @@ class LeaderboardWindow(QWidget):
 
     def show_board(self, title, students):
         area = classroom_screen().availableGeometry()
-        width = min(int(area.width() * 0.62), 1100)
-        height = min(int(area.height() * 0.80), 820)
+        # Debajo de la banda de arriba (insignia, timer, vocabulario) y entero
+        # dentro de la pantalla del aula; si la pantalla es baja, se achica
+        scale = classroom_scale()
+        x, y, width, height = fit_in_main(
+            classroom_area(),
+            min(int(area.width() * 0.62), round(1100 * scale)),
+            min(int(area.height() * 0.80), round(820 * scale)),
+            scale=scale,
+        )
         self.setFixedSize(width, height)
         if not self._placed:  # solo la primera vez: después se queda donde la dejes
-            self.move(
-                area.center().x() - width // 2,
-                area.center().y() - height // 2,
-            )
+            self.move(x, y)
             self._placed = True
+        elif inside(classroom_area(), self.x() + 60, self.y() + 20):
+            # Si cambió la pantalla o el tamaño, que no quede cortada
+            self.move(*clamp(self.x(), self.y(), width, height, classroom_area()))
 
         self.set_data(title, students)
         self._backdrop.show_over(exclude=(self,))

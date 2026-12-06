@@ -20,9 +20,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from core.layout import panel_rect, strip_band
 from interface import icons, theme
 from interface.class_flow_page import ClassFlowPage
-from interface.screens import private_screen
+from interface.screens import classroom_scale, has_private_screen, private_screen
 
 # (clave, texto, icono de assets/icons, tipo)
 TOOLS = (
@@ -60,6 +61,7 @@ EXPANDED_W = 244
 COLLAPSED_W = 76
 ICON_PX = 22
 START_SIZE = (940, 660)
+MIN_SIZE = (560, 380)
 TIMER_CARD_W = 480
 SETTINGS_CARD_W = 520
 
@@ -185,6 +187,8 @@ class TeacherPanel(QWidget):
         self.setAttribute(Qt.WA_QuitOnClose, False)
         self.setWindowTitle("Hey Cam - Teacher panel")
         self.resize(*START_SIZE)
+        # Sin esto el panel no podría achicarse para caber en pantallas bajas
+        self.setMinimumSize(*MIN_SIZE)
         self.setStyleSheet(STYLE)
         self._collapsed = False
         self._listening = None
@@ -587,11 +591,18 @@ class TeacherPanel(QWidget):
         """Muestra el panel, centrado en una pantalla que no sea la del aula
         si hay otra."""
         if not self.isVisible():
+            # Se ajusta a la pantalla donde aparece: sin tapar la barra de tareas
             area = private_screen().availableGeometry()
-            self.move(
-                area.x() + (area.width() - self.width()) // 2,
-                area.y() + (area.height() - self.height()) // 2,
+            # Con una sola pantalla el panel comparte espacio con la franja de
+            # tickets: se coloca debajo de ella para no taparla.
+            reserve = 0 if has_private_screen() else strip_band(classroom_scale())
+            x, y, width, height = panel_rect(
+                (area.x(), area.y(), area.width(), area.height()),
+                START_SIZE,
+                reserve,
             )
+            self.resize(max(width, MIN_SIZE[0]), max(height, MIN_SIZE[1]))
+            self.move(x, y)
         self.showNormal()
         self.raise_()
         self.activateWindow()

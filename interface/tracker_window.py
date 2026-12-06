@@ -18,13 +18,14 @@ from PySide6.QtWidgets import (
 )
 
 from core.command_processor import set_tracker_students
-from core.placement import inside, settle, top_center
+from core.layout import strip_position
+from core.placement import inside, settle
 from core.tracker_backup import backup_folder, backup_if_needed, start_new_period
 from core.tracker_store import MAX_AMOUNT, TrackerError, TrackerStore
 from interface.celebration_popup import CelebrationPopup
 from interface.leaderboard_window import LeaderboardWindow
 from interface.groups_panel import GroupsPanel
-from interface.screens import classroom_area, classroom_screen
+from interface.screens import classroom_area, classroom_scale, classroom_screen
 from interface import theme
 
 STRIP_HEIGHT = 48
@@ -68,6 +69,21 @@ QComboBox QAbstractItemView {
     selection-color: #FAF6EC;
 }
 """
+
+def strip_style(scale):
+    """Estilo extra de la franja a la escala de la pantalla del aula (la franja
+    es lo único de esta ventana que ven los estudiantes)."""
+
+    def px(value):
+        return max(1, round(value * scale))
+
+    return (
+        f"QLabel#trackerLast {{ font-size: {px(16)}px; }}"
+        f"QPushButton#stripButton {{ font-size: {px(18)}px;"
+        f" padding: {px(4)}px {px(10)}px; }}"
+        f"QPushButton#stripButton:hover {{ border-radius: {px(16)}px; }}"
+    )
+
 
 DIALOG_STYLE = """
 QDialog { background-color: #FAF6EC; }
@@ -132,6 +148,7 @@ class TrackerWindow(QWidget):
         self.class_id = None
         self.expanded = False
         self._placed = False
+        self._scale = 1.0       # escala de la pantalla del aula (core/scale.py)
         self._settling = False  # la franja se está acomodando sola
 
         # Medio segundo después de dejar de moverla, se pega al margen
@@ -179,16 +196,31 @@ class TrackerWindow(QWidget):
             self.move(x, y)
             self._settling = False
 
+    def apply_scale(self):
+        """Tamaño de la franja según la pantalla del aula (1.0 = 1920x1080)."""
+        scale = classroom_scale()
+        if scale == self._scale:
+            return
+        self._scale = scale
+        self.setStyleSheet(STYLE + strip_style(scale))
+        self._strip.setFixedHeight(round(STRIP_HEIGHT * scale))
+        self._strip_row.setContentsMargins(round(22 * scale), 0, round(10 * scale), 0)
+        self.setFixedWidth(round(COLLAPSED_WIDTH * scale))
+        self.adjustSize()
+        self.update()
+
     def reset_position(self):
-        """Vuelve a su sitio de siempre: arriba y al centro de la pantalla del aula."""
-        self.move(*top_center(classroom_area(), self.width()))
+        """Vuelve a su sitio de siempre: arriba y al centro de la pantalla del aula
+        (o más a la izquierda si la pantalla es angosta y taparía el vocabulario)."""
+        self.apply_scale()
+        self.move(*strip_position(classroom_area(), self.width(), self._scale))
         self._placed = True
 
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing, True)
         rect = QRectF(self.rect()).adjusted(1, 1, -1, -1)
-        radius = theme.RADIUS_CARD if self.expanded else STRIP_HEIGHT / 2
+        radius = theme.RADIUS_CARD if self.expanded else STRIP_HEIGHT * self._scale / 2
         shape = QPainterPath()
         shape.addRoundedRect(rect, radius, radius)
 
@@ -218,9 +250,11 @@ class TrackerWindow(QWidget):
         strip.setObjectName("trackerStrip")
         strip.setAttribute(Qt.WA_StyledBackground, True)
         strip.setFixedHeight(STRIP_HEIGHT)
+        self._strip = strip
 
         row = QHBoxLayout(strip)
         row.setContentsMargins(22, 0, 10, 0)
+        self._strip_row = row
         row.setSpacing(0)
 
         self.last_label = QLabel("")
@@ -462,6 +496,7 @@ class TrackerWindow(QWidget):
 
     def apply_state(self, state):
         """Restaura dónde estaba la ventana y si estaba desplegada."""
+        self.apply_scale()
         x, y = state.get("x"), state.get("y")
         if x is not None and y is not None and self._is_position_visible(x, y):
             # Entera dentro de la pantalla del aula y con el margen de siempre
@@ -479,7 +514,7 @@ class TrackerWindow(QWidget):
 
     def set_expanded(self, expanded):
         self.expanded = False  # la lista ya no se despliega aqui
-        self.setFixedWidth(COLLAPSED_WIDTH)
+        self.setFixedWidth(round(COLLAPSED_WIDTH * self._scale))
         self.adjustSize()
 
     def toggle_table(self):
@@ -494,8 +529,9 @@ class TrackerWindow(QWidget):
 
     def show_strip(self):
         """Muestra la franja sin quitarle el teclado a la presentación."""
+        self.apply_scale()
         if not self._placed:
-            self.move(*top_center(classroom_area(), self.width()))
+            self.move(*strip_position(classroom_area(), self.width(), self._scale))
             self._placed = True
         self.refresh()
         self.setAttribute(Qt.WA_ShowWithoutActivating, True)

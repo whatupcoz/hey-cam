@@ -7,13 +7,13 @@ ventanas pintadas de Hey Cam. Un clic avisa con `on_click`; se puede
 arrastrar. Solo dibuja: no contiene lógica de la voz.
 """
 
-from PySide6.QtCore import QRectF, Qt
+from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QFont, QPainter
 from PySide6.QtWidgets import QWidget
 
 from core.placement import SCREEN_MARGIN
 from interface import icons, theme
-from interface.screens import classroom_screen
+from interface.screens import classroom_scale, classroom_screen
 
 CARD_W = 214
 CARD_H = 56
@@ -55,7 +55,8 @@ class HeyCamBadge(QWidget):
             | Qt.Tool
             | Qt.WindowDoesNotAcceptFocus
         )
-        self.resize(CARD_W + 2 * MARGIN, CARD_H + 2 * MARGIN)
+        self._scale = 1.0
+        self._apply_scale(1.0)
 
     # ---------- uso desde afuera ----------
 
@@ -64,12 +65,28 @@ class HeyCamBadge(QWidget):
             self._listening = listening
             self.update()
 
+    def _apply_scale(self, scale):
+        """Tamaño según la pantalla del aula (1.0 = 1920x1080): se dibuja a
+        tamaño de diseño y se agranda o se encoge con la escala."""
+        self._scale = scale
+        self.resize(
+            round((CARD_W + 2 * MARGIN) * scale),
+            round((CARD_H + 2 * MARGIN) * scale),
+        )
+
+    def _design_point(self, event):
+        """Posición del mouse en medidas de diseño (sin la escala)."""
+        point = event.position()
+        return QPointF(point.x() / self._scale, point.y() / self._scale)
+
     def reposition(self):
-        """Arriba a la izquierda de la pantalla del aula."""
+        """Arriba a la izquierda de la pantalla del aula, al tamaño que le toca."""
+        self._apply_scale(classroom_scale())
         area = classroom_screen().availableGeometry()
+        shadow = round(MARGIN * self._scale)
         self.move(
-            area.x() + SCREEN_MARGIN - MARGIN,
-            area.y() + SCREEN_MARGIN - MARGIN,
+            area.x() + SCREEN_MARGIN - shadow,
+            area.y() + SCREEN_MARGIN - shadow,
         )
 
     # ---------- mouse ----------
@@ -100,7 +117,7 @@ class HeyCamBadge(QWidget):
                 self._press = None  # ya no es un clic: es un arrastre
                 self.windowHandle().startSystemMove()
             return
-        hover = self._card().contains(event.position())
+        hover = self._card().contains(self._design_point(event))
         if hover != self._hover:
             self._hover = hover
             self.update()
@@ -109,7 +126,7 @@ class HeyCamBadge(QWidget):
     def mouseReleaseEvent(self, event):
         if event.button() == Qt.LeftButton and self._press is not None:
             self._press = None
-            if self._card().contains(event.position()):
+            if self._card().contains(self._design_point(event)):
                 if self.on_click is not None:
                     self.on_click()
         super().mouseReleaseEvent(event)
@@ -120,6 +137,7 @@ class HeyCamBadge(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
         painter.setRenderHint(QPainter.TextAntialiasing)
+        painter.scale(self._scale, self._scale)  # se dibuja a tamaño de diseño
 
         box = self._card()
         theme.paint_card(
