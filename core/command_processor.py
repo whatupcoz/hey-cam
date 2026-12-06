@@ -1,6 +1,7 @@
 import re
 from dataclasses import dataclass
 
+from core.quick_help import CLOSE_PHRASE, TOPIC_PHRASES
 from core.timer_phrases import duration_phrases
 from core.word_categories import spoken_forms
 
@@ -58,6 +59,12 @@ CANONICAL = {
     "display leaderboard": Command("tracker.board_show"),
     "hide leaderboard": Command("tracker.board_hide"),
 }
+
+# Ayuda rápida en pantalla: "timer help", "class flow help", ... y "close help".
+# Las frases y sus tarjetas viven en core/quick_help.py.
+for _phrase, _topic in TOPIC_PHRASES.items():
+    CANONICAL[_phrase] = Command("help.show", text=_topic)
+CANONICAL[CLOSE_PHRASE] = Command("help.close")
 
 # Versiones cortas: hacen exactamente lo mismo que la frase principal.
 ALIASES = {
@@ -404,6 +411,11 @@ HELP_GROUPS = [
     (
         "Despejar la pantalla de los estudiantes (el timer en marcha se queda)",
         ("window.clear", "window.restore"),
+    ),
+    (
+        "Ayuda rápida en pantalla (una tarjeta de 10 segundos con las frases "
+        "más útiles de esa función; «close help» la cierra antes)",
+        ("help.show", "help.close"),
     ),
     (
         "Seguimiento: abrir y mostrar el marcador",

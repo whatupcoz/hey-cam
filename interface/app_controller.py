@@ -7,6 +7,7 @@ from PySide6.QtWidgets import QMenu, QWidget
 from interface.command_actions import execute_timer_command
 from interface.help_dialog import HelpDialog, build_help_html
 from interface.hey_cam_badge import HeyCamBadge
+from interface.quick_help_card import HelpCard
 from interface.screens import classroom_screen, set_classroom_screen
 from interface.tracker_window import TrackerController
 from interface.vocabulary_controller import VocabularyController
@@ -39,6 +40,7 @@ class AppController(QWidget):
         )
         self.vocabulary = VocabularyController(self, self.settings)
         self.classflow = ClassFlowController(self, lambda: self.tracker._ensure_store())
+        self.help_card = HelpCard()
 
         self.timer_widget = TimerWidget()
         self.timer_widget.finished.connect(self.on_timer_finished)
@@ -52,6 +54,7 @@ class AppController(QWidget):
         self.voice_widget.router.register("vocabulary", self.handle_vocabulary_command)
         self.voice_widget.router.register("classflow", self.classflow.handle_command)
         self.voice_widget.router.register("display", self.handle_display_command)
+        self.voice_widget.router.register("help", self.handle_help_command)
         self.vocabulary.attach_voice(self.voice_widget)
         self.classflow.attach_voice(self.voice_widget)
         # Una clase nueva empieza con la lista de palabras de hoy en cero
@@ -210,6 +213,16 @@ class AppController(QWidget):
         ):
             self.vocabulary.set_presenting(True)
         return self.vocabulary.handle_command(command)
+
+    def handle_help_command(self, command):
+        """"timer help", "class flow help"... abren la tarjeta de ayuda rápida
+        en la pantalla del aula; "close help" la cierra."""
+        if command.action == "help.close":
+            return self.help_card.close_card()
+        if command.action == "help.show":
+            title = self.help_card.show_topic(command.text)
+            return f"Ayuda: {title}" if title else None
+        return None
 
     def handle_display_command(self, command):
         """"hide/show class flow" y "hide/show vocabulary": mueven el mismo
@@ -431,6 +444,7 @@ class AppController(QWidget):
         self._swap_timer.stop()
         self.teacher_panel.close()
         self.pill_bar.close()
+        self.help_card.close()
         self.badge.close()
         self.settings.set("tracker", self.tracker.state())
         self.classflow.close()
