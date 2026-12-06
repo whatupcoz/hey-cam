@@ -1,3 +1,6 @@
+from collections import namedtuple
+
+
 def rank_students(students):
     """Ordena por tickets (de más a menos) y asigna una posición.
 
@@ -16,3 +19,29 @@ def medal(position, tickets):
     if tickets <= 0:
         return ""
     return {1: "🥇", 2: "🥈", 3: "🥉"}.get(position, "")
+
+
+# Una fila del marcador grande, ya decidida (sin Qt):
+#   lead  = lo que va a la izquierda y MANDA: la medalla o el puesto (1, 2, 3...);
+#           sin ranking (orden por número) es el número del estudiante
+#   chip  = el número del estudiante, pequeño y discreto ("#12"); vacío sin ranking
+Entry = namedtuple("Entry", "student lead medal chip")
+
+
+def board_entries(students, ranked=True):
+    """Las filas del marcador grande, en el orden en que se muestran.
+
+    Con ranking van de más a menos tickets; el puesto es el lugar en la lista
+    (1, 2, 3...) y la medalla sigue los empates (quienes empatan en el podio
+    llevan el mismo color). El número de cada estudiante se muestra aparte,
+    pequeño, para que nadie lo confunda con el puesto.
+    """
+    if not ranked:
+        ordered = list(students)
+        return [Entry(s, str(s.number), "", "") for s in ordered]
+    entries = []
+    for index, (position, student) in enumerate(rank_students(students)):
+        mark = medal(position, student.tickets)
+        lead = mark if mark else str(index + 1)
+        entries.append(Entry(student, lead, mark, f"#{student.number}"))
+    return entries

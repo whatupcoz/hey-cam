@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
 
 from core.layout import fit_in_main
 from core.placement import clamp, inside
-from core.ranking import medal, rank_students
+from core.ranking import board_entries
 from interface.backdrop import Backdrop
 from interface.screens import classroom_area, classroom_scale, classroom_screen
 from interface import theme
@@ -156,26 +156,24 @@ class LeaderboardWindow(QWidget):
             self.grid.addWidget(empty, 0, 0)
             return
 
-        if self.ranked:
-            entries = rank_students(self._students)
-        else:
-            entries = [(None, student) for student in self._students]
+        entries = board_entries(self._students, self.ranked)
 
         columns = 2 if len(entries) > 6 else 1
         per_column = math.ceil(len(entries) / columns)
         available = self.height() - 150
         size = int(max(14, min(30, (available / per_column - 8) / 2.3)))
 
-        for index, (position, student) in enumerate(entries):
+        for index, entry in enumerate(entries):
             column, row = divmod(index, per_column)
-            self.grid.addWidget(self._make_row(position, student, size), row, column)
+            self.grid.addWidget(self._make_row(entry, size), row, column)
         self.grid.setColumnStretch(0, 1)
         self.grid.setColumnStretch(1, 1 if columns == 2 else 0)
 
-    def _make_row(self, position, student, size):
-        medal_mark = medal(position, student.tickets) if position is not None else ""
-        row_name = ROW_NAMES.get(medal_mark, "row")
-        freeze_color = "#7FC4FF" if row_name == "row" else "#1B5FA6"
+    def _make_row(self, entry, size):
+        student = entry.student
+        row_name = ROW_NAMES.get(entry.medal, "row")
+        podium = row_name != "row"
+        freeze_color = "#7FC4FF" if not podium else "#1B5FA6"
 
         frame = QFrame()
         frame.setObjectName(row_name)
@@ -183,29 +181,54 @@ class LeaderboardWindow(QWidget):
         frame.setStyleSheet(f"QLabel {{ font-size: {size}px; }}")
 
         layout = QHBoxLayout(frame)
-        layout.setContentsMargins(12, 0, 12, 0)
-        layout.setSpacing(10)
+        layout.setContentsMargins(10, 0, 12, 0)
+        layout.setSpacing(8)
 
-        lead = QLabel(f"{medal_mark} #{student.number}".strip())
-        lead.setStyleSheet("font-weight: bold;")
-        lead.setMinimumWidth(int(size * 4.2))
-        layout.addWidget(lead)
+        # El LUGAR (grande): la medalla o el puesto. Nunca el número del estudiante.
+        side = int(size * 1.6)
+        place = QLabel(entry.lead)
+        place.setAlignment(Qt.AlignCenter)
+        place.setFixedSize(side, side)
+        if entry.medal:
+            place.setStyleSheet(f"font-size: {int(size * 1.25)}px;")
+        else:
+            tint = "rgba(18, 38, 58, 0.16)" if podium else "rgba(255, 255, 255, 0.10)"
+            place.setStyleSheet(
+                f"font-weight: bold; background-color: {tint}; "
+                f"border-radius: {side // 2}px;"
+            )
+        layout.addWidget(place)
 
         name = QLabel(student.name)
         name.setTextFormat(Qt.PlainText)
         name.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         layout.addWidget(name, 1)
 
+        # El número del estudiante (pequeño y discreto): se ve, pero no manda
+        if entry.chip:
+            chip_text = "rgba(18, 38, 58, 0.62)" if podium else "#9FB1C2"
+            chip_fill = "rgba(18, 38, 58, 0.14)" if podium else "rgba(255, 255, 255, 0.09)"
+            chip = QLabel(entry.chip)
+            chip.setAlignment(Qt.AlignCenter)
+            chip_h = int(size * 1.1)
+            chip.setFixedSize(int(size * 2.4), chip_h)
+            chip.setStyleSheet(
+                f"font-size: {max(10, int(size * 0.62))}px; font-weight: bold; "
+                f"color: {chip_text}; background-color: {chip_fill}; "
+                f"border-radius: {chip_h // 2}px;"
+            )
+            layout.addWidget(chip, 0, Qt.AlignVCenter)
+
         tickets = QLabel(f"🎟 {student.tickets}")
         tickets.setStyleSheet("font-weight: bold;")
         tickets.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        tickets.setMinimumWidth(int(size * 3.0))
+        tickets.setFixedWidth(int(size * 3.6))
         layout.addWidget(tickets)
 
         freezes = QLabel(f"❄ {student.freezes}")
         freezes.setStyleSheet(f"font-weight: bold; color: {freeze_color};")
         freezes.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        freezes.setMinimumWidth(int(size * 3.0))
+        freezes.setFixedWidth(int(size * 2.6))
         layout.addWidget(freezes)
         return frame
 
