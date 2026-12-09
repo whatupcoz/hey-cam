@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from core.group_timeline import CardState, Timeline
+from core.group_timeline import CardState, make_timeline
 from core.layout import BOTTOM_RESERVE, top_band
 from core.text_fit import fit_text_size, line_spacing, title_size
 from interface.backdrop import Backdrop
@@ -130,11 +130,13 @@ class GroupsDisplay(QWidget):
 
     # ---------- mostrar ----------
 
-    def show_groups(self, groups, animate=True, only=None):
+    def show_groups(self, groups, animate=True, only=None, style="deal"):
         """groups: lista de grupos; cada grupo es una lista de nombres.
 
         only: número de un equipo (0 = el primero). Si se da, se muestra solo
         ese equipo, grande y en el centro, sin animación.
+        style: la animación, "deal" (reparto) o "slide" (deslizar); ver
+        core/group_timeline.py. El panel ya resolvió "aleatoria" a una de ellas.
         """
         self._stop_animation()
 
@@ -162,7 +164,7 @@ class GroupsDisplay(QWidget):
         # lo pequeño de Hey Cam (vocabulario, insignia, timer) se queda por encima
         self._backdrop._raise_overlays((self,))
         if animate and self._cards:
-            self._timeline = Timeline([len(card.lines) for card in self._cards])
+            self._timeline = make_timeline(style, [len(card.lines) for card in self._cards])
             self._start = time.monotonic()
             self._timer.start()
         self.update()

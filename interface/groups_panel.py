@@ -24,6 +24,7 @@ from core.grouping import (
     swap_students,
     violations,
 )
+from core.group_timeline import CHOICES, LABELS, resolve_style
 from core.tracker_store import TrackerError
 from interface.groups_display import GroupsDisplay, team_color
 from interface.screens import has_private_screen, private_screen
@@ -92,9 +93,11 @@ class GroupsPanel(QWidget):
     grupos. Se abre en la pantalla que no es la del aula. Los grupos se
     muestran a la clase en GroupsDisplay, que solo recibe nombres."""
 
-    def __init__(self, store):
+    def __init__(self, store, settings=None):
         super().__init__()
         self.store = store
+        self.settings = settings  # para recordar la animación elegida
+        self._last_style = None   # la animación de la vez anterior (para no repetir)
         self.class_id = None
         self._loading = False
         self._rows = {}  # número -> (casilla de presente, selector de nivel)
@@ -183,6 +186,15 @@ class GroupsPanel(QWidget):
         self.animate_check = QCheckBox("Animación")
         self.animate_check.setChecked(True)
         top.addWidget(self.animate_check)
+        self.animation_combo = QComboBox()
+        for choice in CHOICES:
+            self.animation_combo.addItem(LABELS[choice], choice)
+        if self.settings is not None:
+            index = self.animation_combo.findData(self.settings.get("groups_animation"))
+            if index >= 0:
+                self.animation_combo.setCurrentIndex(index)
+        self.animation_combo.currentIndexChanged.connect(self._animation_changed)
+        top.addWidget(self.animation_combo)
         top.addStretch()
         outer.addLayout(top)
 
@@ -460,9 +472,22 @@ class GroupsPanel(QWidget):
         self.confirmed = False
         self._populate_move_controls()
         self._update_proposal_text()
-        self.display.show_groups(
-            self._named_groups(), animate=self.animate_check.isChecked()
+        self._last_style = resolve_style(
+            self.animation_combo.currentData(), self._last_style
         )
+        self.display.show_groups(
+            self._named_groups(),
+            animate=self.animate_check.isChecked(),
+            style=self._last_style,
+        )
+
+    def _animation_changed(self, index):
+        """El profesor eligió otra animación: se guarda para la próxima vez."""
+        if self.settings is None:
+            return
+        self.settings.set("groups_animation", self.animation_combo.itemData(index))
+        if not self.settings.save():
+            print(self.settings.problem)
 
     def confirm(self):
         if not self.proposal:

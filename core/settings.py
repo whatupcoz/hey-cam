@@ -3,6 +3,8 @@ import json
 import os
 from pathlib import Path
 
+from core.group_timeline import CHOICES, DEFAULT_CHOICE
+
 DEFAULTS = {
     "microphone": "",        # nombre del micrófono; vacío = el primero de la lista
     "always_on_top": False,
@@ -13,6 +15,7 @@ DEFAULTS = {
     "show_vocabulary_to_students": True,  # Display Settings
     "show_class_flow_to_students": False,  # Display Settings
     "vocabulary_confirmation": "medium",  # palabras parecidas: off, low, medium, high
+    "groups_animation": DEFAULT_CHOICE,   # animación de los grupos: random, deal o slide
     "compact": False,        # modo compacto: solo se ven los números
     "window": {"x": None, "y": None, "width": 380, "height": 580},
     # ventana del seguimiento: si estaba abierta, si estaba desplegada y dónde
@@ -120,6 +123,8 @@ class Settings:
                 self.data[key] = saved[key]
         if saved.get("vocabulary_confirmation") in ("off", "low", "medium", "high"):
             self.data["vocabulary_confirmation"] = saved["vocabulary_confirmation"]
+        if saved.get("groups_animation") in CHOICES:
+            self.data["groups_animation"] = saved["groups_animation"]
         self.data["window"] = _clean_window(saved.get("window"))
         self.data["tracker"] = _clean_tracker(saved.get("tracker"))
 

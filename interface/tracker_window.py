@@ -862,7 +862,9 @@ class TrackerController:
         if store is None:
             return None
         if self.groups_panel is None:
-            self.groups_panel = GroupsPanel(store)
+            self.groups_panel = GroupsPanel(
+                store, settings=getattr(self._parent, "settings", None)
+            )
             self.groups_panel.on_attention = self._groups_attention
         return self.groups_panel
 

@@ -1,11 +1,22 @@
+import random
 import unittest
 
 from core.group_timeline import (
-    MAX_TOTAL,
-    NAME_FADE,
-    NAME_GAP,
-    Timeline,
+    CHOICES,
+    DEAL_GAP,
+    DEAL_MAX_TOTAL,
+    DEAL_NAME_FADE,
+    DEFAULT_CHOICE,
+    LABELS,
+    SLIDE_MAX_TOTAL,
+    SLIDE_NAME_FADE,
+    SLIDE_NAME_GAP,
+    STYLES,
+    DealTimeline,
+    SlideTimeline,
     ease_in_out_cubic,
+    make_timeline,
+    resolve_style,
 )
 
 
@@ -24,19 +35,19 @@ class EasingTests(unittest.TestCase):
         self.assertEqual(values, sorted(values))
 
 
-class TimelineTests(unittest.TestCase):
+class SlideTimelineTests(unittest.TestCase):
     def test_a_box_is_hidden_before_its_turn(self):
-        timeline = Timeline([4, 4, 4])
+        timeline = SlideTimeline([4, 4, 4])
         state = timeline.state_at(1, timeline.starts[1] - 0.01)
         self.assertFalse(state.visible)
         self.assertEqual(state.box_alpha, 0.0)
         self.assertEqual(state.slide, 0.0)
 
     def test_the_first_box_starts_at_zero(self):
-        self.assertEqual(Timeline([4]).starts[0], 0.0)
+        self.assertEqual(SlideTimeline([4]).starts[0], 0.0)
 
     def test_a_box_appears_at_the_center_and_ends_in_place(self):
-        timeline = Timeline([4, 4, 4])
+        timeline = SlideTimeline([4, 4, 4])
         start = timeline.starts[0]
         first = timeline.state_at(0, start + 0.01)
         self.assertTrue(first.visible)
@@ -47,25 +58,25 @@ class TimelineTests(unittest.TestCase):
         self.assertTrue(all(alpha == 1.0 for alpha in final.line_alphas))
 
     def test_names_come_in_one_after_another(self):
-        timeline = Timeline([4])
+        timeline = SlideTimeline([4])
         for time in (0.5, 1.0, 1.3, 1.8):
             alphas = timeline.state_at(0, time).line_alphas
             self.assertEqual(list(alphas), sorted(alphas, reverse=True))
 
     def test_every_name_is_fully_visible_before_the_box_moves(self):
-        timeline = Timeline([5, 4, 4])
+        timeline = SlideTimeline([5, 4, 4])
         for index in range(3):
             state = timeline.state_at(index, timeline.starts[index] + timeline.slide_starts[index])
             self.assertTrue(all(alpha == 1.0 for alpha in state.line_alphas))
             self.assertAlmostEqual(state.slide, 0.0, places=6)
             
     def test_there_is_time_to_read_before_the_box_moves(self):
-        timeline = Timeline([4])  # sin acelerar
+        timeline = SlideTimeline([4])  # sin acelerar
         last_name_done = timeline.name_delay + 3 * timeline.name_gap + timeline.name_fade
         self.assertGreaterEqual(timeline.slide_starts[0] - last_name_done, 0.9)
 
     def test_boxes_move_to_their_place_in_order(self):
-        timeline = Timeline([4] * 6)
+        timeline = SlideTimeline([4] * 6)
         for index in range(5):
             self.assertLess(timeline.starts[index], timeline.starts[index + 1])
             self.assertLess(
@@ -74,34 +85,159 @@ class TimelineTests(unittest.TestCase):
             )
 
     def test_the_next_box_enters_while_the_previous_one_is_still_sliding(self):
-        timeline = Timeline([4, 4])
+        timeline = SlideTimeline([4, 4])
         slide_end = timeline.starts[0] + timeline.slide_starts[0] + timeline.slide_time
         self.assertLess(timeline.starts[1], slide_end)
 
     def test_a_short_animation_is_not_accelerated(self):
-        timeline = Timeline([4, 4, 4])
+        timeline = SlideTimeline([4, 4, 4])
         self.assertEqual(timeline.scale, 1.0)
 
     def test_a_long_animation_is_accelerated_to_the_maximum(self):
-        timeline = Timeline([6] * 9)
+        timeline = SlideTimeline([6] * 9)
         self.assertLess(timeline.scale, 1.0)
-        self.assertAlmostEqual(timeline.total, MAX_TOTAL)
+        self.assertAlmostEqual(timeline.total, SLIDE_MAX_TOTAL)
 
     def test_everything_is_finished_by_the_total_time(self):
         for lines in ([4] * 2, [4] * 6, [7] * 9):
-            timeline = Timeline(lines)
+            timeline = SlideTimeline(lines)
             for index in range(len(lines)):
                 state = timeline.state_at(index, timeline.total)
                 self.assertEqual(state.slide, 1.0)
                 self.assertTrue(all(alpha == 1.0 for alpha in state.line_alphas))
 
     def test_no_groups_has_no_total(self):
-        timeline = Timeline([])
+        timeline = SlideTimeline([])
         self.assertEqual(timeline.total, 0.0)
 
     def test_constants_leave_room_for_each_name(self):
-        self.assertGreater(NAME_FADE, 0.3)
-        self.assertGreater(NAME_GAP, 0.15)
+        self.assertGreater(SLIDE_NAME_FADE, 0.3)
+        self.assertGreater(SLIDE_NAME_GAP, 0.15)
+
+
+class DealTimelineTests(unittest.TestCase):
+    def test_a_box_is_hidden_before_its_turn(self):
+        timeline = DealTimeline([3, 3, 3])
+        state = timeline.state_at(1, timeline.starts[1] - 0.01)
+        self.assertFalse(state.visible)
+        self.assertEqual(state.box_alpha, 0.0)
+
+    def test_the_first_box_starts_at_zero(self):
+        self.assertEqual(DealTimeline([3]).starts[0], 0.0)
+
+    def test_boxes_appear_in_order_and_always_in_place(self):
+        timeline = DealTimeline([3] * 6)
+        for index in range(5):
+            self.assertLess(timeline.starts[index], timeline.starts[index + 1])
+        for time in (0.0, 0.5, 2.0, timeline.total):
+            for index in range(6):
+                self.assertEqual(timeline.state_at(index, time).slide, 1.0)
+
+    def test_all_boxes_are_full_and_empty_before_the_first_name(self):
+        timeline = DealTimeline([3] * 8)
+        first_name = min(row[1] for row in timeline.name_starts)
+        self.assertGreaterEqual(first_name, timeline.boxes_done)
+        for index in range(8):
+            state = timeline.state_at(index, first_name - 0.001)
+            self.assertEqual(state.box_alpha, 1.0)
+            self.assertEqual(state.line_alphas[0], 1.0)           # el título
+            self.assertTrue(all(a == 0.0 for a in state.line_alphas[1:]))
+
+    def test_names_are_dealt_one_member_per_team_at_a_time(self):
+        timeline = DealTimeline([3, 3, 3])
+        firsts = [timeline.name_starts[i][1] for i in range(3)]
+        seconds = [timeline.name_starts[i][2] for i in range(3)]
+        self.assertEqual(firsts, sorted(firsts))
+        self.assertLess(max(firsts), min(seconds))
+
+    def test_names_come_in_one_after_another(self):
+        timeline = DealTimeline([4])
+        starts = timeline.name_starts[0][1:]
+        self.assertEqual(starts, sorted(starts))
+        for first, second in zip(starts, starts[1:]):
+            self.assertAlmostEqual(second - first, DEAL_GAP)
+
+    def test_teams_with_fewer_names_are_skipped_without_gaps(self):
+        timeline = DealTimeline([3, 2, 3])  # el equipo del medio tiene un solo nombre
+        order = sorted(
+            (timeline.name_starts[i][line], i, line)
+            for i, lines in enumerate([3, 2, 3])
+            for line in range(1, lines)
+        )
+        self.assertEqual([(i, line) for _, i, line in order],
+                         [(0, 1), (1, 1), (2, 1), (0, 2), (2, 2)])
+
+    def test_everything_is_finished_by_the_total_time(self):
+        for lines in ([3] * 2, [3] * 6, [7] * 9):
+            timeline = DealTimeline(lines)
+            for index in range(len(lines)):
+                state = timeline.state_at(index, timeline.total)
+                self.assertEqual(state.box_alpha, 1.0)
+                self.assertTrue(all(alpha == 1.0 for alpha in state.line_alphas))
+
+    def test_a_typical_class_is_short(self):
+        timeline = DealTimeline([3] * 4)  # 4 equipos de 2
+        self.assertEqual(timeline.scale, 1.0)
+        self.assertLess(timeline.total, 5.0)
+
+    def test_a_long_animation_is_accelerated_to_the_maximum(self):
+        timeline = DealTimeline([7] * 9)
+        self.assertLess(timeline.scale, 1.0)
+        self.assertAlmostEqual(timeline.total, DEAL_MAX_TOTAL)
+
+    def test_no_groups_has_no_total(self):
+        timeline = DealTimeline([])
+        self.assertEqual(timeline.total, 0.0)
+
+    def test_boxes_without_names_finish_with_the_boxes(self):
+        timeline = DealTimeline([1, 1])
+        self.assertAlmostEqual(timeline.total, timeline.boxes_done)
+
+    def test_constants_leave_room_for_each_name(self):
+        self.assertGreater(DEAL_NAME_FADE, 0.25)
+        self.assertGreater(DEAL_GAP, 0.1)
+
+
+class ChoiceTests(unittest.TestCase):
+    def test_every_choice_has_a_label_and_random_is_the_default(self):
+        self.assertEqual(DEFAULT_CHOICE, "random")
+        self.assertEqual(set(CHOICES), set(LABELS))
+        self.assertEqual(CHOICES, ("random",) + STYLES)
+
+    def test_a_fixed_choice_is_respected(self):
+        for style in STYLES:
+            for last in (None, "deal", "slide"):
+                self.assertEqual(resolve_style(style, last), style)
+
+    def test_random_never_repeats_the_previous_style(self):
+        rng = random.Random(1)
+        last = None
+        for _ in range(50):
+            style = resolve_style("random", last, rng)
+            self.assertIn(style, STYLES)
+            self.assertNotEqual(style, last)
+            last = style
+
+    def test_random_uses_both_styles(self):
+        rng = random.Random(2)
+        seen = {resolve_style("random", None, rng) for _ in range(30)}
+        self.assertEqual(seen, set(STYLES))
+
+    def test_an_unknown_choice_acts_like_random(self):
+        self.assertIn(resolve_style("nonsense", None, random.Random(3)), STYLES)
+
+    def test_make_timeline_builds_the_right_one(self):
+        self.assertIsInstance(make_timeline("slide", [4, 4]), SlideTimeline)
+        self.assertIsInstance(make_timeline("deal", [4, 4]), DealTimeline)
+        self.assertIsInstance(make_timeline("???", [4, 4]), DealTimeline)
+
+    def test_both_timelines_share_the_same_interface(self):
+        for style in STYLES:
+            timeline = make_timeline(style, [3, 3, 3])
+            self.assertGreater(timeline.total, 0)
+            state = timeline.state_at(0, timeline.total)
+            self.assertEqual(state.slide, 1.0)
+            self.assertEqual(state.box_alpha, 1.0)
 
 
 if __name__ == "__main__":
