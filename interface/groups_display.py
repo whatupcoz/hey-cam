@@ -12,10 +12,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from core.group_icons import group_icon_size, name_icon_size, name_indent
 from core.group_timeline import CardState, make_timeline
 from core.layout import BOTTOM_RESERVE, top_band
 from core.text_fit import fit_text_size, line_spacing, title_size
 from interface.backdrop import Backdrop
+from interface.icons import paint_icon
 from interface.screens import classroom_scale, classroom_screen
 
 FRAME_MS = 16  # unos 60 cuadros por segundo
@@ -102,6 +104,7 @@ class GroupsDisplay(QWidget):
         self._name_font = QFont()
         self._spacing = 4
         self._size = (0, 0)
+        self._style = "deal"  # la animación en curso (para el icono de grupo)
 
         # La foto difuminada que se ve detrás de los equipos
         self._backdrop = Backdrop()
@@ -139,6 +142,7 @@ class GroupsDisplay(QWidget):
         core/group_timeline.py. El panel ya resolvió "aleatoria" a una de ellas.
         """
         self._stop_animation()
+        self._style = style
 
         area = classroom_screen().availableGeometry()
         width = int(area.width() * 0.86)
@@ -175,7 +179,10 @@ class GroupsDisplay(QWidget):
         font.setPixelSize(pixel_size)
         font.setBold(bold)
         metrics = QFontMetrics(font)
-        return metrics.horizontalAdvance(text), metrics.height()
+        width = metrics.horizontalAdvance(text)
+        if not bold:
+            width += name_indent(pixel_size)  # los nombres llevan un icono a la izquierda
+        return width, metrics.height()
 
     def _build(self, groups, width, height, team_indexes=None):
         self._cards = []
@@ -301,6 +308,10 @@ class GroupsDisplay(QWidget):
         painter.drawRoundedRect(rect, 16, 16)
 
         y = rect.top() + PAD_Y
+        name_pixels = self._name_font.pixelSize()
+        indent = name_indent(name_pixels)
+        icon = name_icon_size(name_pixels)
+        free_top = y
         for number, text in enumerate(card.lines):
             font = self._title_font if number == 0 else self._name_font
             metrics = QFontMetrics(font)
@@ -308,12 +319,53 @@ class GroupsDisplay(QWidget):
             color.setAlphaF(state.line_alphas[number])
             painter.setFont(font)
             painter.setPen(color)
-            line_rect = QRectF(
-                rect.left() + PAD_X, y, rect.width() - 2 * PAD_X, metrics.height()
-            )
+            left = rect.left() + PAD_X
+            width = rect.width() - 2 * PAD_X
+            if number > 0:
+                self._paint_person(
+                    painter, left, y + (metrics.height() - icon) / 2, icon, color
+                )
+                left += indent
+                width -= indent
+            line_rect = QRectF(left, y, width, metrics.height())
             shown = metrics.elidedText(text, Qt.ElideRight, int(line_rect.width()))
             painter.drawText(line_rect, Qt.AlignLeft | Qt.AlignVCenter, shown)
             y += metrics.height() + self._spacing
+            if number == 0:
+                free_top = y
+
+        # Caja vacía (animación "deal"): un icono de grupo que se desvanece
+        # cuando entra el primer nombre
+        if self._style == "deal" and len(card.lines) > 1 and self._start is not None:
+            fade = state.box_alpha * (1.0 - state.line_alphas[1])
+            if fade > 0:
+                self._paint_group_icon(painter, rect, free_top, card.text_color, fade)
+
+    def _paint_person(self, painter, x, y, size, color):
+        """El icono "user" (Lucide) en un cuadrado de lado 'size'."""
+        self._paint_lucide(painter, "user", QRectF(x, y, size, size), color, color.alphaF())
+
+    def _paint_group_icon(self, painter, rect, top, base_color, alpha):
+        """El icono "users" (Lucide) en el centro del espacio libre de una caja vacía."""
+        free_height = rect.bottom() - PAD_Y - top
+        size = group_icon_size(rect.width() - 2 * PAD_X, free_height)
+        if size <= 0:
+            return
+        left = rect.center().x() - size / 2
+        icon_top = top + (free_height - size) / 2
+        self._paint_lucide(
+            painter, "users", QRectF(left, icon_top, size, size), base_color, alpha * 0.6
+        )
+
+    def _paint_lucide(self, painter, name, rect, color, opacity):
+        """Dibuja un icono de assets/icons con el color de 'color' y la
+        transparencia 'opacity' (0 a 1)."""
+        if opacity <= 0:
+            return
+        painter.save()
+        painter.setOpacity(min(1.0, opacity))
+        paint_icon(painter, rect, name, QColor(color).name())
+        painter.restore()
 
     # ---------- eventos ----------
 
