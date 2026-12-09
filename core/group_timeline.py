@@ -8,6 +8,11 @@ from dataclasses import dataclass
 #   "fly"   : las cajas aparecen vacías y cada nombre vuela desde el centro a su equipo.
 # El profesor elige una, o "random" (una distinta cada vez).
 
+# Intro corta ("Creating groups...") antes de cualquier animación. Un clic la
+# salta junto con la animación. Con 0 no hay intro.
+INTRO_TIME = 0.9
+INTRO_FADE = 0.15   # fracción de la intro en que el icono aparece y se va (0 a 1)
+
 STYLES = ("deal", "slide", "fly")
 CHOICES = ("random",) + STYLES      # lo que se guarda en la configuración
 DEFAULT_CHOICE = "random"
@@ -16,13 +21,13 @@ LABELS = {"random": "Aleatoria", "deal": "Reparto", "slide": "Deslizar", "fly": 
 # ---- animación "slide" (la clásica) ----
 # ---- tiempos de la animación, en segundos (se pueden ajustar) ----
 SLIDE_FADE_BOX = 0.35     # el fondo de la caja aparece
-SLIDE_NAME_DELAY = 0.15   # cuánto tarda en empezar a entrar el primer texto
-SLIDE_NAME_FADE = 0.45    # lo que tarda cada nombre en aparecer del todo
-SLIDE_NAME_GAP = 0.25     # tiempo entre un nombre y el siguiente
-SLIDE_READ_TIME = 1.0     # los nombres quedan a la vista este tiempo antes de moverse
-SLIDE_TIME = 0.6        # lo que tarda la caja en deslizarse a su lugar
+SLIDE_NAME_DELAY = 0.1    # cuánto tarda en empezar a entrar el primer texto
+SLIDE_NAME_FADE = 0.3     # lo que tarda cada nombre en aparecer del todo
+SLIDE_NAME_GAP = 0.12    # tiempo entre un nombre y el siguiente
+SLIDE_READ_TIME = 0.2     # los nombres quedan a la vista este tiempo antes de moverse
+SLIDE_TIME = 0.5        # lo que tarda la caja en deslizarse a su lugar
 SLIDE_OVERLAP = 0.5       # el siguiente equipo entra cuando la caja va a mitad del deslizamiento
-SLIDE_MAX_TOTAL = 14.0    # si la animación saldría más larga, se acelera
+SLIDE_MAX_TOTAL = 9.0    # si la animación saldría más larga, se acelera
 
 # ---- animación "fly" (los nombres vuelan) ----
 FLY_BOX_FADE = 0.35   # lo que tarda cada caja en aparecer del todo
@@ -237,6 +242,19 @@ class FlyTimeline:
             progress.append(ease_in_out_cubic(flown))
             alphas.append(clamp01(flown / FLY_FADE_IN))
         return CardState(True, box_alpha, tuple(alphas), 1.0, tuple(progress))
+
+
+def intro_progress(elapsed, intro_time=INTRO_TIME):
+    """Cuánto de la intro ha pasado (0 a 1), o None si ya terminó (o no hay)."""
+    if intro_time <= 0 or elapsed >= intro_time:
+        return None
+    return clamp01(elapsed / intro_time)
+
+
+def intro_alpha(progress):
+    """Visibilidad del icono y del texto de la intro: aparece al empezar y se
+    desvanece al terminar."""
+    return clamp01(min(progress, 1.0 - progress) / INTRO_FADE)
 
 
 def resolve_style(choice, last=None, rng=None):

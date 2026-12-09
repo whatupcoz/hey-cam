@@ -8,6 +8,7 @@ from core.group_timeline import (
     DEAL_NAME_FADE,
     DEFAULT_CHOICE,
     FLY_MAX_TOTAL,
+    INTRO_TIME,
     LABELS,
     SLIDE_MAX_TOTAL,
     SLIDE_NAME_FADE,
@@ -17,6 +18,8 @@ from core.group_timeline import (
     FlyTimeline,
     SlideTimeline,
     deal_order,
+    intro_alpha,
+    intro_progress,
     ease_in_out_cubic,
     make_timeline,
     resolve_style,
@@ -76,7 +79,7 @@ class SlideTimelineTests(unittest.TestCase):
     def test_there_is_time_to_read_before_the_box_moves(self):
         timeline = SlideTimeline([4])  # sin acelerar
         last_name_done = timeline.name_delay + 3 * timeline.name_gap + timeline.name_fade
-        self.assertGreaterEqual(timeline.slide_starts[0] - last_name_done, 0.9)
+        self.assertGreaterEqual(timeline.slide_starts[0] - last_name_done, 0.15)
 
     def test_boxes_move_to_their_place_in_order(self):
         timeline = SlideTimeline([4] * 6)
@@ -114,8 +117,8 @@ class SlideTimelineTests(unittest.TestCase):
         self.assertEqual(timeline.total, 0.0)
 
     def test_constants_leave_room_for_each_name(self):
-        self.assertGreater(SLIDE_NAME_FADE, 0.3)
-        self.assertGreater(SLIDE_NAME_GAP, 0.15)
+        self.assertGreaterEqual(SLIDE_NAME_FADE, 0.3)
+        self.assertGreater(SLIDE_NAME_GAP, 0.1)
 
 
 class DealTimelineTests(unittest.TestCase):
@@ -272,6 +275,29 @@ class FlyTimelineTests(unittest.TestCase):
 
     def test_no_groups_has_no_total(self):
         self.assertEqual(FlyTimeline([]).total, 0.0)
+
+
+class IntroTests(unittest.TestCase):
+    def test_the_intro_is_short(self):
+        self.assertGreater(INTRO_TIME, 0)
+        self.assertLessEqual(INTRO_TIME, 1.5)
+
+    def test_progress_goes_from_zero_to_one_and_then_ends(self):
+        self.assertEqual(intro_progress(0.0), 0.0)
+        self.assertAlmostEqual(intro_progress(INTRO_TIME / 2), 0.5)
+        self.assertIsNone(intro_progress(INTRO_TIME))
+        self.assertIsNone(intro_progress(INTRO_TIME + 3))
+
+    def test_no_intro_when_its_duration_is_zero(self):
+        self.assertIsNone(intro_progress(0.0, 0))
+        self.assertIsNone(intro_progress(0.3, 0))
+
+    def test_it_fades_in_and_out(self):
+        self.assertEqual(intro_alpha(0.0), 0.0)
+        self.assertEqual(intro_alpha(0.5), 1.0)
+        self.assertEqual(intro_alpha(1.0), 0.0)
+        values = [intro_alpha(n / 100) for n in range(0, 51)]
+        self.assertEqual(values, sorted(values))
 
 
 class ChoiceTests(unittest.TestCase):

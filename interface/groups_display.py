@@ -13,10 +13,17 @@ from PySide6.QtWidgets import (
 )
 
 from core.group_icons import group_icon_size, name_icon_size, name_indent
-from core.group_timeline import CardState, make_timeline
+from core.group_timeline import (
+    INTRO_TIME,
+    CardState,
+    intro_alpha,
+    intro_progress,
+    make_timeline,
+)
 from core.layout import BOTTOM_RESERVE, top_band
 from core.text_fit import fit_text_size, line_spacing, title_size
 from interface.backdrop import Backdrop
+from interface import theme
 from interface.icons import paint_icon
 from interface.screens import classroom_scale, classroom_screen
 
@@ -105,6 +112,7 @@ class GroupsDisplay(QWidget):
         self._spacing = 4
         self._size = (0, 0)
         self._style = "deal"  # la animación en curso (para el icono de grupo)
+        self._intro = 0.0     # lo que dura la intro de esta animación (0 = sin intro)
 
         # La foto difuminada que se ve detrás de los equipos
         self._backdrop = Backdrop()
@@ -169,6 +177,7 @@ class GroupsDisplay(QWidget):
         self._backdrop._raise_overlays((self,))
         if animate and self._cards:
             self._timeline = make_timeline(style, [len(card.lines) for card in self._cards])
+            self._intro = INTRO_TIME
             self._start = time.monotonic()
             self._timer.start()
         self.update()
@@ -255,7 +264,7 @@ class GroupsDisplay(QWidget):
 
     def _tick(self):
         elapsed = self._elapsed()
-        if elapsed is None or elapsed >= self._timeline.total + 0.05:
+        if elapsed is None or elapsed >= self._intro + self._timeline.total + 0.05:
             self._stop_animation()
         self.update()
 
@@ -290,6 +299,12 @@ class GroupsDisplay(QWidget):
             return
 
         elapsed = self._elapsed()
+        if elapsed is not None:
+            progress = intro_progress(elapsed, self._intro)
+            if progress is not None:
+                self._paint_intro(painter, progress)
+                return
+            elapsed -= self._intro  # la animación de las cajas empieza al acabar la intro
         states = []
         for index, card in enumerate(self._cards):
             if elapsed is None:
@@ -303,6 +318,55 @@ class GroupsDisplay(QWidget):
         for card, state in zip(self._cards, states):
             if state.visible and state.line_progress:
                 self._paint_flying(painter, card, state)
+
+    def _paint_intro(self, painter, progress):
+        """"Creating groups...": un icono de grupo, el texto y una barra que se llena."""
+        width, height = self._size
+        alpha = intro_alpha(progress)
+        center_x = width / 2
+        icon_size = max(48, int(min(width, height) * 0.16))
+        icon_top = height * 0.5 - icon_size * 1.05
+        self._paint_lucide(
+            painter,
+            "users",
+            QRectF(center_x - icon_size / 2, icon_top, icon_size, icon_size),
+            QColor(theme.TEAL_BRIGHT),
+            alpha,
+        )
+
+        font = QFont(self.font())
+        font.setPixelSize(max(22, int(height * 0.05)))
+        font.setBold(True)
+        metrics = QFontMetrics(font)
+        text_top = icon_top + icon_size + metrics.height() * 0.4
+        painter.save()
+        painter.setOpacity(alpha)
+        painter.setFont(font)
+        painter.setPen(QColor(theme.CREAM))
+        painter.drawText(
+            QRectF(0, text_top, width, metrics.height()),
+            Qt.AlignHCenter | Qt.AlignVCenter,
+            "Creating groups...",
+        )
+
+        bar_width = width * 0.3
+        bar_height = max(8, int(height * 0.014))
+        bar = QRectF(
+            center_x - bar_width / 2,
+            text_top + metrics.height() + bar_height * 1.8,
+            bar_width,
+            bar_height,
+        )
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(theme.PENDING))
+        painter.drawRoundedRect(bar, bar_height / 2, bar_height / 2)
+        painter.setBrush(QColor(theme.TEAL_BRIGHT))
+        painter.drawRoundedRect(
+            QRectF(bar.left(), bar.top(), bar.width() * progress, bar.height()),
+            bar_height / 2,
+            bar_height / 2,
+        )
+        painter.restore()
 
     def _paint_card(self, painter, card, state):
         rect = self._card_rect(card, state.slide)
