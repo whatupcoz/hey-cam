@@ -57,6 +57,8 @@ class ClassFlowBar(QWidget):
         self._target = theme.OPACITY_ACTIVE
         self._hover = ""       # "pause", "skip" o ""
         self._inside = False   # el mouse esta sobre la barra
+        self._pinned = False   # la ayuda rapida la mantiene visible y sin atenuar
+        self._preview = False  # lo que se ve es una barra de muestra
 
         self._idle_timer = QTimer(self)
         self._idle_timer.setSingleShot(True)
@@ -83,6 +85,10 @@ class ClassFlowBar(QWidget):
     def set_view(self, view):
         """Muestra una BarView; None oculta la barra. Si es igual a la
         anterior no se repinta, asi que se puede llamar a cada rato."""
+        if self._pinned:
+            if view is None:
+                return  # la ayuda la mantiene a la vista hasta que se cierre
+            self._preview = False
         if view is None:
             self._idle_timer.stop()
             self._fade_timer.stop()
@@ -101,6 +107,31 @@ class ClassFlowBar(QWidget):
         elif old is None or self._important_change(old, view):
             self.wake()
         self.update()
+
+    def pin(self, sample):
+        """La ayuda rápida de Class Flow la muestra, completa y sin atenuar,
+        aunque no haya clase o esté oculta para los estudiantes. Si no hay una
+        barra real que mostrar, se ve la de muestra `sample`."""
+        self._pinned = True
+        if self._view is None or not self.isVisible():
+            if self._view is None:
+                self._view = sample
+                self._preview = True
+            self.reposition()
+            self.show()
+            self.raise_()
+        self.wake()
+        self.update()
+
+    def unpin(self):
+        """Se cerró la ayuda: la barra vuelve a lo de siempre. Una barra de
+        muestra se va; una real la oculta o deja el controlador."""
+        self._pinned = False
+        if self._preview:
+            self._preview = False
+            self.set_view(None)
+        else:
+            self._idle_timer.start()
 
     def wake(self):
         """Vuelve a mostrar la barra completa y reinicia la cuenta para
@@ -130,7 +161,7 @@ class ClassFlowBar(QWidget):
         )
 
     def _go_idle(self):
-        if self._inside:
+        if self._inside or self._pinned:
             self._idle_timer.start()  # con el mouse encima no se atenua
             return
         self._target = theme.OPACITY_IDLE

@@ -6,11 +6,15 @@ from PySide6.QtWidgets import QMenu, QWidget
 
 from interface.command_actions import execute_timer_command
 from interface.help_dialog import HelpDialog, build_help_html
-from interface.hey_cam_badge import HeyCamBadge
+from interface.hey_cam_badge import CARD_H, CARD_W, MARGIN, HeyCamBadge
+from interface.groups_help import GroupsHelpAnchor
+from interface.neon import NeonHalo
+from interface.vocabulary_help import VocabularyHelpAnchor
 from interface.quick_help_card import HelpCard
-from interface.screens import classroom_screen, set_classroom_screen
+from interface.screens import classroom_scale, classroom_screen, set_classroom_screen
 from interface.tracker_window import TrackerController
 from interface.vocabulary_controller import VocabularyController
+from interface.class_flow_bar import CORNER_RADIUS
 from interface.class_flow_controller import ClassFlowController
 from interface.microphone_widget import MicrophoneWidget
 from interface.pill_bar import PillBar
@@ -19,6 +23,8 @@ from interface.timer_widget import TimerWidget, format_time
 from interface.voice_widget import WAKE_PHRASE, VoiceWidget
 from core import pill_bar as pb
 from core.display_voice import TARGETS, plan_display
+from core.help_motion import HelpAnchor
+from core.layout import STRIP_HEIGHT
 from modules.timer.timer_logic import CountdownTimer
 
 
@@ -122,6 +128,10 @@ class AppController(QWidget):
         self._pill_timer.timeout.connect(self._update_pill_bar)
         self._pill_timer.start()
 
+        self.strip_halo = NeonHalo()
+        self.vocabulary_help = VocabularyHelpAnchor(self.vocabulary)
+        self.groups_help = GroupsHelpAnchor(self.tracker)
+        self.help_card.anchor = self._help_anchor
         self.badge.reposition()
         self.pill_bar.reposition()  # mismo sitio que la insignia: se turnan
         self._update_pill_bar()
@@ -172,8 +182,11 @@ class AppController(QWidget):
                     widget.hide()
             return
         t = pb.ease(self._swap)
-        self.pill_bar.setWindowOpacity(t)
-        self.badge.setWindowOpacity(1.0 - t)
+        # La ayuda rápida puede estar apagando alguno de los dos: se respeta
+        self.pill_bar.setWindowOpacity(t * self.help_card.dim_multiplier(self.pill_bar))
+        self.badge.setWindowOpacity(
+            (1.0 - t) * self.help_card.dim_multiplier(self.badge)
+        )
         if (t > 0.0) != self.pill_bar.isVisible():
             self.pill_bar.setVisible(t > 0.0)
         # Con la pantalla despejada la insignia no vuelve; el timer sí se ve
@@ -213,6 +226,93 @@ class AppController(QWidget):
         ):
             self.vocabulary.set_presenting(True)
         return self.vocabulary.handle_command(command)
+
+    def _badge_card_rect(self):
+        """La tarjeta de la insignia de Hey Cam (sin su sombra), en pantalla:
+        de ahí cuelga la ayuda rápida. None si la insignia no se ve."""
+        if not self.badge.isVisible():
+            return None
+        geo = self.badge.geometry()
+        scale = geo.width() / (CARD_W + 2 * MARGIN)
+        shadow = round(MARGIN * scale)
+        return (
+            geo.x() + shadow,
+            geo.y() + shadow,
+            round(CARD_W * scale),
+            round(CARD_H * scale),
+        )
+
+    def _strip_rect(self):
+        """La franja del leaderboard (sin la lista de abajo), en pantalla. None
+        si no se ve."""
+        window = self.tracker.window
+        if window is None or not window.isVisible():
+            return None
+        return window.strip_rect()
+
+    def _strip_neon(self, level):
+        rect = self._strip_rect()
+        scale = rect[3] / STRIP_HEIGHT if rect else 1.0
+        self.strip_halo.set_neon(level, rect, scale)
+
+    @staticmethod
+    def _rect_of(widget):
+        geo = widget.geometry()
+        return (geo.x(), geo.y(), geo.width(), geo.height())
+
+    def _widget_neon(self, level, widget, radius):
+        """Neón alrededor de un widget que no tiene margen para el resplandor."""
+        self.strip_halo.set_neon(
+            level, self._rect_of(widget), classroom_scale(), radius
+        )
+
+    def _bar_rect(self):
+        bar = self.classflow.bar
+        if bar is None or not bar.isVisible():
+            return None
+        geo = bar.geometry()
+        return (geo.x(), geo.y(), geo.width(), geo.height())
+
+    def _bar_neon(self, level):
+        self.strip_halo.set_neon(level, self._bar_rect(), 1.0, CORNER_RADIUS)
+
+    def _help_anchor(self, key):
+        """De qué widget cuelga la ayuda: la del leaderboard baja desde su
+        franja; las demás se deslizan debajo de la insignia de Hey Cam."""
+        if key == "leaderboard":
+            rect = self._strip_rect()
+            if rect:
+                return HelpAnchor(
+                    rect, "drop",
+                    (self.tracker.window, self.strip_halo), self._strip_neon,
+                    hide=(self.badge, self.pill_bar),
+                )
+        if key == "groups":
+            return HelpAnchor(
+                self.groups_help.rect(), "float", (), None,
+                release=self.groups_help.release,
+            )
+        if key == "vocabulary":
+            widget = self.vocabulary_help.widget()
+            rect = self._rect_of(widget)
+            return HelpAnchor(
+                rect, "left", (widget, self.strip_halo),
+                lambda level, w=widget: self._widget_neon(level, w, 22),
+                release=self.vocabulary_help.release,
+            )
+        if key == "class_flow":
+            bar = self.classflow.pin_for_help()
+            rect = self._bar_rect()
+            if rect:
+                return HelpAnchor(
+                    rect, "rise", (bar, self.strip_halo), self._bar_neon,
+                    release=self.classflow.unpin_after_help,
+                )
+            self.classflow.unpin_after_help()
+        rect = self._badge_card_rect()
+        if rect:
+            return HelpAnchor(rect, "side", (self.badge,), self.badge.set_neon)
+        return None
 
     def handle_help_command(self, command):
         """"timer help", "class flow help"... abren la tarjeta de ayuda rápida
@@ -445,6 +545,9 @@ class AppController(QWidget):
         self.teacher_panel.close()
         self.pill_bar.close()
         self.help_card.close()
+        self.strip_halo.close()
+        self.vocabulary_help.close()
+        self.groups_help.close()
         self.badge.close()
         self.settings.set("tracker", self.tracker.state())
         self.classflow.close()

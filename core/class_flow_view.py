@@ -96,3 +96,21 @@ def build_bar_view(schedule, paused=False):
         schedule.current_remaining)
     return BarView(segments, current.name, clock, over, bool(paused), False,
                    schedule.state, _status_text(schedule), skipped)
+
+# Barra de muestra para la ayuda rápida cuando todavía no hay clase en marcha:
+# (nombre, minutos). La clase "empieza" en Objectives, sin haber comenzado.
+PREVIEW_STAGES = (
+    ("Objectives", 10), ("Warm-up", 8), ("Input", 12),
+    ("Practice", 12), ("Production", 10), ("Wrap-up", 5),
+)
+
+
+def preview_view():
+    """La barra tal como se vería al empezar una clase, en su primera etapa."""
+    segments = tuple(
+        Segment(name, "current" if i == 0 else "pending", minutes * 60,
+                False, 0.12 if i == 0 else 0.0)
+        for i, (name, minutes) in enumerate(PREVIEW_STAGES)
+    )
+    return BarView(segments, PREVIEW_STAGES[0][0], format_clock(8 * 60 + 46),
+                   False, False, False, "on_track", "", ())

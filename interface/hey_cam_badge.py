@@ -13,6 +13,7 @@ from PySide6.QtWidgets import QWidget
 
 from core.placement import SCREEN_MARGIN
 from interface import icons, theme
+from interface.neon import paint_neon
 from interface.screens import classroom_scale, classroom_screen
 
 CARD_W = 214
@@ -44,6 +45,7 @@ class HeyCamBadge(QWidget):
         self._listening = False
         self._hover = False
         self._press = None     # posicion global al apretar
+        self._neon = 0.0       # brillo neón mientras aparece la ayuda (0 a 1)
 
         self.setMouseTracking(True)
         self.setAttribute(Qt.WA_ShowWithoutActivating, True)
@@ -131,6 +133,13 @@ class HeyCamBadge(QWidget):
                     self.on_click()
         super().mouseReleaseEvent(event)
 
+    def set_neon(self, level):
+        """Brillo neón (0 a 1) que comparte con la tarjeta de ayuda rápida."""
+        level = max(0.0, min(1.0, level))
+        if level != self._neon:
+            self._neon = level
+            self.update()
+
     # ---------- dibujo ----------
 
     def paintEvent(self, event):
@@ -144,6 +153,13 @@ class HeyCamBadge(QWidget):
             painter, box, radius=theme.RADIUS_CARD,
             fill=theme.NAVY_HOVER if self._hover else theme.NAVY, alpha=0.96,
         )
+
+        if self._neon > 0:
+            half = theme.BORDER_WIDTH / 2
+            paint_neon(
+                painter, box.adjusted(half, half, -half, -half),
+                theme.RADIUS_CARD, self._neon, theme.BORDER_WIDTH,
+            )
 
         icon_color = theme.GREEN if self._listening else theme.MUTED
         icon_box = QRectF(

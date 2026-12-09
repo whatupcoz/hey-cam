@@ -18,7 +18,12 @@ if not exist "models\vosk-model-small-en-us-0.15" (
     exit /b 1
 )
 
-.venv\Scripts\python -m PyInstaller --noconfirm --clean --name HeyCam %MODE% --collect-all vosk --collect-all openwakeword --add-data "models;models" --add-data "assets;assets" main.py
+if not exist "assets\heycam_icon.ico" (
+    echo ERROR: falta assets\heycam_icon.ico
+    exit /b 1
+)
+
+.venv\Scripts\python -m PyInstaller --noconfirm --clean --name HeyCam --icon "assets\heycam_icon.ico" %MODE% --collect-all vosk --collect-all openwakeword --add-data "models;models" --add-data "assets;assets" main.py
 if errorlevel 1 (
     echo.
     echo La construccion fallo. Revisa los mensajes de arriba.

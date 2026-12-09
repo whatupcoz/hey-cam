@@ -15,7 +15,7 @@ import logging
 from PySide6.QtCore import QTimer
 
 from core.class_flow_rows import build_rows, overall_fraction
-from core.class_flow_view import build_bar_view
+from core.class_flow_view import build_bar_view, preview_view
 from core.class_session import ClassSession, SessionError
 from core.command_processor import set_classflow_stages, spoken_stage_name
 from interface.class_flow_bar import ClassFlowBar
@@ -107,6 +107,18 @@ class ClassFlowController:
             self.bar = ClassFlowBar()
             self.bar.on_pause = self.toggle_pause
             self.bar.on_skip = self.skip_stage
+
+    def pin_for_help(self):
+        """La ayuda rápida de Class Flow: muestra la barra (la real si hay
+        clase, si no una de muestra en Objectives) y la deja completa mientras
+        dura la ayuda. Devuelve la barra."""
+        self._ensure_bar()
+        self.bar.pin(preview_view())
+        return self.bar
+
+    def unpin_after_help(self):
+        if self.bar is not None:
+            self.bar.unpin()
 
     def toggle_pause(self):
         if self.session is None:

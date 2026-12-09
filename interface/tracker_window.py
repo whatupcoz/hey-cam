@@ -209,6 +209,11 @@ class TrackerWindow(QWidget):
         self.adjustSize()
         self.update()
 
+    def strip_rect(self):
+        """La franja (sin la lista de abajo) en pantalla: (x, y, ancho, alto).
+        De ella cuelga la ayuda rápida del leaderboard."""
+        return (self.x(), self.y(), self.width(), self._strip.height())
+
     def reset_position(self):
         """Vuelve a su sitio de siempre: arriba y al centro de la pantalla del aula
         (o más a la izquierda si la pantalla es angosta y taparía el vocabulario)."""
