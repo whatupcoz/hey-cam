@@ -85,7 +85,20 @@ QPushButton:hover { background-color: #D6CDB6; }
 QPushButton#primary { background-color: #1F8A8A; color: #FAF6EC; font-weight: bold; }
 QPushButton#primary:hover { background-color: #187272; }
 QScrollArea { border: none; background: transparent; }
+QPushButton#lvlHigh, QPushButton#lvlMedium, QPushButton#lvlLow {
+    background-color: #FFFFFF;
+    border: 1px solid #12263A;
+    border-radius: 6px;
+    padding: 4px 8px;
+    font-size: 12px;
+}
+QPushButton#lvlHigh:checked { background-color: #7FD6B5; font-weight: bold; }
+QPushButton#lvlMedium:checked { background-color: #F5D27A; font-weight: bold; }
+QPushButton#lvlLow:checked { background-color: #F29E94; font-weight: bold; }
+QLabel#hint { color: #5B6B7A; }
 """
+
+LEVEL_OBJECT_NAMES = {HIGH: "lvlHigh", MEDIUM: "lvlMedium", LOW: "lvlLow"}
 
 
 class GroupsPanel(QWidget):
@@ -101,6 +114,9 @@ class GroupsPanel(QWidget):
         self.class_id = None
         self._loading = False
         self._rows = {}  # número -> (casilla de presente, selector de nivel)
+        self._levels_mode = False  # vista "Editar niveles": la lista ocupa toda la página
+        self._hidden_for_levels = []  # lo que se ocultó al entrar a esa vista
+        self._current_levels = {}  # número -> nivel (en la vista de niveles)
         self._placed = False
         self.on_attention = None  # funcion(): pide al profesor mirar este panel
 
@@ -132,7 +148,15 @@ class GroupsPanel(QWidget):
         self.summary_label.setWordWrap(True)
         layout.addWidget(self.summary_label)
 
-        layout.addWidget(self._build_creator())
+        self.levels_hint = QLabel(
+            "Toca un nivel para asignarlo. Vuelve a tocarlo para quitarlo."
+        )
+        self.levels_hint.setObjectName("hint")
+        self.levels_hint.hide()
+        layout.addWidget(self.levels_hint)
+
+        self.creator_box = self._build_creator()
+        layout.addWidget(self.creator_box)
 
         self.problems_box = QVBoxLayout()
         layout.addLayout(self.problems_box)
@@ -158,6 +182,11 @@ class GroupsPanel(QWidget):
         layout.addWidget(scroll, 1)
 
         buttons = QHBoxLayout()
+        self.levels_button = QPushButton("Editar niveles")
+        self.levels_button.clicked.connect(
+            lambda checked=False: self.toggle_levels_mode()
+        )
+        buttons.addWidget(self.levels_button)
         all_present = QPushButton("Todos presentes")
         all_present.clicked.connect(lambda checked=False: self.mark_all_present())
         buttons.addWidget(all_present)
@@ -302,6 +331,10 @@ class GroupsPanel(QWidget):
             self.proposal_label.hide()
             self.move_box.hide()
             self.display.hide()
+            # Si se estaba en la vista de niveles, no se vuelve a mostrar un reparto viejo
+            self._hidden_for_levels = [
+                w for w in self._hidden_for_levels if w is self.creator_box
+            ]
 
         if has_private_screen():
             self.privacy_label.setObjectName("privacyOk")
@@ -335,44 +368,144 @@ class GroupsPanel(QWidget):
         levels = self.store.levels(self.class_id)
         absent = set(self.store.absent_numbers(self.class_id))
 
-        for column, text in enumerate(("#", "Nombre", "Presente", "Nivel")):
-            header = QLabel(text)
-            header.setObjectName("header")
-            self.grid.addWidget(header, 0, column)
+        if self._levels_mode:
+            self._fill_levels_grid(students, levels, absent)
+        else:
+            for column, text in enumerate(("#", "Nombre", "Presente", "Nivel")):
+                header = QLabel(text)
+                header.setObjectName("header")
+                self.grid.addWidget(header, 0, column)
 
-        for row, student in enumerate(students, start=1):
-            self.grid.addWidget(QLabel(str(student.number)), row, 0)
-            name = QLabel(student.name)
-            name.setTextFormat(Qt.PlainText)
-            self.grid.addWidget(name, row, 1)
+            for row, student in enumerate(students, start=1):
+                self.grid.addWidget(QLabel(str(student.number)), row, 0)
+                name = QLabel(student.name)
+                name.setTextFormat(Qt.PlainText)
+                self.grid.addWidget(name, row, 1)
 
-            present = QCheckBox()
-            present.setChecked(student.number not in absent)
-            present.toggled.connect(
-                lambda checked, number=student.number: self._on_present(number, checked)
-            )
-            self.grid.addWidget(present, row, 2, alignment=Qt.AlignCenter)
-
-            combo = QComboBox()
-            for level, text in LEVEL_NAMES:
-                combo.addItem(text, level)
-            combo.setCurrentIndex(combo.findData(levels.get(student.number, NONE)))
-            combo.activated.connect(
-                lambda index, number=student.number, box=combo: self._on_level(
-                    number, box.itemData(index)
+                present = QCheckBox()
+                present.setChecked(student.number not in absent)
+                present.toggled.connect(
+                    lambda checked, number=student.number: self._on_present(number, checked)
                 )
-            )
-            self.grid.addWidget(combo, row, 3)
-            self._rows[student.number] = (present, combo)
+                self.grid.addWidget(present, row, 2, alignment=Qt.AlignCenter)
 
-        if not students:
-            self.grid.addWidget(
-                QLabel("Este grupo todavía no tiene estudiantes. Agrégalos con ➕ en el seguimiento."),
-                1, 0, 1, 4,
-            )
+                combo = QComboBox()
+                for level, text in LEVEL_NAMES:
+                    combo.addItem(text, level)
+                combo.setCurrentIndex(combo.findData(levels.get(student.number, NONE)))
+                combo.activated.connect(
+                    lambda index, number=student.number, box=combo: self._on_level(
+                        number, box.itemData(index)
+                    )
+                )
+                self.grid.addWidget(combo, row, 3)
+                self._rows[student.number] = (present, combo)
+
+            if not students:
+                self.grid.addWidget(
+                    QLabel("Este grupo todavía no tiene estudiantes. Agrégalos con ➕ en el seguimiento."),
+                    1, 0, 1, 4,
+                )
         self.grid.setColumnStretch(1, 1)
         self.grid.setRowStretch(len(students) + 2, 1)
         self._loading = False
+        self._update_texts()
+
+    # ---------- vista "Editar niveles" ----------
+
+    def toggle_levels_mode(self):
+        """Entra o sale de la vista de niveles: oculta lo de crear grupos para
+        que la lista de estudiantes ocupe toda la página."""
+        self._levels_mode = not self._levels_mode
+        if self._levels_mode:
+            candidates = (self.creator_box, self.proposal_label, self.move_box)
+            self._hidden_for_levels = [w for w in candidates if not w.isHidden()]
+            for widget in self._hidden_for_levels:
+                widget.hide()
+            self.levels_hint.show()
+            self.levels_button.setText("Volver a grupos")
+        else:
+            for widget in self._hidden_for_levels:
+                widget.show()
+            self._hidden_for_levels = []
+            self.levels_hint.hide()
+            self.levels_button.setText("Editar niveles")
+        self.refresh()
+
+    def _fill_levels_grid(self, students, levels, absent):
+        """Los estudiantes en dos columnas; cada uno con tres botones de nivel."""
+        self._current_levels = {}
+        if not students:
+            self.grid.addWidget(
+                QLabel("Este grupo todavía no tiene estudiantes. Agrégalos con ➕ en el seguimiento."),
+                0, 0, 1, 2,
+            )
+            return
+        half = (len(students) + 1) // 2
+        for position, student in enumerate(students):
+            column, row = divmod(position, half)
+            cell = QWidget()
+            line = QHBoxLayout(cell)
+            line.setContentsMargins(0, 0, 0, 0)
+            line.setSpacing(6)
+
+            number = QLabel(str(student.number))
+            number.setFixedWidth(24)
+            line.addWidget(number)
+
+            name = QLabel(student.name)
+            name.setTextFormat(Qt.PlainText)
+            name.setMinimumWidth(40)
+            line.addWidget(name, 1)
+
+            present = QCheckBox()
+            present.setToolTip("Presente hoy")
+            present.setChecked(student.number not in absent)
+            present.toggled.connect(
+                lambda checked, n=student.number: self._on_present(n, checked)
+            )
+            line.addWidget(present)
+
+            buttons = {}
+            for level, text in LEVEL_NAMES:
+                if level == NONE:
+                    continue
+                button = QPushButton(text)
+                button.setObjectName(LEVEL_OBJECT_NAMES[level])
+                button.setCheckable(True)
+                button.setFocusPolicy(Qt.NoFocus)
+                button.clicked.connect(
+                    lambda checked=False, n=student.number, lv=level: self._on_level_click(n, lv)
+                )
+                line.addWidget(button)
+                buttons[level] = button
+
+            current = levels.get(student.number, NONE)
+            self._current_levels[student.number] = current
+            self._show_level_buttons(buttons, current)
+            self.grid.addWidget(cell, row, column)
+            self._rows[student.number] = (present, buttons)
+        self.grid.setColumnStretch(0, 1)
+
+    def _show_level_buttons(self, buttons, level):
+        for button_level, button in buttons.items():
+            button.setChecked(button_level == level)
+
+    def _on_level_click(self, number, level):
+        """Un toque asigna el nivel; tocar el mismo otra vez lo quita."""
+        if self._loading or number not in self._rows:
+            return
+        buttons = self._rows[number][1]
+        current = self._current_levels.get(number, NONE)
+        new_level = NONE if current == level else level
+        try:
+            self.store.set_level(self.class_id, number, new_level)
+        except TrackerError as error:
+            self.summary_label.setText(f"⚠ {error}")
+            self._show_level_buttons(buttons, current)
+            return
+        self._current_levels[number] = new_level
+        self._show_level_buttons(buttons, new_level)
         self._update_texts()
 
     # ---------- presentes y niveles ----------
@@ -444,6 +577,8 @@ class GroupsPanel(QWidget):
         self._run_generation(avoid_current=True)
 
     def _run_generation(self, avoid_current):
+        if self._levels_mode:
+            self.toggle_levels_mode()  # volver a la vista de grupos para ver el reparto
         if self.class_id is None:
             self._show_message("Primero crea un grupo y agrega estudiantes.")
             return
