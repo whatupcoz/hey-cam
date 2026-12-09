@@ -7,13 +7,16 @@ from core.group_timeline import (
     DEAL_MAX_TOTAL,
     DEAL_NAME_FADE,
     DEFAULT_CHOICE,
+    FLY_MAX_TOTAL,
     LABELS,
     SLIDE_MAX_TOTAL,
     SLIDE_NAME_FADE,
     SLIDE_NAME_GAP,
     STYLES,
     DealTimeline,
+    FlyTimeline,
     SlideTimeline,
+    deal_order,
     ease_in_out_cubic,
     make_timeline,
     resolve_style,
@@ -198,6 +201,79 @@ class DealTimelineTests(unittest.TestCase):
         self.assertGreater(DEAL_GAP, 0.1)
 
 
+class FlyTimelineTests(unittest.TestCase):
+    def test_deal_order_is_one_member_per_team_at_a_time(self):
+        self.assertEqual(
+            deal_order([3, 2, 3]), [(0, 1), (1, 1), (2, 1), (0, 2), (2, 2)]
+        )
+        self.assertEqual(deal_order([]), [])
+        self.assertEqual(deal_order([1, 1]), [])
+
+    def test_boxes_are_full_and_empty_before_the_first_name_leaves(self):
+        timeline = FlyTimeline([3] * 8)
+        first = min(row[1] for row in timeline.name_starts)
+        self.assertGreaterEqual(first, timeline.boxes_done)
+        for index in range(8):
+            state = timeline.state_at(index, first - 0.001)
+            self.assertEqual(state.box_alpha, 1.0)
+            self.assertTrue(all(p == 0.0 for p in state.line_progress[1:]))
+            self.assertTrue(all(a == 0.0 for a in state.line_alphas[1:]))
+
+    def test_a_name_flies_from_the_center_to_its_place(self):
+        timeline = FlyTimeline([3])
+        start = timeline.name_starts[0][1]
+        before = timeline.state_at(0, start)
+        middle = timeline.state_at(0, start + timeline.fly_time / 2)
+        after = timeline.state_at(0, start + timeline.fly_time)
+        self.assertEqual(before.line_progress[1], 0.0)
+        self.assertTrue(0.0 < middle.line_progress[1] < 1.0)
+        self.assertEqual(after.line_progress[1], 1.0)
+
+    def test_progress_only_goes_forward(self):
+        timeline = FlyTimeline([3, 3])
+        values = [
+            timeline.state_at(1, n * timeline.total / 100).line_progress[2]
+            for n in range(101)
+        ]
+        self.assertEqual(values, sorted(values))
+
+    def test_a_name_is_fully_visible_well_before_it_lands(self):
+        timeline = FlyTimeline([3])
+        start = timeline.name_starts[0][1]
+        state = timeline.state_at(0, start + timeline.fly_time * 0.5)
+        self.assertEqual(state.line_alphas[1], 1.0)
+        self.assertLess(state.line_progress[1], 1.0)
+
+    def test_names_take_off_one_after_another_in_deal_order(self):
+        timeline = FlyTimeline([3, 3, 3])
+        order = deal_order([3, 3, 3])
+        starts = [timeline.name_starts[i][line] for i, line in order]
+        self.assertEqual(starts, sorted(starts))
+        self.assertEqual(len(set(starts)), len(starts))
+
+    def test_everything_is_in_place_by_the_total_time(self):
+        for lines in ([3] * 2, [3] * 6, [7] * 9):
+            timeline = FlyTimeline(lines)
+            for index in range(len(lines)):
+                state = timeline.state_at(index, timeline.total)
+                self.assertEqual(state.box_alpha, 1.0)
+                self.assertTrue(all(p == 1.0 for p in state.line_progress))
+                self.assertTrue(all(a == 1.0 for a in state.line_alphas))
+
+    def test_a_typical_class_is_short_and_a_huge_one_is_accelerated(self):
+        self.assertLess(FlyTimeline([3] * 4).total, 5.0)
+        big = FlyTimeline([7] * 9)
+        self.assertLess(big.scale, 1.0)
+        self.assertAlmostEqual(big.total, FLY_MAX_TOTAL)
+
+    def test_the_other_animations_do_not_report_progress(self):
+        self.assertEqual(DealTimeline([3, 3]).state_at(0, 1.0).line_progress, ())
+        self.assertEqual(SlideTimeline([3, 3]).state_at(0, 1.0).line_progress, ())
+
+    def test_no_groups_has_no_total(self):
+        self.assertEqual(FlyTimeline([]).total, 0.0)
+
+
 class ChoiceTests(unittest.TestCase):
     def test_every_choice_has_a_label_and_random_is_the_default(self):
         self.assertEqual(DEFAULT_CHOICE, "random")
@@ -229,6 +305,7 @@ class ChoiceTests(unittest.TestCase):
     def test_make_timeline_builds_the_right_one(self):
         self.assertIsInstance(make_timeline("slide", [4, 4]), SlideTimeline)
         self.assertIsInstance(make_timeline("deal", [4, 4]), DealTimeline)
+        self.assertIsInstance(make_timeline("fly", [4, 4]), FlyTimeline)
         self.assertIsInstance(make_timeline("???", [4, 4]), DealTimeline)
 
     def test_both_timelines_share_the_same_interface(self):

@@ -290,13 +290,19 @@ class GroupsDisplay(QWidget):
             return
 
         elapsed = self._elapsed()
+        states = []
         for index, card in enumerate(self._cards):
             if elapsed is None:
                 state = CardState(True, 1.0, tuple(1.0 for _ in card.lines), 1.0)
             else:
                 state = self._timeline.state_at(index, elapsed)
+            states.append(state)
             if state.visible:
                 self._paint_card(painter, card, state)
+        # Los nombres que van volando se dibujan al final, por encima de todas las cajas
+        for card, state in zip(self._cards, states):
+            if state.visible and state.line_progress:
+                self._paint_flying(painter, card, state)
 
     def _paint_card(self, painter, card, state):
         rect = self._card_rect(card, state.slide)
@@ -321,6 +327,15 @@ class GroupsDisplay(QWidget):
             painter.setPen(color)
             left = rect.left() + PAD_X
             width = rect.width() - 2 * PAD_X
+            # Un nombre que todavía vuela (animación "fly") no se dibuja en la caja
+            in_flight = (
+                number > 0
+                and bool(state.line_progress)
+                and state.line_progress[number] < 1.0
+            )
+            if in_flight:
+                y += metrics.height() + self._spacing
+                continue
             if number > 0:
                 self._paint_person(
                     painter, left, y + (metrics.height() - icon) / 2, icon, color
@@ -334,12 +349,75 @@ class GroupsDisplay(QWidget):
             if number == 0:
                 free_top = y
 
-        # Caja vacía (animación "deal"): un icono de grupo que se desvanece
-        # cuando entra el primer nombre
-        if self._style == "deal" and len(card.lines) > 1 and self._start is not None:
-            fade = state.box_alpha * (1.0 - state.line_alphas[1])
+        # Caja vacía (animaciones "deal" y "fly"): un icono de grupo que se
+        # desvanece cuando llega el primer nombre
+        if (
+            self._style in ("deal", "fly")
+            and len(card.lines) > 1
+            and self._start is not None
+        ):
+            first = state.line_progress[1] if state.line_progress else state.line_alphas[1]
+            fade = state.box_alpha * (1.0 - first)
             if fade > 0:
                 self._paint_group_icon(painter, rect, free_top, card.text_color, fade)
+
+    def _paint_flying(self, painter, card, state):
+        """Los nombres de esta caja que van en vuelo: salen del centro de la
+        ventana dentro de una pastilla blanca y, al llegar, la pastilla se
+        funde y el nombre queda como texto de la caja."""
+        rect = self._card_rect(card, state.slide)
+        name_metrics = QFontMetrics(self._name_font)
+        title_height = QFontMetrics(self._title_font).height()
+        height = name_metrics.height()
+        indent = name_indent(self._name_font.pixelSize())
+        icon = name_icon_size(self._name_font.pixelSize())
+        pad = max(6, height // 4)
+        window_width, window_height = self._size
+        ink_start = QColor("#12263A")
+
+        for number in range(1, len(card.lines)):
+            progress = state.line_progress[number]
+            if progress <= 0.0 or progress >= 1.0:
+                continue
+            shown = name_metrics.elidedText(
+                card.lines[number], Qt.ElideRight, int(rect.width() - 2 * PAD_X - indent)
+            )
+            content_width = indent + name_metrics.horizontalAdvance(shown)
+            final_x = rect.left() + PAD_X
+            final_y = (
+                rect.top() + PAD_Y + title_height + self._spacing
+                + (number - 1) * (height + self._spacing)
+            )
+            start_x = (window_width - content_width) / 2
+            start_y = (window_height - height) / 2
+            x = start_x + (final_x - start_x) * progress
+            y = start_y + (final_y - start_y) * progress
+
+            alpha = state.line_alphas[number]
+            landing = min(1.0, max(0.0, (progress - 0.75) / 0.25))  # 0 en vuelo, 1 al llegar
+
+            pill = QColor("#FFFFFF")
+            pill.setAlphaF(alpha * (1.0 - landing))
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(pill)
+            pill_rect = QRectF(x - pad, y - pad / 2, content_width + 2 * pad, height + pad)
+            painter.drawRoundedRect(pill_rect, pill_rect.height() / 2, pill_rect.height() / 2)
+
+            end = QColor(card.text_color)
+            ink = QColor(
+                round(ink_start.red() + (end.red() - ink_start.red()) * landing),
+                round(ink_start.green() + (end.green() - ink_start.green()) * landing),
+                round(ink_start.blue() + (end.blue() - ink_start.blue()) * landing),
+            )
+            ink.setAlphaF(alpha)
+            self._paint_person(painter, x, y + (height - icon) / 2, icon, ink)
+            painter.setFont(self._name_font)
+            painter.setPen(ink)
+            painter.drawText(
+                QRectF(x + indent, y, content_width - indent + 4, height),
+                Qt.AlignLeft | Qt.AlignVCenter,
+                shown,
+            )
 
     def _paint_person(self, painter, x, y, size, color):
         """El icono "user" (Lucide) en un cuadrado de lado 'size'."""
