@@ -1,0 +1,15 @@
+Sonidos de Hey Cam
+
+wake.wav, ok.wav, error.wav
+  Pitidos creados con make_sounds.py (propios).
+
+ticket.wav
+  Basado en "new-notification-037" de Universfield (Pixabay).
+  Convertido a mono; sin otros cambios.
+
+freeze.wav
+  Basado en "iced-magic-1" de Yodguard (Pixabay).
+  Primeros 3 segundos, convertido a mono, con salida suave al final.
+
+Antes de distribuir la app, confirmar la licencia de cada archivo en su
+página de Pixabay (Pixabay Content License).

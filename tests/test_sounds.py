@@ -29,6 +29,45 @@ class SoundFilesTests(unittest.TestCase):
                     self.assertGreater(wav.getnframes(), 0)
 
 
+class NewSoundsTests(unittest.TestCase):
+    def test_ticket_and_freeze_are_registered(self):
+        self.assertIn("ticket", sounds.SOUND_NAMES)
+        self.assertIn("freeze", sounds.SOUND_NAMES)
+
+    def test_their_lengths_are_reasonable(self):
+        limits = {"ticket": 2.0, "freeze": 3.2}
+        for name, limit in limits.items():
+            with self.subTest(name=name):
+                with wave.open(str(sounds.sound_path(name)), "rb") as wav:
+                    seconds = wav.getnframes() / wav.getframerate()
+                self.assertGreater(seconds, 0.3)
+                self.assertLessEqual(seconds, limit)
+
+    def test_the_freeze_sound_is_cut_at_three_seconds(self):
+        with wave.open(str(sounds.sound_path("freeze")), "rb") as wav:
+            seconds = wav.getnframes() / wav.getframerate()
+        self.assertAlmostEqual(seconds, 3.0, places=2)
+
+
+class SoundForChangeTests(unittest.TestCase):
+    def test_adding_tickets_or_freezes_makes_a_sound(self):
+        self.assertEqual(sounds.sound_for_change("tickets", 1), "ticket")
+        self.assertEqual(sounds.sound_for_change("tickets", 5), "ticket")
+        self.assertEqual(sounds.sound_for_change("freezes", 1), "freeze")
+
+    def test_removing_or_no_change_is_silent(self):
+        self.assertIsNone(sounds.sound_for_change("tickets", -1))
+        self.assertIsNone(sounds.sound_for_change("freezes", -1))
+        self.assertIsNone(sounds.sound_for_change("tickets", 0))
+
+    def test_an_unknown_kind_is_silent(self):
+        self.assertIsNone(sounds.sound_for_change("stars", 1))
+
+    def test_every_sound_it_returns_exists(self):
+        for kind in ("tickets", "freezes"):
+            self.assertIn(sounds.sound_for_change(kind, 1), sounds.SOUND_NAMES)
+
+
 class PlayTests(unittest.TestCase):
     def test_unknown_sound_is_not_played(self):
         fake = FakeWinsound()

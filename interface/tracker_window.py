@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 from core.command_processor import set_tracker_students
 from core.layout import strip_position
 from core.placement import inside, settle
+from core.sounds import play, sound_for_change
 from core.tracker_backup import backup_folder, backup_if_needed, start_new_period
 from core.tracker_store import MAX_AMOUNT, TrackerError, TrackerStore
 from interface.celebration_popup import CelebrationPopup
@@ -160,6 +161,7 @@ class TrackerWindow(QWidget):
         # Ventanas auxiliares: el mensaje grande y el marcador para la clase
         self.celebration = CelebrationPopup()
         self.celebration.rank_of = self._rank_of
+        self.sound_enabled = lambda: True  # el controlador lo conecta con el botón de sonido
         self.board = LeaderboardWindow()
 
         self.setObjectName("trackerRoot")
@@ -557,6 +559,9 @@ class TrackerWindow(QWidget):
         self._refresh_table()
         if result.applied != 0:
             self.celebration.show_result(result)
+            sound = sound_for_change(kind, result.applied)
+            if sound:
+                play(sound, self.sound_enabled())
         return text
 
     def _rank_of(self, number):
@@ -746,6 +751,11 @@ class TrackerController:
                 return None
         return self.store
 
+    def _sound_enabled(self):
+        """True si el botón de sonido del timer está activado."""
+        timer = getattr(self._parent, "timer_widget", None)
+        return True if timer is None else timer.sound_enabled
+
     def restore(self, state):
         """Se llama al arrancar: reabre el seguimiento si estaba abierto."""
         self._state = dict(state)
@@ -826,6 +836,7 @@ class TrackerController:
             if self._ensure_store() is None:
                 return None
             self.window = TrackerWindow(self.store)
+            self.window.sound_enabled = self._sound_enabled
             self.window.apply_state(self._state)
         return self.window
 

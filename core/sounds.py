@@ -5,13 +5,15 @@ except ImportError:
 
 from core.paths import app_dir
 
-# Los sonidos son archivos .wav en assets/sounds (los crea make_sounds.py).
-# Para cambiar un sonido, se cambian las notas de make_sounds.py y se vuelve
-# a ejecutar ese archivo.
-SOUND_NAMES = ("wake", "ok", "error")
-# wake  = oyó la frase de activación
-# ok    = entendió el comando
-# error = oyó algo, pero no era un comando válido
+# Los sonidos son archivos .wav en assets/sounds. Los tres primeros (pitidos)
+# los crea make_sounds.py; "ticket" y "freeze" son grabaciones (ver CREDITS.txt
+# en esa carpeta).
+SOUND_NAMES = ("wake", "ok", "error", "ticket", "freeze")
+# wake   = oyó la frase de activación
+# ok     = entendió el comando
+# error  = oyó algo, pero no era un comando válido
+# ticket = se sumaron tickets a un estudiante
+# freeze = se le puso un congelamiento (Spanish freeze) a un estudiante
 
 KEEPALIVE_RATE = 44100
 _keepalive_stream = None
@@ -20,6 +22,17 @@ _keepalive_stream = None
 def sound_path(name):
     """Ruta del archivo .wav de un sonido (funciona también empaquetada)."""
     return app_dir() / "assets" / "sounds" / f"{name}.wav"
+
+
+def sound_for_change(kind, applied):
+    """Qué sonido corresponde a un cambio en el marcador, o None si ninguno.
+
+    kind: "tickets" o "freezes". applied: lo que realmente cambió (positivo =
+    se sumó). Al restar o quitar un congelamiento no suena nada.
+    """
+    if applied <= 0:
+        return None
+    return {"tickets": "ticket", "freezes": "freeze"}.get(kind)
 
 
 def play(name, enabled=True):
