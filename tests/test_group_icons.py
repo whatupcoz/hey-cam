@@ -29,7 +29,7 @@ class GroupIconTests(unittest.TestCase):
 
 class LucideFilesTests(unittest.TestCase):
     def test_the_icons_used_by_the_groups_exist_and_can_be_tinted(self):
-        for name in ("user", "users"):
+        for name in ("user", "users", "book-open", "message-circle-more"):
             text = load_svg(name)
             self.assertIn("<svg", text)
             self.assertIn("currentColor", text)

@@ -2,6 +2,7 @@ import time
 
 from PySide6.QtCore import QPointF, QRectF, QTimer, Qt
 from PySide6.QtGui import (
+    QBrush,
     QColor,
     QFont,
     QFontMetrics,
@@ -10,13 +11,19 @@ from PySide6.QtGui import (
     QPainterPath,
     QPen,
     QPixmap,
+    QTextCharFormat,
+    QTextCursor,
+    QTextDocument,
 )
 from PySide6.QtWidgets import QWidget
 
+from core.example_highlight import find_word
 from core.layout import fit_in_main
 from core.placement import inside, settle, top_right
 from core.word_grid import CELL_H, CELL_W, best_grid, cell_rects, show_details
+from interface import theme
 from interface.backdrop import Backdrop
+from interface.icons import paint_icon
 from interface.screens import classroom_area, classroom_scale, classroom_screen
 from modules.vocabulary.vocabulary_manager import IDLE, SPOTLIGHT, VocabularySession
 from modules.vocabulary.vocabulary_timeline import (
@@ -44,6 +51,11 @@ AMBIENT_SIZE = (560, 150)           # widget pequeño con definición y ejemplo
 COMPACT_SIZE = (360, 100)           # widget pequeño sin definición ni ejemplo
 
 BASE_FAMILY = "Segoe UI"
+
+# Las dos filas de la tarjeta grande (Definition y Example)
+ROW_FILL = QColor("#173350")
+ROW_BORDER = QColor(31, 138, 138, 170)
+MARK_COLOR = QColor(theme.GOLD)   # subrayado de la palabra en el ejemplo
 
 # Banderas de texto (se combinan como números enteros)
 SINGLE_LINE_CENTER = Qt.AlignCenter.value | Qt.TextSingleLine.value
@@ -147,31 +159,97 @@ class ImageCache:
 # ---------- la tarjeta grande (Spotlight) ----------
 
 
+def draw_fitted_doc(painter, text, rect, color, max_px, min_px, italic=False, mark=None):
+    """Texto en varias líneas, alineado a la izquierda y centrado a lo alto,
+    con la letra más grande que quepa. 'mark' = (inicio, fin) de una parte que
+    se pone en negrita y subrayada en dorado."""
+    doc = QTextDocument()
+    doc.setDocumentMargin(0)
+    size = int(max_px)
+    while True:
+        doc.setDefaultFont(make_font(size, italic=italic))
+        doc.setPlainText(text)
+        doc.setTextWidth(rect.width())
+        base = QTextCharFormat()
+        base.setForeground(QBrush(color))
+        cursor = QTextCursor(doc)
+        cursor.select(QTextCursor.SelectionType.Document)
+        cursor.mergeCharFormat(base)
+        if mark:
+            cursor.setPosition(mark[0])
+            cursor.setPosition(mark[1], QTextCursor.MoveMode.KeepAnchor)
+            marked = QTextCharFormat()
+            marked.setFontWeight(700)
+            marked.setFontUnderline(True)
+            marked.setUnderlineStyle(QTextCharFormat.UnderlineStyle.SingleUnderline)
+            marked.setUnderlineColor(MARK_COLOR)
+            cursor.mergeCharFormat(marked)
+        height = doc.size().height()
+        if height <= rect.height() or size <= min_px:
+            break
+        size -= 2
+    painter.save()
+    painter.translate(rect.left(), rect.top() + max(0.0, (rect.height() - height) / 2))
+    doc.drawContents(painter, QRectF(0, 0, rect.width(), height))
+    painter.restore()
+
+
+def paint_info_row(painter, rect, icon_name, icon_color, label, text, italic=False, mark=None):
+    """Una fila de la tarjeta: icono, etiqueta en negrita y el texto."""
+    painter.setPen(QPen(ROW_BORDER, 2))
+    painter.setBrush(ROW_FILL)
+    painter.drawRoundedRect(rect.adjusted(1, 1, -1, -1), 24, 24)
+
+    icon = 40
+    paint_icon(
+        painter,
+        QRectF(rect.left() + 24, rect.center().y() - icon / 2, icon, icon),
+        icon_name,
+        icon_color,
+    )
+    label_rect = QRectF(rect.left() + 84, rect.top(), 190, rect.height())
+    draw_text(painter, label, label_rect, SINGLE_LINE_LEFT, make_font(30, bold=True), CREAM)
+
+    text_rect = QRectF(rect.left() + 290, rect.top() + 8, rect.width() - 290 - 24, rect.height() - 16)
+    draw_fitted_doc(painter, text, text_rect, CREAM, 30, 18, italic=italic, mark=mark)
+
+
 def paint_card(painter, entry, images):
-    """Dibuja la tarjeta grande en un lienzo de 1000 x 790."""
+    """Dibuja la tarjeta grande en un lienzo de 1000 x 790: la imagen, la
+    palabra y dos filas, Definition y Example (con la palabra subrayada)."""
     card = QRectF(0, 0, CARD_W, CARD_H)
     painter.setPen(QPen(TEAL, 4))
     painter.setBrush(NAVY)
     painter.drawRoundedRect(card.adjusted(2, 2, -2, -2), 36, 36)
 
     # La imagen se ve COMPLETA, sin recortar: puede traer texto que importa
-    draw_contain(painter, images.get(entry.image_path), QRectF(24, 24, 952, 480), 24)
+    draw_contain(painter, images.get(entry.image_path), QRectF(24, 24, 952, 450), 24)
 
     word = entry.word.upper()
-    rect = QRectF(40, 516, 920, 100)
-    font = fitted_font(word, rect, SINGLE_LINE_CENTER, 84, 36, bold=True)
+    rect = QRectF(40, 478, 920, 88)
+    font = fitted_font(word, rect, SINGLE_LINE_CENTER, 80, 36, bold=True)
     draw_text(painter, word, rect, SINGLE_LINE_CENTER, font, CREAM)
 
-    if entry.example:
-        text = f"\u201c{entry.example}\u201d"
-        rect = QRectF(60, 620, 880, 78)
-        font = fitted_font(text, rect, WRAP_CENTER, 36, 20, italic=True)
-        draw_text(painter, text, rect, WRAP_CENTER, font, CREAM)
-
+    rows = []
     if entry.definition:
-        rect = QRectF(60, 702, 880, 70)
-        font = fitted_font(entry.definition, rect, WRAP_CENTER, 30, 18)
-        draw_text(painter, entry.definition, rect, WRAP_CENTER, font, SOFT)
+        rows.append(("book-open", theme.GOLD, "Definition:", entry.definition, False, None))
+    if entry.example:
+        found = find_word(entry.example, entry.word)
+        mark = (found[0] + 1, found[1] + 1) if found else None  # +1: la comilla de apertura
+        rows.append((
+            "message-circle-more",
+            theme.TEAL_BRIGHT,
+            "Example:",
+            f"\u201c{entry.example}\u201d",
+            True,
+            mark,
+        ))
+    top = 576
+    for icon_name, icon_color, label, text, italic, mark in rows:
+        paint_info_row(
+            painter, QRectF(24, top, 952, 88), icon_name, icon_color, label, text, italic, mark
+        )
+        top += 98
 
 
 def render_card(entry, images):
