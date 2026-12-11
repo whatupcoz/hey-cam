@@ -2,14 +2,16 @@ from datetime import date
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QCheckBox,
     QComboBox,
+    QDialog,
+    QDialogButtonBox,
+    QFrame,
     QGridLayout,
     QHBoxLayout,
     QLabel,
     QPushButton,
     QScrollArea,
-    QSpinBox,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -25,86 +27,158 @@ from core.grouping import (
     violations,
 )
 from core.group_timeline import CHOICES, LABELS, resolve_style
+from core.grouping_summary import level_counts, level_text, present_text
 from core.tracker_store import TrackerError
+from interface import icons, theme
+from interface.dark_widgets import CheckBox, Stepper
 from interface.groups_display import GroupsDisplay, team_color
+from interface.leaderboard_page import DIALOG_STYLE, LEADERBOARD_STYLE
 from interface.screens import has_private_screen, private_screen
 
 LEVEL_NAMES = [
-    (NONE, "Sin clasificar"),
-    (HIGH, "Alto"),
-    (MEDIUM, "Medio"),
-    (LOW, "Bajo"),
+    (NONE, "Unclassified"),
+    (HIGH, "High"),
+    (MEDIUM, "Medium"),
+    (LOW, "Low"),
 ]
 
 RULE_TEXT = {
-    "two_low": "tiene a dos estudiantes de nivel bajo",
-    "low_without_high": "tiene a alguien de nivel bajo sin nadie de nivel alto",
+    "two_low": "has two low-level students",
+    "low_without_high": "has a low-level student with no high-level student",
 }
 
-STYLE = """
-QWidget#groupsPanel { background-color: #FAF6EC; }
-QWidget#panelBody { background: transparent; }
-QLabel { color: #12263A; font-size: 13px; }
-QLabel#privacyOk {
-    color: #12452F; background-color: #DDF3E6; border-radius: 6px; padding: 8px;
+ANIMATION_LABELS = {
+    "random": "Random", "deal": "Deal", "slide": "Slide", "fly": "Fly",
 }
-QLabel#privacyWarn {
-    color: #7A3E00; background-color: #FFE9C7; border-radius: 6px; padding: 8px;
+
+# Color de cada nivel (puntos del resumen y botones de "Edit Levels")
+LEVEL_COLORS = {
+    HIGH: theme.GREEN, MEDIUM: theme.GOLD, LOW: theme.CORAL, NONE: theme.MUTED,
 }
-QLabel#problem {
-    color: #7A3E00; background-color: #FFE9C7; border-radius: 6px; padding: 8px;
-}
-QLabel#proposal {
-    background-color: #FFFFFF; border: 1px solid #D6CDB6;
-    border-radius: 6px; padding: 8px;
-}
-QLabel#summary { font-weight: bold; }
-QLabel#header { font-weight: bold; }
-QCheckBox { color: #12263A; }
-QComboBox, QSpinBox {
-    background-color: #FFFFFF;
-    color: #12263A;
-    border: 1px solid #12263A;
-    border-radius: 4px;
-    padding: 3px;
-}
-QComboBox QAbstractItemView {
-    background-color: #FFFFFF;
-    color: #12263A;
-    selection-background-color: #1F8A8A;
-    selection-color: #FAF6EC;
-}
-QPushButton {
-    background-color: #E4DDCB;
-    color: #12263A;
-    border: none;
-    border-radius: 6px;
-    padding: 7px 12px;
-}
-QPushButton:hover { background-color: #D6CDB6; }
-QPushButton#primary { background-color: #1F8A8A; color: #FAF6EC; font-weight: bold; }
-QPushButton#primary:hover { background-color: #187272; }
-QScrollArea { border: none; background: transparent; }
-QPushButton#lvlHigh, QPushButton#lvlMedium, QPushButton#lvlLow {
-    background-color: #FFFFFF;
-    border: 1px solid #12263A;
-    border-radius: 6px;
-    padding: 4px 8px;
-    font-size: 12px;
-}
-QPushButton#lvlHigh:checked { background-color: #7FD6B5; font-weight: bold; }
-QPushButton#lvlMedium:checked { background-color: #F5D27A; font-weight: bold; }
-QPushButton#lvlLow:checked { background-color: #F29E94; font-weight: bold; }
-QLabel#hint { color: #5B6B7A; }
+LEVEL_OBJECT_NAMES = {HIGH: "lvlHigh", MEDIUM: "lvlMedium", LOW: "lvlLow"}
+LEVEL_BUTTONS = ((HIGH, "H"), (MEDIUM, "M"), (LOW, "L"))
+LEVEL_TIPS = {HIGH: "High", MEDIUM: "Medium", LOW: "Low"}
+SIDE_W = 232   # ancho de la tarjeta Quick Actions
+
+STYLE = LEADERBOARD_STYLE + f"""
+QWidget#groupsPanel {{ background: transparent; }}
+QWidget#panelContent {{ background: transparent; }}
+QFrame#card {{
+    background-color: {theme.PANEL_CARD}; border: 2px solid {theme.PANEL_LINE};
+    border-radius: 18px;
+}}
+QFrame#card QLabel {{ background: transparent; }}
+QLabel#cardTitle {{ color: {theme.CREAM}; font-size: 18px; font-weight: bold; }}
+QLabel#info {{ color: {theme.MUTED}; font-size: 13px; }}
+QLabel#status {{ color: {theme.MUTED}; font-size: 13px; }}
+QLabel#header {{ color: {theme.MUTED}; font-size: 13px; font-weight: bold; }}
+QLabel#cell {{ color: {theme.CREAM}; font-size: 15px; }}
+QLabel#cellMuted {{ color: {theme.MUTED}; font-size: 15px; }}
+QLabel#levels {{ color: {theme.MUTED}; font-size: 13px; }}
+QPushButton#tab {{
+    background-color: transparent; color: {theme.MUTED};
+    border: 2px solid {theme.PANEL_LINE}; border-radius: 12px;
+    padding: 7px 16px; font-size: 14px;
+}}
+QPushButton#tab:hover {{ border-color: {theme.TEAL_BRIGHT}; }}
+QPushButton#tab:checked {{
+    background-color: {theme.TEAL}; color: {theme.CREAM};
+    border-color: {theme.TEAL}; font-weight: bold;
+}}
+QLabel#problem {{
+    color: {theme.GOLD}; background-color: rgba(245, 184, 46, 28);
+    border-radius: 12px; padding: 10px 12px; font-size: 13px;
+}}
+QLabel#chip {{
+    color: {theme.CREAM}; background-color: {theme.PANEL_FIELD};
+    border-radius: 12px; padding: 5px 12px; font-size: 13px;
+}}
+QFrame#teamRow {{
+    background-color: {theme.PANEL_FIELD}; border-radius: 14px;
+}}
+QFrame#teamRow QLabel {{ background: transparent; }}
+QFrame#card QLabel#chip {{ background-color: {theme.PANEL_FIELD}; }}
+QFrame#teamRow QLabel#chip {{ background-color: {theme.PANEL_CARD}; }}
+QLabel#teamNames {{ color: {theme.CREAM}; font-size: 15px; }}
+QLabel#teamWarn {{ color: {theme.GOLD}; font-size: 16px; font-weight: bold; }}
+QFrame#infoBar {{
+    background-color: {theme.PANEL_CARD}; border: 2px solid {theme.PANEL_LINE};
+    border-radius: 14px;
+}}
+QFrame#infoBar[warn="true"] {{ border-color: {theme.GOLD}; }}
+QFrame#infoBar QLabel {{ background: transparent; }}
+QPushButton#lbPrimary:disabled {{ background-color: #1B5E63; color: {theme.PANEL_OFF}; }}
+QPushButton#lbSecondary:disabled {{ color: {theme.PANEL_OFF}; border-color: {theme.PANEL_LINE}; }}
+QPushButton#lvlHigh, QPushButton#lvlMedium, QPushButton#lvlLow {{
+    background-color: {theme.PANEL_FIELD}; color: {theme.CREAM};
+    border: 2px solid {theme.PANEL_LINE}; border-radius: 10px;
+    padding: 0px; font-size: 13px; font-weight: bold;
+}}
+QPushButton#lvlHigh:hover, QPushButton#lvlMedium:hover, QPushButton#lvlLow:hover {{
+    border-color: {theme.TEAL_BRIGHT};
+}}
+QPushButton#lvlHigh:checked {{ background-color: {theme.GREEN}; color: {theme.NAVY}; font-weight: bold; border-color: {theme.GREEN}; }}
+QPushButton#lvlMedium:checked {{ background-color: {theme.GOLD}; color: {theme.NAVY}; font-weight: bold; border-color: {theme.GOLD}; }}
+QPushButton#lvlLow:checked {{ background-color: {theme.CORAL}; color: {theme.NAVY}; font-weight: bold; border-color: {theme.CORAL}; }}
 """
 
-LEVEL_OBJECT_NAMES = {HIGH: "lvlHigh", MEDIUM: "lvlMedium", LOW: "lvlLow"}
+
+def _icon_label(name, color, size=18):
+    label = QLabel()
+    label.setPixmap(icons.icon(name, color, size).pixmap(size, size))
+    label.setFixedSize(size, size)
+    return label
+
+
+def _card():
+    frame = QFrame()
+    frame.setObjectName("card")
+    frame.setAttribute(Qt.WA_StyledBackground, True)
+    return frame
+
+
+def _repolish(widget):
+    widget.style().unpolish(widget)
+    widget.style().polish(widget)
+
+
+def pick_dialog(parent, title, fields, ok_text):
+    """Cuadro oscuro con uno o dos desplegables. 'fields' es una lista de
+    (texto, [(etiqueta, dato), ...]). Devuelve los datos elegidos o None."""
+    dialog = QDialog(parent)
+    dialog.setWindowTitle(title)
+    dialog.setWindowFlag(Qt.WindowStaysOnTopHint, True)
+    dialog.setStyleSheet(DIALOG_STYLE)
+    dialog.setMinimumWidth(380)
+    column = QVBoxLayout(dialog)
+    column.setContentsMargins(20, 18, 20, 18)
+    column.setSpacing(8)
+    combos = []
+    for text, items in fields:
+        column.addWidget(QLabel(text))
+        combo = QComboBox()
+        for label, data in items:
+            combo.addItem(label, data)
+        column.addWidget(combo)
+        combos.append(combo)
+    column.addSpacing(8)
+    buttons = QDialogButtonBox(
+        QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+    )
+    buttons.button(QDialogButtonBox.StandardButton.Ok).setText(ok_text)
+    buttons.button(QDialogButtonBox.StandardButton.Cancel).setText("Cancel")
+    buttons.accepted.connect(dialog.accept)
+    buttons.rejected.connect(dialog.reject)
+    column.addWidget(buttons)
+    if dialog.exec() != QDialog.DialogCode.Accepted:
+        return None
+    return [combo.currentData() for combo in combos]
 
 
 class GroupsPanel(QWidget):
     """Panel privado del profesor: presentes de hoy, niveles y creación de
-    grupos. Se abre en la pantalla que no es la del aula. Los grupos se
-    muestran a la clase en GroupsDisplay, que solo recibe nombres."""
+    grupos. Vive en la pagina Smart Grouping. Los grupos se muestran a la
+    clase en GroupsDisplay, que solo recibe nombres (nunca niveles)."""
 
     def __init__(self, store, settings=None):
         super().__init__()
@@ -114,8 +188,6 @@ class GroupsPanel(QWidget):
         self.class_id = None
         self._loading = False
         self._rows = {}  # número -> (casilla de presente, selector de nivel)
-        self._levels_mode = False  # vista "Editar niveles": la lista ocupa toda la página
-        self._hidden_for_levels = []  # lo que se ocultó al entrar a esa vista
         self._current_levels = {}  # número -> nivel (en la vista de niveles)
         self._placed = False
         self.on_attention = None  # funcion(): pide al profesor mirar este panel
@@ -129,154 +201,351 @@ class GroupsPanel(QWidget):
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.setWindowTitle("Hey Cam - Grupos (privado)")
         self.setStyleSheet(STYLE)
-        self.resize(620, 780)
+        self.resize(900, 780)
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(16, 14, 16, 14)
-        layout.setSpacing(10)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(12)
 
-        self.privacy_label = QLabel("")
-        self.privacy_label.setWordWrap(True)
-        layout.addWidget(self.privacy_label)
+        outer.addLayout(self._build_tabs())
 
-        self.title_label = QLabel("")
-        self.title_label.setStyleSheet("font-size: 15px; font-weight: bold;")
-        layout.addWidget(self.title_label)
-
-        self.summary_label = QLabel("")
-        self.summary_label.setObjectName("summary")
-        self.summary_label.setWordWrap(True)
-        layout.addWidget(self.summary_label)
-
-        self.levels_hint = QLabel(
-            "Toca un nivel para asignarlo. Vuelve a tocarlo para quitarlo."
-        )
-        self.levels_hint.setObjectName("hint")
-        self.levels_hint.hide()
-        layout.addWidget(self.levels_hint)
-
+        # Dos vistas que se alternan: caben en el panel sin depender del scroll
+        self.groups_view = QWidget()
+        groups_column = QVBoxLayout(self.groups_view)
+        groups_column.setContentsMargins(0, 0, 0, 0)
+        groups_column.setSpacing(12)
         self.creator_box = self._build_creator()
-        layout.addWidget(self.creator_box)
+        groups_column.addWidget(self.creator_box)
+        middle = QHBoxLayout()
+        middle.setSpacing(12)
+        middle.addWidget(self._build_groups_card(), 1)
+        middle.addWidget(self._build_actions_card(), 0, Qt.AlignTop)
+        groups_column.addLayout(middle, 1)
 
-        self.problems_box = QVBoxLayout()
-        layout.addLayout(self.problems_box)
+        self.students_view = self._build_students_card()
 
-        self.proposal_label = QLabel("")
-        self.proposal_label.setObjectName("proposal")
-        self.proposal_label.setTextFormat(Qt.PlainText)
-        self.proposal_label.setWordWrap(True)
-        self.proposal_label.hide()
-        layout.addWidget(self.proposal_label)
-
-        self.move_box = self._build_move_controls()
-        layout.addWidget(self.move_box)
-
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        self.body = QWidget()
-        self.body.setObjectName("panelBody")
-        self.grid = QGridLayout(self.body)
-        self.grid.setHorizontalSpacing(18)
-        self.grid.setVerticalSpacing(6)
-        scroll.setWidget(self.body)
-        layout.addWidget(scroll, 1)
-
-        buttons = QHBoxLayout()
-        self.levels_button = QPushButton("Editar niveles")
-        self.levels_button.clicked.connect(
-            lambda checked=False: self.toggle_levels_mode()
+        # Si una vista no cabe (muchos equipos o estudiantes), solo ella
+        # tiene scroll vertical; nunca horizontal.
+        self.scroll = QScrollArea()
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setFrameShape(QFrame.NoFrame)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.scroll.setStyleSheet(
+            "QScrollArea { background: transparent; border: none; }"
+            "QScrollArea > QWidget > QWidget { background: transparent; }"
         )
-        buttons.addWidget(self.levels_button)
-        all_present = QPushButton("Todos presentes")
-        all_present.clicked.connect(lambda checked=False: self.mark_all_present())
-        buttons.addWidget(all_present)
-        buttons.addStretch()
-        layout.addLayout(buttons)
+        content = QWidget()
+        content.setObjectName("panelContent")
+        self.scroll.setWidget(content)
+        column = QVBoxLayout(content)
+        column.setContentsMargins(0, 0, 6, 0)
+        column.setSpacing(0)
+        column.addWidget(self.groups_view)
+        column.addWidget(self.students_view)
+        column.addStretch(1)
+        outer.addWidget(self.scroll, 1)
+
+        outer.addWidget(self._build_info_bar())
+        self.students_view.hide()
+        self._fill_teams()
+
+    def _build_tabs(self):
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        self.tab_groups = QPushButton("Groups")
+        self.tab_students = QPushButton("Students")
+        for button, name in ((self.tab_groups, "groups"), (self.tab_students, "students")):
+            button.setObjectName("tab")
+            button.setCheckable(True)
+            button.setCursor(Qt.PointingHandCursor)
+            button.setFocusPolicy(Qt.NoFocus)
+            button.clicked.connect(lambda checked=False, n=name: self.show_tab(n))
+            row.addWidget(button)
+        self.tab_groups.setIcon(icons.icon("layers", theme.CREAM, 18))
+        self.tab_students.setIcon(icons.icon("user", theme.CREAM, 18))
+        self.tab_groups.setChecked(True)
+        row.addStretch(1)
+        self.title_label = QLabel("")
+        self.title_label.setObjectName("info")
+        row.addWidget(self.title_label)
+        return row
+
+    def show_tab(self, name):
+        """Alterna entre la vista de grupos y la de estudiantes."""
+        students = name == "students"
+        self.groups_view.setVisible(not students)
+        self.students_view.setVisible(students)
+        self.tab_groups.setChecked(not students)
+        self.tab_students.setChecked(students)
+        self.scroll.verticalScrollBar().setValue(0)
+
+    # ---------- piezas ----------
 
     def _build_creator(self):
-        box = QWidget()
-        outer = QVBoxLayout(box)
-        outer.setContentsMargins(0, 0, 0, 0)
-        outer.setSpacing(6)
+        card = _card()
+        row = QHBoxLayout(card)
+        row.setContentsMargins(16, 10, 16, 10)
+        row.setSpacing(12)
 
-        top = QHBoxLayout()
-        top.addWidget(QLabel("Tamaño del grupo:"))
-        self.size_spin = QSpinBox()
-        self.size_spin.setRange(2, 10)
-        self.size_spin.setValue(3)
-        top.addWidget(self.size_spin)
-        create = QPushButton("Crear grupos")
-        create.setObjectName("primary")
+        row.addWidget(QLabel("Group size"))
+        self.size_spin = Stepper(2, 10, 3)
+        row.addWidget(self.size_spin)
+        row.addSpacing(6)
+
+        create = QPushButton("Create Groups")
+        create.setObjectName("lbPrimary")
+        create.setCursor(Qt.PointingHandCursor)
+        create.setIcon(icons.icon("users", theme.CREAM, 18))
         create.clicked.connect(lambda checked=False: self.create_groups())
-        top.addWidget(create)
-        reshuffle = QPushButton("Mezclar de nuevo")
+        row.addWidget(create)
+
+        reshuffle = QPushButton("Shuffle again")
+        reshuffle.setObjectName("lbSecondary")
+        reshuffle.setCursor(Qt.PointingHandCursor)
+        reshuffle.setIcon(icons.icon("shuffle", theme.CREAM, 18))
         reshuffle.clicked.connect(lambda checked=False: self.reshuffle())
-        top.addWidget(reshuffle)
-        self.animate_check = QCheckBox("Animación")
+        row.addWidget(reshuffle)
+
+        row.addStretch(1)
+        return card
+
+    def _chip(self, color=None):
+        """Etiqueta de resumen; con 'color' lleva un punto de ese color."""
+        label = QLabel("")
+        label.setObjectName("chip")
+        label.setTextFormat(Qt.RichText)
+        label._dot = color
+        return label
+
+    def _set_chip(self, chip, text):
+        chip.setText(text)
+
+    def _build_groups_card(self):
+        card = _card()
+        column = QVBoxLayout(card)
+        column.setContentsMargins(16, 14, 16, 14)
+        column.setSpacing(8)
+
+        head = QHBoxLayout()
+        head.setSpacing(10)
+        self.groups_title = QLabel("Groups")
+        self.groups_title.setObjectName("cardTitle")
+        head.addWidget(self.groups_title)
+        head.addStretch(1)
+        self.present_chip = self._chip()
+        head.addWidget(self.present_chip)
+        column.addLayout(head)
+
+        self.levels_line = QLabel("")
+        self.levels_line.setObjectName("levels")
+        self.levels_line.setTextFormat(Qt.RichText)
+        self.levels_line.setWordWrap(True)
+        column.addWidget(self.levels_line)
+
+        self.problems_box = QVBoxLayout()
+        self.problems_box.setSpacing(8)
+        column.addLayout(self.problems_box)
+
+        self.teams_box = QVBoxLayout()
+        self.teams_box.setSpacing(6)
+        column.addLayout(self.teams_box)
+        return card
+
+    def _build_actions_card(self):
+        card = _card()
+        card.setFixedWidth(SIDE_W)
+        column = QVBoxLayout(card)
+        column.setContentsMargins(14, 14, 14, 14)
+        column.setSpacing(8)
+        title = QLabel("Quick Actions")
+        title.setObjectName("cardTitle")
+        column.addWidget(title)
+
+        def action(kind, text, tip, icon_name, handler):
+            button = QPushButton(text)
+            button.setObjectName(kind)
+            button.setToolTip(tip)
+            button.setCursor(Qt.PointingHandCursor)
+            button.setIcon(icons.icon(icon_name, theme.CREAM, 18))
+            button.setStyleSheet("padding: 9px 6px;")
+            button.clicked.connect(lambda checked=False: handler())
+            return button
+
+        self.move_button = action(
+            "lbSecondary", "Move", "Move a student to another team",
+            "arrow-right", self.move_dialog,
+        )
+        self.swap_button = action(
+            "lbSecondary", "Swap", "Swap two students between teams",
+            "arrow-left-right", self.swap_dialog,
+        )
+        first = QHBoxLayout()
+        first.setSpacing(8)
+        first.addWidget(self.move_button)
+        first.addWidget(self.swap_button)
+        column.addLayout(first)
+
+        self.confirm_button = action(
+            "lbPrimary", "Confirm", "Save these groups to the history",
+            "check", self.confirm,
+        )
+        self.hide_button = action(
+            "lbSecondary", "Hide", "Hide the groups on the classroom screen",
+            "eye-off", self._hide_groups,
+        )
+        second = QHBoxLayout()
+        second.setSpacing(8)
+        second.addWidget(self.confirm_button)
+        second.addWidget(self.hide_button)
+        column.addLayout(second)
+
+        anim = QHBoxLayout()
+        anim.setSpacing(8)
+        self.animate_check = CheckBox("Animation")
         self.animate_check.setChecked(True)
-        top.addWidget(self.animate_check)
+        anim.addWidget(self.animate_check)
         self.animation_combo = QComboBox()
+        self.animation_combo.setStyleSheet(
+            "QComboBox { min-width: 60px; padding: 6px 10px; font-size: 14px; }"
+        )
         for choice in CHOICES:
-            self.animation_combo.addItem(LABELS[choice], choice)
+            self.animation_combo.addItem(
+                ANIMATION_LABELS.get(choice, LABELS.get(choice, choice)), choice
+            )
         if self.settings is not None:
             index = self.animation_combo.findData(self.settings.get("groups_animation"))
             if index >= 0:
                 self.animation_combo.setCurrentIndex(index)
         self.animation_combo.currentIndexChanged.connect(self._animation_changed)
-        top.addWidget(self.animation_combo)
-        top.addStretch()
-        outer.addLayout(top)
+        anim.addWidget(self.animation_combo, 1)
+        column.addLayout(anim)
 
-        bottom = QHBoxLayout()
-        confirm = QPushButton("Confirmar")
-        confirm.setObjectName("primary")
-        confirm.clicked.connect(lambda checked=False: self.confirm())
-        bottom.addWidget(confirm)
-        hide_button = QPushButton("Ocultar grupos")
-        hide_button.clicked.connect(lambda checked=False: self.display.hide())
-        bottom.addWidget(hide_button)
-        bottom.addStretch()
-        outer.addLayout(bottom)
-        return box
+        self.status_label = QLabel("")
+        self.status_label.setObjectName("status")
+        self.status_label.setWordWrap(True)
+        column.addWidget(self.status_label)
+        return card
 
-    def _new_combo(self):
-        combo = QComboBox()
-        combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
-        combo.setMinimumContentsLength(12)
-        return combo
+    def _build_students_card(self):
+        card = _card()
+        column = QVBoxLayout(card)
+        column.setContentsMargins(16, 14, 16, 14)
+        column.setSpacing(10)
 
-    def _build_move_controls(self):
-        box = QWidget()
-        outer = QVBoxLayout(box)
-        outer.setContentsMargins(0, 0, 0, 0)
-        outer.setSpacing(6)
+        head = QHBoxLayout()
+        head.setSpacing(10)
+        self.students_title = QLabel("Students")
+        self.students_title.setObjectName("cardTitle")
+        head.addWidget(self.students_title)
+        legend = QLabel(
+            f'<span style="color:{LEVEL_COLORS[HIGH]};">●</span> H high &nbsp; '
+            f'<span style="color:{LEVEL_COLORS[MEDIUM]};">●</span> M medium &nbsp; '
+            f'<span style="color:{LEVEL_COLORS[LOW]};">●</span> L low'
+        )
+        legend.setObjectName("info")
+        legend.setTextFormat(Qt.RichText)
+        legend.setToolTip("Tap a level to assign it. Tap it again to clear it.")
+        head.addWidget(legend)
+        head.addStretch(1)
+        all_present = QPushButton("Mark All Present")
+        all_present.setObjectName("lbSecondary")
+        all_present.setCursor(Qt.PointingHandCursor)
+        all_present.setIcon(icons.icon("check", theme.CREAM, 18))
+        all_present.clicked.connect(lambda checked=False: self.mark_all_present())
+        head.addWidget(all_present)
+        column.addLayout(head)
 
-        move_row = QHBoxLayout()
-        move_row.addWidget(QLabel("Mover:"))
-        self.move_student_combo = self._new_combo()
-        move_row.addWidget(self.move_student_combo, 1)
-        move_row.addWidget(QLabel("→"))
-        self.move_team_combo = self._new_combo()
-        move_row.addWidget(self.move_team_combo, 1)
-        move_button = QPushButton("Mover")
-        move_button.clicked.connect(lambda checked=False: self.move_selected())
-        move_row.addWidget(move_button)
-        outer.addLayout(move_row)
+        self.body = QWidget()
+        self.body.setObjectName("panelBody")
+        self.grid = QGridLayout(self.body)
+        self.grid.setContentsMargins(0, 0, 0, 0)
+        self.grid.setHorizontalSpacing(24)
+        self.grid.setVerticalSpacing(6)
+        column.addWidget(self.body)
+        return card
 
-        swap_row = QHBoxLayout()
-        swap_row.addWidget(QLabel("Intercambiar:"))
-        self.swap_a_combo = self._new_combo()
-        swap_row.addWidget(self.swap_a_combo, 1)
-        swap_row.addWidget(QLabel("⇄"))
-        self.swap_b_combo = self._new_combo()
-        swap_row.addWidget(self.swap_b_combo, 1)
-        swap_button = QPushButton("Intercambiar")
-        swap_button.clicked.connect(lambda checked=False: self.swap_selected())
-        swap_row.addWidget(swap_button)
-        outer.addLayout(swap_row)
+    def _build_info_bar(self):
+        bar = QFrame()
+        bar.setObjectName("infoBar")
+        bar.setAttribute(Qt.WA_StyledBackground, True)
+        row = QHBoxLayout(bar)
+        row.setContentsMargins(14, 8, 14, 8)
+        row.setSpacing(10)
+        self.privacy_icon = _icon_label("lock", theme.TEAL_BRIGHT, 20)
+        row.addWidget(self.privacy_icon, 0, Qt.AlignTop)
+        self.privacy_label = QLabel("")
+        self.privacy_label.setObjectName("info")
+        self.privacy_label.setWordWrap(True)
+        row.addWidget(self.privacy_label, 1)
+        self.info_bar = bar
+        return bar
 
-        box.hide()
-        return box
+    # ---------- los equipos ----------
+
+    def _fill_teams(self):
+        """Dibuja una tarjeta por equipo (o el aviso de que aun no hay)."""
+        self._clear_layout(self.teams_box)
+        groups = self._named_groups() if self.proposal else []
+        self.groups_title.setText(f"Groups ({len(groups)})" if groups else "Groups")
+        has = bool(groups)
+        for button in (
+            self.move_button, self.swap_button, self.confirm_button, self.hide_button,
+        ):
+            button.setEnabled(has)
+        if not has:
+            hint = QLabel("No groups yet. Choose a size and press Create Groups.")
+            hint.setObjectName("cellMuted")
+            self.teams_box.addWidget(hint)
+            return
+
+        levels = self.store.present_levels(self.class_id)
+        warnings = {}
+        for index, code in violations(self.proposal, levels):
+            warnings.setdefault(index, [])
+            text = RULE_TEXT[code]
+            if text not in warnings[index]:
+                warnings[index].append(text)
+
+        for index, members in enumerate(groups):
+            name, background, text_color = team_color(index)
+            row = QFrame()
+            row.setObjectName("teamRow")
+            row.setAttribute(Qt.WA_StyledBackground, True)
+            line = QHBoxLayout(row)
+            line.setContentsMargins(8, 6, 12, 6)
+            line.setSpacing(10)
+
+            chip = QLabel(name)
+            chip.setFixedWidth(96)
+            chip.setAlignment(Qt.AlignCenter)
+            chip.setStyleSheet(
+                f"background-color: {background}; color: {text_color};"
+                " border-radius: 10px; padding: 7px 4px; font-size: 14px;"
+                " font-weight: bold;"
+            )
+            line.addWidget(chip)
+
+            names = QLabel(", ".join(members))
+            names.setObjectName("teamNames")
+            names.setTextFormat(Qt.PlainText)
+            names.setWordWrap(True)
+            names.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+            line.addWidget(names, 1)
+
+            if index in warnings:
+                warn = QLabel("⚠")
+                warn.setObjectName("teamWarn")
+                warn.setToolTip("Team " + name + " " + " and ".join(warnings[index]))
+                line.addWidget(warn)
+
+            count = QLabel(str(len(members)))
+            count.setObjectName("chip")
+            count.setToolTip("Students in this team")
+            line.addWidget(count)
+            self.teams_box.addWidget(row)
+
+    def _hide_groups(self):
+        self.display.hide()
 
     # ---------- mostrar ----------
 
@@ -284,6 +553,7 @@ class GroupsPanel(QWidget):
         self.refresh()
         if self.parent() is not None:  # dentro del panel del profesor
             return
+        self.setStyleSheet(STYLE + f"QWidget#groupsPanel {{ background-color: {theme.NAVY}; }}")
         if not self._placed:
             area = private_screen().availableGeometry()
             self.move(
@@ -328,118 +598,56 @@ class GroupsPanel(QWidget):
             self.proposal = None
             self.confirmed = False
             self._clear_layout(self.problems_box)
-            self.proposal_label.hide()
-            self.move_box.hide()
+            self.status_label.setText("")
             self.display.hide()
-            # Si se estaba en la vista de niveles, no se vuelve a mostrar un reparto viejo
-            self._hidden_for_levels = [
-                w for w in self._hidden_for_levels if w is self.creator_box
-            ]
+            self._fill_teams()
 
         if has_private_screen():
-            self.privacy_label.setObjectName("privacyOk")
+            self.info_bar.setProperty("warn", False)
+            self.privacy_icon.setPixmap(
+                icons.icon("lock", theme.TEAL_BRIGHT, 20).pixmap(20, 20)
+            )
             self.privacy_label.setText(
-                "🔒 Esta página muestra niveles. El panel está en tu pantalla, no en "
-                "la del aula, y los niveles no aparecen en lo que ven los estudiantes."
+                "Levels are private: this page is on your screen, not the "
+                "classroom screen."
             )
         else:
-            self.privacy_label.setObjectName("privacyWarn")
-            self.privacy_label.setText(
-                "⚠ Solo hay una pantalla. Si los estudiantes la ven, verán los "
-                "niveles: úsala antes de clase o con la pantalla del aula mostrando "
-                "otra cosa."
+            self.info_bar.setProperty("warn", True)
+            self.privacy_icon.setPixmap(
+                icons.icon("triangle-alert", theme.GOLD, 20).pixmap(20, 20)
             )
-        self.privacy_label.setStyleSheet(STYLE)  # vuelve a aplicar el estilo nuevo
+            self.privacy_label.setText(
+                "Only one screen: students could see the levels. Use this page "
+                "before class or while the classroom screen shows something else."
+            )
+        _repolish(self.info_bar)
 
         if self.class_id is None:
-            self.grid.addWidget(
-                QLabel(
-                    "Primero crea un grupo y agrega estudiantes en el "
-                    "seguimiento (Leaderboard)."
-                ),
-                0, 0,
+            empty = QLabel(
+                "First create a group and add students in the Leaderboard."
             )
+            empty.setObjectName("cellMuted")
+            self.grid.addWidget(empty, 0, 0)
             self.title_label.setText("")
-            self.summary_label.setText("")
+            self.students_title.setText("Students")
             self._loading = False
             return
 
         students = self.store.students(self.class_id)
         levels = self.store.levels(self.class_id)
         absent = set(self.store.absent_numbers(self.class_id))
-
-        if self._levels_mode:
-            self._fill_levels_grid(students, levels, absent)
-        else:
-            for column, text in enumerate(("#", "Nombre", "Presente", "Nivel")):
-                header = QLabel(text)
-                header.setObjectName("header")
-                self.grid.addWidget(header, 0, column)
-
-            for row, student in enumerate(students, start=1):
-                self.grid.addWidget(QLabel(str(student.number)), row, 0)
-                name = QLabel(student.name)
-                name.setTextFormat(Qt.PlainText)
-                self.grid.addWidget(name, row, 1)
-
-                present = QCheckBox()
-                present.setChecked(student.number not in absent)
-                present.toggled.connect(
-                    lambda checked, number=student.number: self._on_present(number, checked)
-                )
-                self.grid.addWidget(present, row, 2, alignment=Qt.AlignCenter)
-
-                combo = QComboBox()
-                for level, text in LEVEL_NAMES:
-                    combo.addItem(text, level)
-                combo.setCurrentIndex(combo.findData(levels.get(student.number, NONE)))
-                combo.activated.connect(
-                    lambda index, number=student.number, box=combo: self._on_level(
-                        number, box.itemData(index)
-                    )
-                )
-                self.grid.addWidget(combo, row, 3)
-                self._rows[student.number] = (present, combo)
-
-            if not students:
-                self.grid.addWidget(
-                    QLabel("Este grupo todavía no tiene estudiantes. Agrégalos con ➕ en el seguimiento."),
-                    1, 0, 1, 4,
-                )
-        self.grid.setColumnStretch(1, 1)
-        self.grid.setRowStretch(len(students) + 2, 1)
+        self._fill_students(students, levels, absent)
         self._loading = False
         self._update_texts()
 
-    # ---------- vista "Editar niveles" ----------
-
-    def toggle_levels_mode(self):
-        """Entra o sale de la vista de niveles: oculta lo de crear grupos para
-        que la lista de estudiantes ocupe toda la página."""
-        self._levels_mode = not self._levels_mode
-        if self._levels_mode:
-            candidates = (self.creator_box, self.proposal_label, self.move_box)
-            self._hidden_for_levels = [w for w in candidates if not w.isHidden()]
-            for widget in self._hidden_for_levels:
-                widget.hide()
-            self.levels_hint.show()
-            self.levels_button.setText("Volver a grupos")
-        else:
-            for widget in self._hidden_for_levels:
-                widget.show()
-            self._hidden_for_levels = []
-            self.levels_hint.hide()
-            self.levels_button.setText("Editar niveles")
-        self.refresh()
-
-    def _fill_levels_grid(self, students, levels, absent):
-        """Los estudiantes en dos columnas; cada uno con tres botones de nivel."""
+    def _fill_students(self, students, levels, absent):
+        """Los estudiantes en dos columnas; cada uno con su casilla de presente
+        y tres botones de nivel (H, M, L). Un toque asigna; otro toque quita."""
         self._current_levels = {}
         if not students:
-            self.grid.addWidget(
-                QLabel("Este grupo todavía no tiene estudiantes. Agrégalos con ➕ en el seguimiento."),
-                0, 0, 1, 2,
-            )
+            empty = QLabel("This group has no students yet. Add them in the Leaderboard.")
+            empty.setObjectName("cellMuted")
+            self.grid.addWidget(empty, 0, 0, 1, 2)
             return
         half = (len(students) + 1) // 2
         for position, student in enumerate(students):
@@ -447,19 +655,21 @@ class GroupsPanel(QWidget):
             cell = QWidget()
             line = QHBoxLayout(cell)
             line.setContentsMargins(0, 0, 0, 0)
-            line.setSpacing(6)
+            line.setSpacing(8)
 
             number = QLabel(str(student.number))
-            number.setFixedWidth(24)
+            number.setObjectName("cellMuted")
+            number.setFixedWidth(22)
             line.addWidget(number)
 
             name = QLabel(student.name)
+            name.setObjectName("cell")
             name.setTextFormat(Qt.PlainText)
-            name.setMinimumWidth(40)
+            name.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
             line.addWidget(name, 1)
 
-            present = QCheckBox()
-            present.setToolTip("Presente hoy")
+            present = CheckBox()
+            present.setToolTip("Present today")
             present.setChecked(student.number not in absent)
             present.toggled.connect(
                 lambda checked, n=student.number: self._on_present(n, checked)
@@ -467,12 +677,13 @@ class GroupsPanel(QWidget):
             line.addWidget(present)
 
             buttons = {}
-            for level, text in LEVEL_NAMES:
-                if level == NONE:
-                    continue
+            for level, text in LEVEL_BUTTONS:
                 button = QPushButton(text)
                 button.setObjectName(LEVEL_OBJECT_NAMES[level])
+                button.setToolTip(LEVEL_TIPS[level])
                 button.setCheckable(True)
+                button.setFixedSize(34, 32)
+                button.setCursor(Qt.PointingHandCursor)
                 button.setFocusPolicy(Qt.NoFocus)
                 button.clicked.connect(
                     lambda checked=False, n=student.number, lv=level: self._on_level_click(n, lv)
@@ -486,6 +697,7 @@ class GroupsPanel(QWidget):
             self.grid.addWidget(cell, row, column)
             self._rows[student.number] = (present, buttons)
         self.grid.setColumnStretch(0, 1)
+        self.grid.setColumnStretch(1, 1)
 
     def _show_level_buttons(self, buttons, level):
         for button_level, button in buttons.items():
@@ -501,12 +713,14 @@ class GroupsPanel(QWidget):
         try:
             self.store.set_level(self.class_id, number, new_level)
         except TrackerError as error:
-            self.summary_label.setText(f"⚠ {error}")
+            self.status_label.setText(f"⚠ {error}")
             self._show_level_buttons(buttons, current)
             return
         self._current_levels[number] = new_level
         self._show_level_buttons(buttons, new_level)
         self._update_texts()
+        if self.proposal:
+            self._fill_teams()  # los avisos de reglas dependen de los niveles
 
     # ---------- presentes y niveles ----------
 
@@ -517,17 +731,7 @@ class GroupsPanel(QWidget):
         try:
             self.store.set_absent(self.class_id, absent)
         except TrackerError as error:
-            self.summary_label.setText(f"⚠ {error}")
-            return
-        self._update_texts()
-
-    def _on_level(self, number, level):
-        if self._loading:
-            return
-        try:
-            self.store.set_level(self.class_id, number, level)
-        except TrackerError as error:
-            self.summary_label.setText(f"⚠ {error}")
+            self.status_label.setText(f"⚠ {error}")
             return
         self._update_texts()
 
@@ -537,7 +741,7 @@ class GroupsPanel(QWidget):
         try:
             self.store.set_absent(self.class_id, [])
         except TrackerError as error:
-            self.summary_label.setText(f"⚠ {error}")
+            self.status_label.setText(f"⚠ {error}")
             return
         self.refresh()
 
@@ -547,18 +751,20 @@ class GroupsPanel(QWidget):
         name = next(
             (c.name for c in self.store.classes() if c.id == self.class_id), ""
         )
-        self.title_label.setText(f"{name}  ·  hoy {date.today():%d/%m/%Y}")
+        self.title_label.setText(f"{name}  ·  today {date.today():%d/%m/%Y}")
 
         total = len(self.store.levels(self.class_id))
         present = self.store.present_levels(self.class_id)
-        counts = {level: 0 for level, _ in LEVEL_NAMES}
-        for level in present.values():
-            counts[level] += 1
-        self.summary_label.setText(
-            f"Presentes: {len(present)} de {total}  ·  Alto: {counts[HIGH]}  ·  "
-            f"Medio: {counts[MEDIUM]}  ·  Bajo: {counts[LOW]}  ·  "
-            f"Sin clasificar: {counts[NONE]}"
-        )
+        self.students_title.setText("Students")
+        self.tab_students.setText(f"Students ({total})")
+        self._set_chip(self.present_chip, present_text(len(present), total))
+        parts = []
+        for level, count in level_counts(present):
+            parts.append(
+                f'<span style="color:{LEVEL_COLORS[level]};">●</span> '
+                f"{level_text(level, count)}"
+            )
+        self.levels_line.setText(" &nbsp;&nbsp; ".join(parts))
 
     # ---------- crear, mezclar y confirmar grupos ----------
 
@@ -577,10 +783,9 @@ class GroupsPanel(QWidget):
         self._run_generation(avoid_current=True)
 
     def _run_generation(self, avoid_current):
-        if self._levels_mode:
-            self.toggle_levels_mode()  # volver a la vista de grupos para ver el reparto
+        self.show_tab("groups")  # para ver el reparto
         if self.class_id is None:
-            self._show_message("Primero crea un grupo y agrega estudiantes.")
+            self._show_message("First create a group and add students.")
             return
         levels = self.store.present_levels(self.class_id)
         history = self.store.grouping_history(self.class_id)
@@ -595,7 +800,7 @@ class GroupsPanel(QWidget):
                 group_total=self._options["group_total"],
             )
         except ValueError as error:
-            self._show_message(f"No se pudo crear: {error}")
+            self._show_message(f"Could not create groups: {error}")
             return
 
         if not result.ok:
@@ -605,7 +810,6 @@ class GroupsPanel(QWidget):
         self._clear_layout(self.problems_box)
         self.proposal = result.groups
         self.confirmed = False
-        self._populate_move_controls()
         self._update_proposal_text()
         self._last_style = resolve_style(
             self.animation_combo.currentData(), self._last_style
@@ -626,14 +830,14 @@ class GroupsPanel(QWidget):
 
     def confirm(self):
         if not self.proposal:
-            self._show_message("Todavía no hay grupos que confirmar.")
+            self._show_message("There are no groups to confirm yet.")
             return
         if self.confirmed:
             return
         try:
             self.store.save_grouping(self.class_id, self.proposal)
         except TrackerError as error:
-            self._show_message(f"No se pudo confirmar: {error}")
+            self._show_message(f"Could not confirm: {error}")
             return
         self.confirmed = True
         self._update_proposal_text()
@@ -646,38 +850,22 @@ class GroupsPanel(QWidget):
         return [[names.get(n, f"#{n}") for n in group] for group in self.proposal]
 
     def _update_proposal_text(self, note=None):
+        """Tarjetas de los equipos y el estado (confirmado o no) del reparto."""
         lines = []
         if note:
             lines.append(note)
-            lines.append("")
         if not self._options["enforce_rules"]:
-            lines.append("Esta vez se ignoraron las reglas de nivel.")
-        for index, members in enumerate(self._named_groups()):
-            team = team_color(index)[0]
-            lines.append(f"Team {team}: " + ", ".join(members))
-
-        # Avisos de reglas: solo aquí, en el panel privado
-        levels = self.store.present_levels(self.class_id)
-        seen = set()
-        for index, code in violations(self.proposal, levels):
-            if (index, code) in seen:
-                continue
-            seen.add((index, code))
-            lines.append(f"⚠ Team {team_color(index)[0]} {RULE_TEXT[code]}.")
-
-        lines.append("")
+            lines.append("Level rules were ignored this time.")
         lines.append(
-            "✓ Confirmado: cuenta para no repetir parejas."
+            "✓ Confirmed: counts toward avoiding repeated pairs."
             if self.confirmed
-            else "Sin confirmar: pulsa Confirmar para guardarlo en el historial."
+            else "Not confirmed yet. Press Confirm Groups to save them to the history."
         )
-        self.proposal_label.setText("\n".join(lines))
-        self.proposal_label.show()
-        self.move_box.show()
+        self.status_label.setText("\n\n".join(lines))
+        self._fill_teams()
 
     def _show_message(self, text):
-        self.proposal_label.setText(text)
-        self.proposal_label.show()
+        self.status_label.setText(text)
 
     def _show_problems(self, result):
         self._clear_layout(self.problems_box)
@@ -692,62 +880,66 @@ class GroupsPanel(QWidget):
             (p.suggested_groups for p in result.problems if p.suggested_groups), 0
         )
         if suggested:
-            use = QPushButton(f"Usar {suggested} grupos")
+            use = QPushButton(f"Use {suggested} groups")
+            use.setObjectName("lbPrimary")
+            use.setCursor(Qt.PointingHandCursor)
             use.clicked.connect(
                 lambda checked=False, n=suggested: self.create_groups(group_total=n)
             )
             row.addWidget(use)
         if any(p.code != "no_students" for p in result.problems):
-            ignore = QPushButton("Ignorar los niveles esta vez")
+            ignore = QPushButton("Ignore levels this time")
+            ignore.setObjectName("lbSecondary")
+            ignore.setCursor(Qt.PointingHandCursor)
             ignore.clicked.connect(
                 lambda checked=False: self.create_groups(enforce_rules=False)
             )
             row.addWidget(ignore)
         row.addStretch()
         self.problems_box.addLayout(row)
-        self.proposal_label.hide()
 
     # ---------- mover estudiantes a mano ----------
 
-    def _populate_move_controls(self):
-        """Llena los selectores con el reparto actual, conservando lo elegido."""
-        combos = (
-            self.move_student_combo,
-            self.swap_a_combo,
-            self.swap_b_combo,
-            self.move_team_combo,
-        )
-        chosen = [combo.currentData() for combo in combos]
-        for combo in combos:
-            combo.blockSignals(True)
-            combo.clear()
-
+    def _student_items(self):
         names = self._names()
+        items = []
         for index, group in enumerate(self.proposal):
             team = team_color(index)[0]
             for number in group:
-                label = f"{names.get(number, f'#{number}')} ({team})"
-                for combo in (
-                    self.move_student_combo, self.swap_a_combo, self.swap_b_combo
-                ):
-                    combo.addItem(label, number)
-            self.move_team_combo.addItem(f"Team {team}", index)
+                items.append((f"{names.get(number, f'#{number}')} ({team})", number))
+        return items
 
-        for combo, value in zip(combos, chosen):
-            if value is not None:
-                position = combo.findData(value)
-                if position >= 0:
-                    combo.setCurrentIndex(position)
-            combo.blockSignals(False)
-
-    def move_selected(self):
-        number = self.move_student_combo.currentData()
-        target = self.move_team_combo.currentData()
+    def move_dialog(self):
+        if not self.proposal:
+            return
+        teams = [
+            (f"Team {team_color(index)[0]}", index)
+            for index in range(len(self.proposal))
+        ]
+        chosen = pick_dialog(
+            self,
+            "Move student",
+            [("Student", self._student_items()), ("Move to", teams)],
+            "Move",
+        )
+        if chosen is None:
+            return
+        number, target = chosen
         self._apply_edit(lambda groups: move_student(groups, number, target))
 
-    def swap_selected(self):
-        first = self.swap_a_combo.currentData()
-        second = self.swap_b_combo.currentData()
+    def swap_dialog(self):
+        if not self.proposal:
+            return
+        chosen = pick_dialog(
+            self,
+            "Swap students",
+            [("First student", self._student_items()),
+             ("Second student", self._student_items())],
+            "Swap",
+        )
+        if chosen is None:
+            return
+        first, second = chosen
         self._apply_edit(lambda groups: swap_students(groups, first, second))
 
     def _apply_edit(self, edit):
@@ -755,20 +947,19 @@ class GroupsPanel(QWidget):
             return
         if self.confirmed:
             self._update_proposal_text(
-                note="Estos grupos ya están confirmados. Para cambiarlos, "
-                "crea o mezcla de nuevo."
+                note="These groups are already confirmed. To change them, "
+                "create or shuffle again."
             )
             return
         try:
             new_groups = edit(self.proposal)
         except ValueError as error:
-            self._update_proposal_text(note=f"No se hizo el cambio: {error}")
+            self._update_proposal_text(note=f"Nothing changed: {error}")
             return
         if new_groups == self.proposal:
-            self._update_proposal_text(note="Ese cambio no modifica nada.")
+            self._update_proposal_text(note="That change does not modify anything.")
             return
         self.proposal = new_groups
-        self._populate_move_controls()
         self._update_proposal_text()
         self.display.show_groups(self._named_groups())
 

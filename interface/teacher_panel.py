@@ -64,10 +64,11 @@ EXPANDED_W = 244
 COLLAPSED_W = 76
 ICON_PX = 22
 CHEVRON_PX = 18
+HEADER_ICON_PX = 40
 SUB_INDENT = 18
-START_SIZE = (940, 660)
+START_SIZE = (1040, 720)
 MIN_SIZE = (560, 380)
-TIMER_CARD_W = 480
+TIMER_CARD_W = 560   # ancho maximo de la tarjeta del Timer
 SETTINGS_CARD_W = 520
 
 STYLE = f"""
@@ -112,6 +113,7 @@ QPushButton#footer:checked {{
     color: {theme.CREAM};
 }}
 #pageTitle {{ color: {theme.CREAM}; font-size: 28px; font-weight: bold; }}
+#pageSubtitle {{ color: {theme.MUTED}; font-size: 15px; }}
 #sectionTitle {{ color: {theme.CREAM}; font-size: 20px; font-weight: bold; }}
 #pageText {{ color: {theme.MUTED}; font-size: 15px; }}
 #helpText {{ color: {theme.CREAM}; font-size: 14px; }}
@@ -157,8 +159,14 @@ QPushButton#toggle:checked:disabled {{
     background-color: {theme.TEAL_DISABLED};
     color: {theme.NAVY};
 }}
-#timerCard, #settingsCard {{
+#timerCard {{
+    background-color: {theme.PANEL_CARD};
+    border: 1px solid {theme.PANEL_LINE};
+    border-radius: 18px;
+}}
+#settingsCard {{
     background-color: {theme.CREAM};
+    border: 1px solid {theme.BEIGE_HOVER};
     border-radius: 18px;
 }}
 """
@@ -166,7 +174,46 @@ QPushButton#toggle:checked:disabled {{
 # El TimerWidget se diseñó para el fondo crema del Dashboard; estas reglas
 # le dan el mismo aspecto dentro de la tarjeta crema del panel.
 TIMER_STYLE = f"""
-#timeLabel {{ color: {theme.NAVY}; font-size: 64px; font-weight: bold; }}
+#timeLabel {{ color: {theme.CREAM}; font-size: 60px; font-weight: bold; }}
+#timerStatus {{ color: {theme.MUTED}; font-size: 14px; }}
+QPushButton#timerStart {{
+    background-color: {theme.TEAL}; color: {theme.CREAM}; border: none;
+    border-radius: 14px; padding: 14px; font-size: 18px; font-weight: bold;
+}}
+QPushButton#timerStart:hover {{ background-color: {theme.TEAL_HOVER}; }}
+QPushButton#timerAction {{
+    background-color: {theme.PANEL_LINE}; color: {theme.CREAM}; border: none;
+    border-radius: 14px; padding: 14px; font-size: 16px;
+}}
+QPushButton#timerAction:hover {{ background-color: {theme.NAVY_HOVER}; }}
+QPushButton#timerChip {{
+    background-color: {theme.PANEL_LINE}; color: {theme.CREAM}; border: none;
+    border-radius: 12px; padding: 10px; font-size: 14px; font-weight: bold;
+}}
+QPushButton#timerChip:hover {{ background-color: #35597A; }}
+QPushButton#timerPreset {{
+    background-color: transparent; color: {theme.CREAM};
+    border: 2px solid {theme.PANEL_LINE}; border-radius: 12px;
+    padding: 8px; font-size: 14px;
+}}
+QPushButton#timerPreset:hover {{ border-color: {theme.TEAL_BRIGHT}; }}
+QPushButton#timerPreset[active="true"] {{
+    background-color: rgba(31, 200, 180, 40); color: {theme.TEAL_BRIGHT};
+    border: 2px solid {theme.TEAL_BRIGHT}; font-weight: bold;
+}}
+QLineEdit#timerInput {{
+    background-color: {theme.PANEL_FIELD}; color: {theme.CREAM};
+    border: 2px solid {theme.PANEL_LINE}; border-radius: 12px;
+    padding: 9px 10px; font-size: 15px;
+}}
+QLineEdit#timerInput:focus {{ border-color: {theme.TEAL_BRIGHT}; }}
+QLineEdit#timerInput[invalid="true"] {{ border-color: {theme.CORAL}; }}
+QPushButton#timerSet {{
+    background-color: transparent; color: {theme.TEAL_BRIGHT};
+    border: 2px solid {theme.TEAL_BRIGHT}; border-radius: 12px;
+    padding: 9px; font-size: 15px; font-weight: bold;
+}}
+QPushButton#timerSet:hover {{ background-color: {theme.TEAL}; color: {theme.CREAM}; border-color: {theme.TEAL}; }}
 #primaryButton {{
     background-color: {theme.TEAL}; color: {theme.CREAM}; border: none;
     border-radius: 6px; padding: 10px; font-size: 15px; font-weight: bold;
@@ -234,20 +281,31 @@ class TeacherPanel(QWidget):
     # ---------- construcción ----------
 
     def _build_pages(self):
-        # Timer: una tarjeta crema donde se aloja el TimerWidget
-        timer_page = QWidget()
-        column = QVBoxLayout(timer_page)
-        column.setContentsMargins(36, 32, 36, 32)
-        column.setSpacing(16)
-        column.addWidget(self._heading("Timer"))
+        # Timer: una tarjeta crema donde se aloja el TimerWidget. Va dentro de un
+        # área con scroll por si el panel se achica mucho
+        timer_page = QScrollArea()
+        timer_page.setWidgetResizable(True)
+        timer_page.setFrameShape(QFrame.NoFrame)
+        timer_page.setStyleSheet(
+            "QScrollArea { background: transparent; border: none; }"
+            "QScrollArea > QWidget > QWidget { background: transparent; }"
+        )
+        timer_body = QWidget()
+        column = QVBoxLayout(timer_body)
+        column.setContentsMargins(36, 28, 36, 32)
+        column.setSpacing(18)
+        column.addLayout(
+            self._page_header("timer", "Timer", "Manage your class time")
+        )
         self.timer_card = QWidget()
         self.timer_card.setObjectName("timerCard")
         self.timer_card.setAttribute(Qt.WA_StyledBackground, True)
-        self.timer_card.setFixedWidth(TIMER_CARD_W)
+        self.timer_card.setMaximumWidth(TIMER_CARD_W)
         self.timer_card_layout = QVBoxLayout(self.timer_card)
-        self.timer_card_layout.setContentsMargins(0, 12, 0, 12)
-        column.addWidget(self.timer_card, 0, Qt.AlignLeft | Qt.AlignTop)
+        self.timer_card_layout.setContentsMargins(0, 0, 0, 0)
+        column.addWidget(self.timer_card, 0, Qt.AlignTop)
         column.addStretch(1)
+        timer_page.setWidget(timer_body)
         self._page_index["timer"] = self.pages.addWidget(timer_page)
 
         # Help: los comandos de voz
@@ -275,9 +333,13 @@ class TeacherPanel(QWidget):
         # Smart Grouping: aloja el panel privado de grupos
         grouping_page = QWidget()
         column = QVBoxLayout(grouping_page)
-        column.setContentsMargins(36, 32, 36, 32)
+        column.setContentsMargins(36, 24, 36, 20)
         column.setSpacing(12)
-        column.addWidget(self._heading("Smart Grouping"))
+        column.addLayout(
+            self._page_header(
+                "users", "Smart Grouping", "Create balanced groups based on student levels."
+            )
+        )
         self.grouping_host = QVBoxLayout()
         column.addLayout(self.grouping_host, 1)
         self._page_index["grouping"] = self.pages.addWidget(grouping_page)
@@ -298,12 +360,20 @@ class TeacherPanel(QWidget):
         # Leaderboard: aloja la lista y los controles del seguimiento
         leaderboard_page = QWidget()
         column = QVBoxLayout(leaderboard_page)
-        column.setContentsMargins(36, 32, 36, 32)
-        column.setSpacing(12)
-        column.addWidget(self._heading("Leaderboard"))
+        column.setContentsMargins(36, 28, 36, 32)
+        column.setSpacing(18)
+        column.addLayout(
+            self._page_header(
+                "trophy", "Leaderboard", "Track participation and manage your class."
+            )
+        )
         self.leaderboard_scroll = QScrollArea()
         self.leaderboard_scroll.setWidgetResizable(True)
         self.leaderboard_scroll.setFrameShape(QFrame.NoFrame)
+        self.leaderboard_scroll.setStyleSheet(
+            "QScrollArea { background: transparent; border: none; }"
+            "QScrollArea > QWidget > QWidget { background: transparent; }"
+        )
         column.addWidget(self.leaderboard_scroll, 1)
         self._page_index["leaderboard"] = self.pages.addWidget(leaderboard_page)
 
@@ -435,6 +505,27 @@ class TeacherPanel(QWidget):
             "Listo: la franja de tickets y el widget de vocabulario volvieron "
             "a su sitio."
         )
+
+    def _page_header(self, icon_name, title, subtitle):
+        """El encabezado de una página: icono, título y una línea que explica."""
+        row = QHBoxLayout()
+        row.setSpacing(14)
+        icon = QLabel()
+        icon.setPixmap(
+            icons.icon(icon_name, theme.TEAL_BRIGHT, HEADER_ICON_PX).pixmap(
+                HEADER_ICON_PX, HEADER_ICON_PX
+            )
+        )
+        icon.setFixedSize(HEADER_ICON_PX, HEADER_ICON_PX)
+        row.addWidget(icon, 0, Qt.AlignVCenter)
+        texts = QVBoxLayout()
+        texts.setSpacing(0)
+        texts.addWidget(self._heading(title))
+        note = QLabel(subtitle)
+        note.setObjectName("pageSubtitle")
+        texts.addWidget(note)
+        row.addLayout(texts, 1)
+        return row
 
     def _heading(self, text):
         label = QLabel(text)

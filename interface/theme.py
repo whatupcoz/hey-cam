@@ -33,6 +33,13 @@ GREEN = "#19C39B"         # etapa completada (6.8:1)
 MUTED = "#B8C4D0"         # texto secundario (8.7:1)
 PENDING = "#5B6B7A"       # SOLO segmentos pendientes, nunca texto (2.8:1)
 
+# --- Tarjetas oscuras del panel del profesor (sobre el navy de la pagina) ---
+PANEL_CARD = "#17304A"    # la tarjeta, un poco mas clara que la pagina
+PANEL_LINE = "#2A4A66"    # bordes y fondo de los botones secundarios
+PANEL_FIELD = "#0F2133"   # campos donde se escribe
+OFF_TEXT = "#9AAAB8"     # freeze en 0 (legible sin competir con los activos)
+PANEL_OFF = "#7F90A0"     # iconos apagados
+
 # --- Forma y tamano ---
 RADIUS_CARD = 18
 RADIUS_PILL = 16
