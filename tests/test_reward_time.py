@@ -293,5 +293,21 @@ class VoiceCommandTests(unittest.TestCase):
         self.assertEqual(len(vosk_grammar()), len(set(vosk_grammar())))
 
 
+
+class AutoStartPlanTests(unittest.TestCase):
+    def test_a_normal_day_does_nothing(self):
+        self.assertEqual(rt.auto_start_plan(False, True, 5), rt.AUTO_SKIP)
+        self.assertEqual(rt.auto_start_plan(False, False, 0), rt.AUTO_SKIP)
+
+    def test_a_reward_day_without_a_prize_warns_the_teacher(self):
+        self.assertEqual(rt.auto_start_plan(True, False, 0), rt.AUTO_NO_PRIZE)
+
+    def test_a_reward_day_with_nobody_able_does_not_open_the_screen(self):
+        self.assertEqual(rt.auto_start_plan(True, True, 0), rt.AUTO_NOBODY)
+
+    def test_a_reward_day_with_a_prize_and_contenders_starts(self):
+        self.assertEqual(rt.auto_start_plan(True, True, 3), rt.AUTO_START)
+
+
 if __name__ == "__main__":
     unittest.main()

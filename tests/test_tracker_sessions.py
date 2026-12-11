@@ -141,8 +141,8 @@ class AttendanceTests(unittest.TestCase):
 
 
 class SchemaUpgradeTests(unittest.TestCase):
-    def test_version_is_3(self):
-        self.assertEqual(SCHEMA_VERSION, 3)
+    def test_version_is_4(self):
+        self.assertEqual(SCHEMA_VERSION, 4)
 
     def test_old_v2_file_is_upgraded_without_losing_data(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
@@ -162,7 +162,7 @@ class SchemaUpgradeTests(unittest.TestCase):
             self.assertEqual(len(upgraded.class_sessions(class_id)), 1)
             version = upgraded._db.execute(
                 "PRAGMA user_version").fetchone()[0]
-            self.assertEqual(version, 3)
+            self.assertEqual(version, 4)
             upgraded.close()
 
     def test_backup_includes_the_new_tables(self):

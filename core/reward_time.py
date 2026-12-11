@@ -23,6 +23,26 @@ EMPTY = "empty"          # nadie puede o quiere el premio
 CLOSED = "closed"        # el docente lo cerro sin entregar
 
 
+# Qué hacer cuando la clase termina sola (ver auto_start_plan)
+AUTO_SKIP = "skip"          # hoy no toca: no pasa nada
+AUTO_NO_PRIZE = "no_prize"  # toca, pero no hay premio elegido: se avisa al docente
+AUTO_NOBODY = "nobody"      # toca, pero nadie tiene tickets: se avisa, sin pantalla
+AUTO_START = "start"        # toca y hay a quién sortear: empieza solo
+
+
+def auto_start_plan(is_reward_day, has_prize, eligible_count):
+    """Que hacer al terminar una clase completa. Solo empieza la pantalla de
+    los estudiantes si de verdad hay un sorteo que hacer: no se les muestra
+    un 'nadie puede ganar' sin que el docente lo haya pedido."""
+    if not is_reward_day:
+        return AUTO_SKIP
+    if not has_prize:
+        return AUTO_NO_PRIZE
+    if eligible_count <= 0:
+        return AUTO_NOBODY
+    return AUTO_START
+
+
 class RewardTimeError(Exception):
     """Algo que no se puede hacer ahora (texto para el docente)."""
 

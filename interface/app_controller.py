@@ -1,3 +1,4 @@
+import logging
 import time
 
 from PySide6.QtCore import QTimer
@@ -28,6 +29,10 @@ from core.display_voice import TARGETS, plan_display
 from core.help_motion import HelpAnchor
 from core.layout import STRIP_HEIGHT
 from modules.timer.timer_logic import CountdownTimer
+
+log = logging.getLogger(__name__)
+
+AUTO_REWARD_DELAY_MS = 2500   # tras «Class finished», antes de empezar Reward time
 
 
 class AppController(QWidget):
@@ -73,7 +78,7 @@ class AppController(QWidget):
         self.classflow.attach_voice(self.voice_widget)
         # Una clase nueva empieza con la lista de palabras de hoy en cero
         self.classflow.on_start = self.vocabulary.new_class
-        self.classflow.on_completed = self.vocabulary.class_completed
+        self.classflow.on_completed = self._on_class_completed
         self.voice_widget.loader.loaded.connect(self.on_voice_model_loaded)
 
         # El micrófono se guarda en el momento en que el profesor lo elige
@@ -392,6 +397,22 @@ class AppController(QWidget):
                 panel.show_panel()
         elif key == "rewards":
             self._show_rewards()
+
+    def _on_class_completed(self):
+        """Una clase terminó completa: se prepara el resumen del vocabulario y,
+        un momento después (para que se vea «Class finished»), empieza sola la
+        pantalla de Reward time si hoy toca."""
+        self.vocabulary.class_completed()
+        QTimer.singleShot(AUTO_REWARD_DELAY_MS, self._auto_reward_time)
+
+    def _auto_reward_time(self):
+        try:
+            text = self.reward_time.start(auto=True)
+        except Exception:  # el Reward time nunca debe tumbar la app
+            log.exception("No se pudo empezar el Reward time solo")
+            return
+        if text:
+            self.voice_widget.set_status(text)
 
     def _refresh_leaderboard(self):
         """Despues de cobrar un premio, el marcador muestra los tickets nuevos."""

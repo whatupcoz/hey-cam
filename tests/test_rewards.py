@@ -7,6 +7,8 @@ from core.rewards import (
     RewardError,
     clean_name,
     clean_price,
+    clean_quantity,
+    quantity_text,
     image_path,
     import_image,
     price_text,
@@ -139,3 +141,71 @@ class StoreRewardTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class QuantityTests(unittest.TestCase):
+    def setUp(self):
+        self.store = TrackerStore(":memory:")
+
+    def tearDown(self):
+        self.store.close()
+
+    def test_clean_quantity(self):
+        self.assertIsNone(clean_quantity(None))
+        self.assertEqual(clean_quantity("7"), 7)
+        self.assertEqual(clean_quantity(0), 0)
+        for bad in (-1, 1000, "abc"):
+            with self.assertRaises(RewardError):
+                clean_quantity(bad)
+
+    def test_quantity_text(self):
+        self.assertEqual(quantity_text(None), "Unlimited")
+        self.assertEqual(quantity_text(0), "Out of stock")
+        self.assertEqual(quantity_text(4), "4 left")
+
+    def test_reward_keeps_its_quantity(self):
+        reward_id = self.store.add_reward("Candy", 5, quantity=12)
+        self.assertEqual(self.store.reward(reward_id).quantity, 12)
+        self.store.update_reward(reward_id, "Candy", 6)   # sin tocar la cantidad
+        self.assertEqual(self.store.reward(reward_id).quantity, 12)
+        self.store.update_reward(reward_id, "Candy", 6, quantity=3)
+        self.assertEqual(self.store.reward(reward_id).quantity, 3)
+        self.store.update_reward(reward_id, "Candy", 6, quantity=None)
+        self.assertIsNone(self.store.reward(reward_id).quantity)
+
+    def test_default_is_unlimited(self):
+        reward_id = self.store.add_reward("Sticker", 2)
+        self.assertIsNone(self.store.reward(reward_id).quantity)
+
+    def test_take_stock_counts_down_and_stops_at_zero(self):
+        reward_id = self.store.add_reward("Candy", 5, quantity=2)
+        self.assertEqual(self.store.take_stock(reward_id), 1)
+        self.assertEqual(self.store.take_stock(reward_id), 0)
+        with self.assertRaises(TrackerError):
+            self.store.take_stock(reward_id)
+        self.assertEqual(self.store.reward(reward_id).quantity, 0)
+
+    def test_unlimited_reward_never_runs_out(self):
+        reward_id = self.store.add_reward("Sticker", 2)
+        self.assertIsNone(self.store.take_stock(reward_id))
+        self.assertIsNone(self.store.reward(reward_id).quantity)
+
+    def test_bad_quantity_is_rejected_and_nothing_is_saved(self):
+        with self.assertRaises(TrackerError):
+            self.store.add_reward("Candy", 5, quantity=-3)
+        self.assertEqual(self.store.rewards(), [])
+
+    def test_old_file_without_quantity_is_upgraded(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            path = Path(folder) / "tracker.db"
+            store = TrackerStore(path)
+            store.add_reward("Old candy", 5)
+            store._db.execute("ALTER TABLE rewards DROP COLUMN quantity")
+            store._db.execute("PRAGMA user_version = 3")
+            store._db.commit()
+            store.close()
+            upgraded = TrackerStore(path)
+            reward = upgraded.rewards()[0]
+            self.assertEqual(reward.name, "Old candy")
+            self.assertIsNone(reward.quantity)
+            upgraded.close()

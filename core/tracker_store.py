@@ -10,13 +10,20 @@ from core.course import (
     clamp_lesson,
 )
 from core.grouping import LEVELS, NONE
-from core.rewards import Reward, RewardError, clean_name as clean_reward_name, clean_price
+from core.rewards import (
+    Reward,
+    RewardError,
+    clean_name as clean_reward_name,
+    clean_price,
+    clean_quantity,
+)
 from core.settings import default_settings_path
 
 KINDS = ("tickets", "freezes")
 MAX_AMOUNT = 10
 MAX_NAME_LENGTH = 40
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
+KEEP = object()   # 'no cambiar' en update_reward
 
 
 class TrackerError(Exception):
@@ -172,7 +179,8 @@ class TrackerStore:
                 name TEXT NOT NULL,
                 price INTEGER NOT NULL,
                 image TEXT NOT NULL DEFAULT '',
-                position INTEGER NOT NULL DEFAULT 0
+                position INTEGER NOT NULL DEFAULT 0,
+                quantity INTEGER
             );
             CREATE TABLE IF NOT EXISTS class_sessions (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -183,6 +191,10 @@ class TrackerStore:
             );
             """
         )
+        # Versión 4: cantidad disponible por premio (NULL = sin límite)
+        columns = [r["name"] for r in self._db.execute("PRAGMA table_info(rewards)")]
+        if "quantity" not in columns:
+            self._db.execute("ALTER TABLE rewards ADD COLUMN quantity INTEGER")
         self._db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
     def close(self):
@@ -643,54 +655,78 @@ class TrackerStore:
     # ---------- premios del Reward time ----------
 
     def _reward_row(self, row):
-        return Reward(row["id"], row["name"], row["price"], row["image"])
+        return Reward(
+            row["id"], row["name"], row["price"], row["image"], row["quantity"]
+        )
 
     def rewards(self):
         """Todos los premios, en el orden en que se agregaron."""
         rows = self._db.execute(
-            "SELECT id, name, price, image FROM rewards ORDER BY position, id"
+            "SELECT id, name, price, image, quantity FROM rewards ORDER BY position, id"
         ).fetchall()
         return [self._reward_row(r) for r in rows]
 
     def reward(self, reward_id):
         row = self._db.execute(
-            "SELECT id, name, price, image FROM rewards WHERE id = ?", (reward_id,)
+            "SELECT id, name, price, image, quantity FROM rewards WHERE id = ?", (reward_id,)
         ).fetchone()
         if row is None:
             raise TrackerError("Ese premio no existe.")
         return self._reward_row(row)
 
-    def add_reward(self, name, price, image=""):
+    def add_reward(self, name, price, image="", quantity=None):
         name = clean_reward_name(name)
         if not name:
             raise TrackerError("El premio necesita un nombre.")
         try:
             price = clean_price(price)
+            quantity = clean_quantity(quantity)
         except RewardError as error:
             raise TrackerError(str(error)) from error
         with self._db:
             cursor = self._db.execute(
-                "INSERT INTO rewards (name, price, image, position) VALUES "
-                "(?, ?, ?, COALESCE((SELECT MAX(position) FROM rewards), 0) + 1)",
-                (name, price, image or ""),
+                "INSERT INTO rewards (name, price, image, position, quantity) VALUES "
+                "(?, ?, ?, COALESCE((SELECT MAX(position) FROM rewards), 0) + 1, ?)",
+                (name, price, image or "", quantity),
             )
         return cursor.lastrowid
 
-    def update_reward(self, reward_id, name, price, image=None):
-        """Cambia un premio. Con image=None la imagen se queda como estaba."""
+    def update_reward(self, reward_id, name, price, image=None, quantity=KEEP):
+        """Cambia un premio. Con image=None la imagen se queda como estaba y
+        con quantity=KEEP (lo normal) la cantidad tampoco cambia; None = sin límite."""
         current = self.reward(reward_id)
         name = clean_reward_name(name)
         if not name:
             raise TrackerError("El premio necesita un nombre.")
         try:
             price = clean_price(price)
+            quantity = current.quantity if quantity is KEEP else clean_quantity(quantity)
         except RewardError as error:
             raise TrackerError(str(error)) from error
         with self._db:
             self._db.execute(
-                "UPDATE rewards SET name = ?, price = ?, image = ? WHERE id = ?",
-                (name, price, current.image if image is None else image, reward_id),
+                "UPDATE rewards SET name = ?, price = ?, image = ?, quantity = ? "
+                "WHERE id = ?",
+                (
+                    name, price, current.image if image is None else image,
+                    quantity, reward_id,
+                ),
             )
+
+    def take_stock(self, reward_id):
+        """Entrega una unidad: baja la cantidad en 1. Sin límite (None) no
+        cambia nada; si ya no quedan, avisa. Devuelve cuántas quedan (o None)."""
+        current = self.reward(reward_id)
+        if current.quantity is None:
+            return None
+        if current.quantity <= 0:
+            raise TrackerError(f"«{current.name}» está agotado.")
+        with self._db:
+            self._db.execute(
+                "UPDATE rewards SET quantity = quantity - 1 WHERE id = ?",
+                (reward_id,),
+            )
+        return current.quantity - 1
 
     def delete_reward(self, reward_id):
         """Borra el premio (y lo quita de 'siguiente premio' si lo era)."""

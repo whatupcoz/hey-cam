@@ -3,7 +3,8 @@ casilla, contador con - y +, y el estilo de los desplegables."""
 
 from PySide6.QtCore import QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
-from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QPushButton, QWidget
+from PySide6.QtGui import QIntValidator
+from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLineEdit, QPushButton, QWidget
 
 from core.icon_source import icon_path
 from interface import icons, theme
@@ -92,16 +93,22 @@ QPushButton#stepBtn {{
     background-color: {theme.PANEL_LINE}; border: none; border-radius: 10px;
 }}
 QPushButton#stepBtn:hover {{ background-color: #35597A; }}
-QLabel#stepValue {{ color: {theme.CREAM}; font-size: 17px; font-weight: bold; }}
+QLineEdit#stepValue {{
+    color: {theme.CREAM}; font-size: 16px; font-weight: bold;
+    background-color: {theme.PANEL_FIELD}; border: 2px solid {theme.PANEL_LINE};
+    border-radius: 10px; padding: 4px;
+}}
+QLineEdit#stepValue:focus {{ border-color: {theme.TEAL_BRIGHT}; }}
 """
 
 
 class Stepper(QWidget):
-    """Numero con botones - y +. Usa los mismos metodos que un QSpinBox."""
+    """Numero con botones - y +; tambien se puede escribir. Usa los mismos
+    metodos que un QSpinBox (value, setValue, setRange)."""
 
     valueChanged = Signal(int)
 
-    def __init__(self, minimum, maximum, value):
+    def __init__(self, minimum, maximum, value, field_width=46):
         super().__init__()
         self._min, self._max, self._value = minimum, maximum, value
         self.setStyleSheet(STEPPER_STYLE)
@@ -110,11 +117,13 @@ class Stepper(QWidget):
         row.setSpacing(6)
         self.minus = self._button("minus", -1)
         row.addWidget(self.minus)
-        self.label = QLabel(str(value))
-        self.label.setObjectName("stepValue")
-        self.label.setAlignment(Qt.AlignCenter)
-        self.label.setMinimumWidth(30)
-        row.addWidget(self.label)
+        self.edit = QLineEdit(str(value))
+        self.edit.setObjectName("stepValue")
+        self.edit.setAlignment(Qt.AlignCenter)
+        self.edit.setFixedWidth(field_width)
+        self.edit.setValidator(QIntValidator(0, 99999, self.edit))
+        self.edit.editingFinished.connect(self._typed)
+        row.addWidget(self.edit)
         self.plus = self._button("plus", 1)
         row.addWidget(self.plus)
 
@@ -127,6 +136,15 @@ class Stepper(QWidget):
         button.clicked.connect(lambda checked=False: self.setValue(self._value + step))
         return button
 
+    def _typed(self):
+        text = self.edit.text().strip()
+        self.setValue(int(text) if text.isdigit() else self._value)
+        self.edit.setText(str(self._value))
+
+    def setEnabled(self, enabled):
+        super().setEnabled(enabled)
+        self.edit.setEnabled(enabled)
+
     def value(self):
         return self._value
 
@@ -136,8 +154,8 @@ class Stepper(QWidget):
 
     def setValue(self, value):
         value = max(self._min, min(self._max, int(value)))
-        if value == self._value and self.label.text() == str(value):
+        self.edit.setText(str(value))
+        if value == self._value:
             return
         self._value = value
-        self.label.setText(str(value))
         self.valueChanged.emit(value)

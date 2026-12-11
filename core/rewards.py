@@ -16,6 +16,8 @@ from core.settings import default_settings_path
 MIN_PRICE = 1
 MAX_PRICE = 999
 MAX_NAME_LENGTH = 40
+MIN_QUANTITY = 0
+MAX_QUANTITY = 999
 IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif")
 MAX_IMAGE_BYTES = 8 * 1024 * 1024   # una foto normal cabe de sobra
 
@@ -30,6 +32,7 @@ class Reward:
     name: str
     price: int      # en tickets
     image: str      # nombre del archivo en la carpeta de imagenes; "" si no tiene
+    quantity: int | None = None   # cuantos quedan; None = sin limite (premios no fisicos)
 
 
 def clean_name(text):
@@ -47,6 +50,30 @@ def clean_price(value):
             f"El precio debe estar entre {MIN_PRICE} y {MAX_PRICE} tickets."
         )
     return price
+
+
+def clean_quantity(value):
+    """La cantidad disponible: None (sin limite) o un entero de 0 a 999."""
+    if value is None:
+        return None
+    try:
+        quantity = int(value)
+    except (TypeError, ValueError):
+        raise RewardError("La cantidad debe ser un número.") from None
+    if not MIN_QUANTITY <= quantity <= MAX_QUANTITY:
+        raise RewardError(
+            f"La cantidad debe estar entre {MIN_QUANTITY} y {MAX_QUANTITY}."
+        )
+    return quantity
+
+
+def quantity_text(quantity):
+    """Texto corto de lo que queda de un premio (para la tarjeta)."""
+    if quantity is None:
+        return "Unlimited"
+    if quantity == 0:
+        return "Out of stock"
+    return f"{quantity} left"
 
 
 def price_text(price):
