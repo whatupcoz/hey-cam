@@ -194,7 +194,7 @@ class ReportInTests(unittest.TestCase):
         self.assertEqual(session.elapsed_seconds, 31 * M)
         self.assertEqual(session.schedule().state, ON_TRACK)
 
-    def test_correcting_never_resets_the_timer(self):
+    def test_correcting_never_resets_the_class_clock_and_readjusts_the_rest(self):
         fake, session = started()
         fake.advance(52 * M)
         self.assertEqual(session.estimated_index, CTRL)
@@ -202,17 +202,29 @@ class ReportInTests(unittest.TestCase):
         sched = session.schedule()
         self.assertEqual(session.elapsed_seconds, 52 * M)
         self.assertEqual(sched.remaining_total, 48 * M)
-        self.assertEqual(sched.overrun, 2 * M)
+        self.assertEqual(session.stage_started, 52 * M)   # cuenta desde ahora
+        self.assertEqual(sched.overrun, 0)
         self.assertEqual(sched.state, ADJUSTED)
+        # lo que queda de clase (48 min) se reparte entre Analysis y lo que sigue
+        allotted = [info.allotted // M for info in sched.stages[ANAL:]]
+        self.assertEqual(allotted, [15, 10, 15, 7])
+        self.assertLessEqual(sum(allotted), 48)
         self.assertEqual(session.skipped, frozenset())
 
-    def test_reported_stage_wins_over_the_estimate(self):
+    def test_after_a_report_the_class_keeps_moving_by_itself(self):
         fake, session = started()
         fake.advance(52 * M)
         session.report_in(ANAL)
-        fake.advance(20 * M)
-        self.assertEqual(session.estimated_index, FREE)
+        fake.advance(15 * M)                  # 67 min: a Analysis le tocan 15:12
         self.assertEqual(session.current_index, ANAL)
+        fake.advance(1 * M)                   # 68 min: ya se acabo, sigue sola
+        self.assertEqual(session.current_index, CTRL)
+        self.assertEqual(session.stage_started, 52 * M + 912)
+        self.assertIsNone(session.reported_index)       # ya no es lo que dijo
+        fake.advance(5 * M)
+        self.assertEqual(session.current_index, CTRL)
+        fake.advance(5 * M)                   # 78 min: Controlled Practice (10 min) termino
+        self.assertEqual(session.current_index, FREE)
 
     def test_reporting_the_same_stage_twice_changes_nothing(self):
         fake, session = started()
@@ -268,13 +280,18 @@ class MoveToTests(unittest.TestCase):
         self.assertEqual(session.current_index, WARM)
         self.assertEqual(session.skipped, frozenset())
 
-    def test_a_moved_stage_stays_even_when_the_estimate_passes(self):
+    def test_a_moved_stage_ends_by_itself_and_the_class_goes_on(self):
         fake, session = started()
         fake.advance(4 * M)
         session.move_to(WARM)
-        fake.advance(30 * M)
+        fake.advance(9 * M)
         self.assertEqual(session.current_index, WARM)
-        self.assertGreater(session.schedule().overrun, 0)
+        fake.advance(1 * M)                      # se acabaron sus 10 minutos
+        self.assertEqual(session.current_index, EXPO)
+        self.assertEqual(session.stage_started, 14 * M)
+        fake.advance(20 * M)                     # 34 min: ya toca Analysis
+        self.assertEqual(session.current_index, ANAL)
+        self.assertEqual(session.schedule().overrun, 0)
 
     def test_next_stage_and_finish_at_the_end(self):
         fake, session = started()
@@ -310,24 +327,27 @@ class AnnounceTests(unittest.TestCase):
         self.assertEqual(session.current_index, CTRL + 1)
         self.assertEqual(session.stage_started, 56 * M)
 
-    def test_an_earlier_stage_is_a_correction_that_never_resets_the_timer(self):
+    def test_an_earlier_stage_is_a_correction_that_never_resets_the_class_clock(self):
         fake, session = started()
         fake.advance(52 * M)
         self.assertEqual(session.estimated_index, CTRL)
         self.assertEqual(session.announce(ANAL), "corrected")
         self.assertEqual(session.current_index, ANAL)
-        self.assertEqual(session.stage_started, 30 * M)
+        self.assertEqual(session.stage_started, 52 * M)
         sched = session.schedule()
-        self.assertEqual(sched.overrun, 2 * M)
+        self.assertEqual(sched.overrun, 0)
         self.assertEqual(sched.remaining_total, 48 * M)
 
-    def test_the_stage_the_clock_expects_gets_confirmed_and_locked(self):
+    def test_the_stage_the_clock_expects_gets_confirmed(self):
         fake, session = started()
         fake.advance(31 * M)
         self.assertEqual(session.announce(ANAL), "confirmed")
         self.assertEqual(session.reported_index, ANAL)
-        fake.advance(40 * M)  # el reloj ya iria por otra etapa
+        self.assertEqual(session.stage_started, 30 * M)
+        fake.advance(18 * M)  # 49 min: a Analysis le queda 1 minuto
         self.assertEqual(session.current_index, ANAL)
+        fake.advance(2 * M)   # 51 min: se acabo, sigue sola
+        self.assertEqual(session.current_index, CTRL)
 
     def test_repeating_the_same_stage_changes_nothing(self):
         fake, session = started()
@@ -421,6 +441,82 @@ class RecordTests(unittest.TestCase):
         session.skip(FREE)
         session.schedule()
         self.assertEqual(session.plan.to_dict(), snapshot)
+
+
+
+
+class AutoAdvanceTests(unittest.TestCase):
+    def test_every_stage_change_is_logged_with_the_time_it_really_happened(self):
+        fake, session = started()
+        fake.advance(16 * M)   # sin mirar la clase durante 16 minutos
+        self.assertEqual(session.current_index, EXPO)
+        advances = [(e.elapsed, e.stage) for e in session.events
+                    if e.kind == "advance"]
+        self.assertEqual(advances, [(5 * M, WARM), (15 * M, EXPO)])
+
+    def test_a_pause_stops_the_advance(self):
+        fake, session = started()
+        fake.advance(4 * M)
+        session.pause()
+        fake.advance(30 * M)
+        self.assertEqual(session.current_index, OBJ)
+        session.resume()
+        fake.advance(2 * M)
+        self.assertEqual(session.current_index, WARM)
+
+    def test_skipping_a_later_stage_never_sends_the_class_back(self):
+        fake, session = started()
+        fake.advance(52 * M)
+        session.report_in(ANAL)
+        fake.advance(20 * M)
+        before = session.current_index
+        session.skip(FINAL)
+        self.assertEqual(session.current_index, before)
+
+    def test_a_skipped_stage_is_passed_over(self):
+        fake, session = started()
+        session.skip(WARM)
+        fake.advance(5 * M)
+        self.assertEqual(session.current_index, EXPO)
+
+    def test_the_clock_alone_walks_through_the_whole_plan(self):
+        fake, session = started()
+        seen = []
+        for _ in range(100):
+            fake.advance(1 * M)
+            index = session.current_index
+            if not seen or seen[-1] != index:
+                seen.append(index)
+        self.assertEqual(seen, [0, 1, 2, 3, 4, 5, 6, 7])
+
+    def test_tick_finishes_the_class_when_the_last_stage_ends(self):
+        fake, session = started()
+        fake.advance(99 * M)
+        session.tick()
+        self.assertFalse(session.finished)
+        fake.advance(1 * M)
+        session.tick()
+        self.assertTrue(session.finished)
+        self.assertEqual(session.events[-1].kind, "finish")
+
+    def test_tick_does_nothing_before_the_class_or_while_paused(self):
+        _, idle = make()
+        idle.tick()
+        fake, session = started()
+        fake.advance(200 * M)
+        session.pause()
+        session.tick()
+        self.assertFalse(session.finished)
+
+    def test_reported_very_late_the_rest_goes_to_its_minimums_and_it_says_how_short(self):
+        fake, session = started()
+        fake.advance(70 * M)
+        session.report_in(CTRL)             # se atraso mucho: sigue en Controlled Practice
+        sched = session.schedule()
+        self.assertEqual(sched.remaining_total, 30 * M)
+        self.assertEqual([info.allotted for info in sched.stages[CTRL:]],
+                         [10 * M, 14 * M, 7 * M])   # sus minimos
+        self.assertEqual(sched.projected_overrun, 1 * M)
 
 
 if __name__ == "__main__":

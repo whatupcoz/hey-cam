@@ -5,11 +5,17 @@ time.monotonic) para poder probarlo sin esperar. No usa ventanas ni voz.
 
 - El reloj maestro es la fuente de verdad. Pausar lo detiene de verdad
   (la hora de fin se corre lo que dure la pausa). Nunca se reinicia.
-- Etapa estimada: la que toca segun el plan original y el reloj.
-- Etapa reportada: la que dice el docente. Nunca reinicia el reloj.
-  `move_to` es una transicion que ocurre ahora; `report_in` es un
-  chequeo de "estoy en X" cuyo inicio real se desconoce (se supone el
-  inicio previsto en el plan, sin pasar de ahora).
+- La clase sigue sola: cuando se acaba el tiempo de la etapa actual (el que
+  da el planificador, ya ajustado a lo que queda de clase) pasa a la
+  siguiente sin que el docente diga nada. Cuando se acaba la ultima, la
+  clase termina. Decir en que etapa estas solo CORRIGE la posicion; desde
+  ahi el reloj sigue y el tiempo restante se reparte de nuevo.
+- Etapa estimada (`estimated_index`): la que tocaria segun el plan original
+  y el reloj, sin tener en cuenta lo que dijo el docente.
+- `move_to` es una transicion que ocurre ahora; `report_in` es un chequeo de
+  "estoy en X": si X es la etapa en la que ya estaba, se confirma con su
+  inicio real; si es anterior (el docente se tardo mas), la etapa cuenta
+  desde ahora y el resto de la clase se reajusta a lo que queda.
 - Al avanzar, las etapas que se dejan sin pasar quedan "saltadas"
   de forma explicita (nunca "completadas"). `move_to` hacia atras
   quita la marca de saltada de la etapa a la que vuelves.
@@ -18,7 +24,7 @@ time.monotonic) para poder probarlo sin esperar. No usa ventanas ni voz.
 import time
 from dataclasses import dataclass
 
-from core.class_scheduler import estimate_stage, schedule
+from core.class_scheduler import allocate, estimate_stage, schedule
 
 
 class MasterClock:
@@ -96,7 +102,8 @@ class ClassSession:
     def __init__(self, plan, clock=None):
         self.plan = plan
         self.clock = clock or MasterClock()
-        self._reported = None   # (indice, segundos en que empezo)
+        self._reported = None   # (indice, segundos en que empezo): lo dicho por el docente
+        self._pos = (0, 0)      # (etapa actual, segundos en que empezo); avanza sola
         self._skipped = set()
         self.events = []
 
@@ -129,12 +136,13 @@ class ClassSession:
     def current_index(self):
         if self.finished:
             return len(self.plan.stages)
-        if self._reported is not None:
-            return self._reported[0]
-        return self.estimated_index
+        if not self.started:
+            return 0
+        return self._sync()[0]
 
     @property
     def reported_index(self):
+        self._sync()
         return None if self._reported is None else self._reported[0]
 
     def planned_start(self, index):
@@ -147,10 +155,9 @@ class ClassSession:
 
     @property
     def stage_started(self):
-        if self._reported is not None:
-            return self._reported[1]
-        return min(self.planned_start(self.estimated_index),
-                   self.elapsed_seconds)
+        if not self.started or self.finished:
+            return min(self._pos[1], self.elapsed_seconds)
+        return min(self._sync()[1], self.elapsed_seconds)
 
     # --- control del reloj ---
     def start(self):
@@ -169,6 +176,15 @@ class ClassSession:
             raise SessionError("No hay una clase en pausa.")
         if self.clock.resume():
             self._log("resume")
+
+    def tick(self):
+        """Pone la clase al dia con el reloj: pasa sola de etapa y, cuando se
+        acaba la ultima, termina la clase. Se puede llamar cuantas veces se
+        quiera (la barra lo hace al repintarse)."""
+        if not self.started or self.finished or self.paused:
+            return
+        if self._sync()[0] >= len(self.plan.stages):
+            self.finish()
 
     def finish(self):
         self._need_started()
@@ -193,9 +209,15 @@ class ClassSession:
         """Chequeo: "I'm in X". No reinicia el reloj."""
         self._need_running()
         index = self._clamp(index)
-        if index == self.current_index and self._reported is not None:
+        current = self.current_index
+        if index == current and self._reported is not None:
             return
-        started = min(self.planned_start(index), self.elapsed_seconds)
+        if index == current:
+            started = self._pos[1]                 # confirma: empezo cuando toco
+        elif index < current:
+            started = self.elapsed_seconds         # corrige: cuenta desde ahora
+        else:
+            started = min(self.planned_start(index), self.elapsed_seconds)
         self._enter(index, started, "report")
 
     def announce(self, index):
@@ -273,8 +295,31 @@ class ClassSession:
         if self.paused:
             raise SessionError("La clase está en pausa.")
 
-    def _log(self, kind, stage=-1):
-        self.events.append(Event(self.elapsed_seconds, kind, stage))
+    def _log(self, kind, stage=-1, at=None):
+        elapsed = self.elapsed_seconds if at is None else int(at)
+        self.events.append(Event(elapsed, kind, stage))
+
+    def _sync(self):
+        """(etapa, inicio) de ahora. Si se acabo el tiempo de la etapa en la
+        que estabamos, pasa a la siguiente (y asi las veces que haga falta):
+        la clase avanza sola. Lo ya avanzado queda guardado y no retrocede."""
+        index, started = self._pos
+        count = len(self.plan.stages)
+        elapsed = self.elapsed_seconds
+        while index < count:
+            active = [index] + [i for i in range(index + 1, count)
+                                if i not in self._skipped]
+            budget = sum(s.minutes for s in self.plan.stages) * 60
+            allotted = allocate([self.plan.stages[i] for i in active],
+                                budget - started)[0][0]
+            if elapsed < started + allotted:
+                break
+            started += allotted
+            index = active[1] if len(active) > 1 else count
+            self._reported = None   # lo que dijo el docente ya quedo atras
+            self._log("advance", index, at=started)
+        self._pos = (index, started)
+        return self._pos
 
     def _enter(self, index, started, kind):
         count = len(self.plan.stages)
@@ -284,6 +329,7 @@ class ClassSession:
                 self._log("skip", i)
         self._skipped.discard(index)
         self._reported = (index, started)
+        self._pos = (index, started)
         self._log(kind, index)
         if index >= count:
             self.finish()

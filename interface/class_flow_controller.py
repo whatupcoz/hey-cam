@@ -252,6 +252,7 @@ class ClassFlowController:
     def _refresh(self):
         if self.session is None or self.bar is None:
             return
+        self.session.tick()   # la clase avanza sola de etapa y termina al final
         sched = self.session.schedule()
         view = build_bar_view(sched, self.session.paused)
         self.bar.set_view(view if self._presenting else None)
