@@ -52,7 +52,6 @@ CARD_RENDER_SCALE = 1.5             # se dibuja a más resolución y luego se re
 AMBIENT_SIZE = (560, 150)           # widget pequeño con definición y ejemplo
 COMPACT_SIZE = (360, 100)           # widget pequeño sin definición ni ejemplo
 
-BASE_FAMILY = "Segoe UI"
 
 # Las dos filas de la tarjeta grande (Definition y Example)
 ROW_FILL = QColor("#173350")
@@ -71,7 +70,7 @@ WRAP_LEFT = Qt.AlignLeft.value | Qt.AlignTop.value | Qt.TextWordWrap.value
 
 
 def make_font(pixel_size, bold=False, italic=False):
-    font = QFont(BASE_FAMILY)
+    font = QFont(theme.FONT_FAMILY)  # la letra se elige al arrancar
     font.setPixelSize(int(pixel_size))
     font.setBold(bold)
     font.setItalic(italic)

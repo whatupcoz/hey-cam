@@ -50,8 +50,8 @@ LEFT_FLAGS = (
 )
 
 
-def _font(pixel_size, bold=False, family=theme.FONT_FAMILY):
-    font = QFont(family)
+def _font(pixel_size, bold=False, family=None):
+    font = QFont(family or theme.FONT_FAMILY)  # la letra se elige al arrancar
     font.setPixelSize(int(pixel_size))
     font.setBold(bold)
     return font

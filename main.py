@@ -15,6 +15,7 @@ def main():
         from core.settings import Settings
         from core.sounds import start_keepalive, stop_keepalive
         from interface.app_controller import AppController
+        from interface.fonts import install_fonts
     except Exception:
         log.exception("No se pudieron cargar los módulos de la aplicación")
         show_fatal_error()
@@ -22,6 +23,7 @@ def main():
 
     try:
         app = QApplication(sys.argv)
+        install_fonts(app)  # antes de crear ninguna ventana
 
         settings = Settings()
         settings.load()
