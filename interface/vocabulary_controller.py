@@ -9,6 +9,7 @@ from core.command_processor import (
     set_vocabulary_words,
 )
 from interface.background_task import run_in_background
+from interface.vocab_summary import VocabularySummary
 from interface.vocabulary_display import VocabularyDisplay, default_ambient_position
 from interface.vocabulary_panel import VocabularyPanel
 from modules.vocabulary.auto_flow import AutoWordFlow
@@ -74,6 +75,7 @@ class VocabularyController:
         self.display = None
         self.panel = None
         self.flow = None
+        self.summary = None
         self.voice = None
         self._pending_folder = None
         self._presenting = True  # lo decide AppController (ajustes y pantalla despejada)
@@ -155,6 +157,11 @@ class VocabularyController:
             _schedule,
             on_status=self._report,
         )
+        self.summary = VocabularySummary(
+            self._settings,
+            lambda: list(self.display.session.entries),
+            self._report,
+        )
         self.panel = VocabularyPanel(
             self.library,
             self.display,
@@ -165,6 +172,7 @@ class VocabularyController:
             gemini_key_store=gemini_keys,
             voice=self.voice,
             confirmation=(self._get_confirmation, self._set_confirmation),
+            summary=self.summary,
         )
         return True
 
@@ -362,6 +370,18 @@ class VocabularyController:
         parte de cero. Lo guardado en la biblioteca no cambia."""
         if self.display is not None:
             self.display.new_session()
+
+    def class_completed(self):
+        """Una clase termino completa: se crea el PDF de las palabras de hoy
+        (si ya se uso el vocabulario y el docente lo tiene activado)."""
+        if self.summary is None or self.display is None:
+            return
+        if not self.display.session.entries:
+            return
+        try:
+            self.summary.class_completed()
+        except Exception:
+            log.exception("No se pudo crear el resumen de la clase")
 
     def reset_position(self):
         """Devuelve el widget pequeño a su sitio de siempre (arriba a la derecha

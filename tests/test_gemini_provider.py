@@ -188,11 +188,27 @@ class ParseResponseTests(unittest.TestCase):
                 parse_response(data)
 
 
+class SequenceOpener:
+    """Responde con lo que se le da, uno por llamada (error o datos)."""
+
+    def __init__(self, outcomes):
+        self.outcomes = list(outcomes)
+        self.calls = []
+
+    def __call__(self, request, timeout=None):
+        self.calls.append((request, timeout))
+        outcome = self.outcomes.pop(0)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return FakeResponse(outcome)
+
+
 class ProviderTests(unittest.TestCase):
     def make(self, data=None, error=None, key=KEY):
         opener = FakeOpener(data, error)
         self.key = key
-        return GeminiProvider(lambda: self.key, opener), opener
+        self.pauses = []
+        return GeminiProvider(lambda: self.key, opener, sleep=self.pauses.append), opener
 
     def http_error(self, code):
         return urllib.error.HTTPError(API_ROOT, code, "error", {}, None)
@@ -274,6 +290,44 @@ class ProviderTests(unittest.TestCase):
             with self.assertRaises(DefinitionError) as caught:
                 provider.define("crowded")
             self.assertIn("conexión", str(caught.exception))
+
+    def retry_provider(self, outcomes):
+        opener = SequenceOpener(outcomes)
+        pauses = []
+        return GeminiProvider(lambda: KEY, opener, sleep=pauses.append), opener, pauses
+
+    def test_an_overloaded_server_is_retried_until_it_answers(self):
+        good = raw(gemini_body(card_text()))
+        provider, opener, pauses = self.retry_provider(
+            [self.http_error(503), self.http_error(503), good]
+        )
+        result = provider.define("speakers")
+        self.assertEqual(result.definition, "A place full of people.")
+        self.assertEqual(len(opener.calls), 3)
+        self.assertEqual(len(pauses), 2)
+
+    def test_it_gives_up_after_three_tries(self):
+        provider, opener, _pauses = self.retry_provider(
+            [self.http_error(503)] * 3
+        )
+        with self.assertRaises(DefinitionError) as caught:
+            provider.define("speakers")
+        self.assertIn("503", str(caught.exception))
+        self.assertEqual(len(opener.calls), 3)
+
+    def test_limit_and_key_errors_are_not_retried(self):
+        for code in (429, 400, 401, 403, 404):
+            provider, opener, pauses = self.retry_provider([self.http_error(code)])
+            with self.assertRaises(DefinitionError):
+                provider.define("speakers")
+            self.assertEqual(len(opener.calls), 1, code)
+            self.assertEqual(pauses, [])
+
+    def test_no_connection_is_not_retried(self):
+        provider, opener, _pauses = self.retry_provider([urllib.error.URLError("x")])
+        with self.assertRaises(DefinitionError):
+            provider.define("speakers")
+        self.assertEqual(len(opener.calls), 1)
 
     def test_a_body_that_is_not_json_is_reported(self):
         for data in (b"esto no es json", b"\xff\xfe\xfa"):

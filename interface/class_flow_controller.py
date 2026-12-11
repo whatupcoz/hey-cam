@@ -47,6 +47,7 @@ class ClassFlowController:
         self._presenting = False  # la barra no se proyecta por defecto
         self.on_view = None  # funcion(vista, filas, fraccion) para el panel
         self.on_start = None  # funcion() cada vez que empieza una clase
+        self.on_completed = None  # funcion() cuando una clase termina completa
         self.host_setup = None  # funcion(vista): la pagina del panel la aloja
         self.show_setup = None  # funcion(): muestra la preparacion en el panel
 
@@ -308,7 +309,14 @@ class ClassFlowController:
     def _advance_lesson(self, session):
         """Una clase completa (todo su cronometro) pasa el curso a la clase
         siguiente. Si se corto antes, el numero se queda como estaba."""
-        if not session.completed or self.lesson is None:
+        if not session.completed:
+            return
+        if self.on_completed is not None:
+            try:
+                self.on_completed()
+            except Exception:
+                log.exception("No se pudo avisar que la clase termino")
+        if self.lesson is None:
             return
         try:
             self._store.set_lesson(self._class_id, next_lesson(self.lesson))

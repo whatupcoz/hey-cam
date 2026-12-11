@@ -1,4 +1,5 @@
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -9,6 +10,7 @@ from modules.vocabulary.auto_lookup import (
     clear_pending,
     next_image,
     save_card,
+    timing_text,
     to_session_entry,
     write_pending,
 )
@@ -446,6 +448,122 @@ class SecondSearchTests(unittest.TestCase):
         )
         self.assertEqual(search.calls, [("bat", "")])
         self.assertFalse(card.has_image)
+
+
+class PrefetchTests(unittest.TestCase):
+    """La foto se descarga mientras Gemini todavía define."""
+
+    class DefineAfterFetch:
+        """Gemini lento: no contesta hasta que la primera foto ya se pidió."""
+
+        def __init__(self, fetched, query=""):
+            self.fetched = fetched
+            self.query = query
+            self.waited_for_fetch = None
+
+        def __call__(self, word, meaning):
+            self.waited_for_fetch = self.fetched.wait(timeout=5)
+            return Definition("A stick for a ball.", "He has a bat.", self.query)
+
+    class SignalFetch(FakeFetch):
+        def __init__(self, fetched):
+            super().__init__()
+            self.fetched = fetched
+
+        def __call__(self, item):
+            try:
+                return super().__call__(item)
+            finally:
+                self.fetched.set()
+
+    def test_the_photo_is_requested_while_the_definition_is_pending(self):
+        fetched = threading.Event()
+        define = self.DefineAfterFetch(fetched)
+        fetch = self.SignalFetch(fetched)
+        card = build_card("bat", "", FakeSearch([candidate(1)]), define, fetch)
+        self.assertTrue(define.waited_for_fetch)
+        self.assertEqual(fetch.calls, ["1001"])  # y no se pide otra vez
+        self.assertEqual(card.image_data, b"data-1001")
+
+    def test_a_failed_photo_is_not_tried_twice(self):
+        fetch = FakeFetch(failing={"1001"})
+        card = build_card(
+            "bat", "", FakeSearch([candidate(1), candidate(2)]), FakeDefine(), fetch
+        )
+        self.assertEqual(fetch.calls, ["1001", "1002"])
+        self.assertEqual(card.index, 1)
+
+    def test_a_different_query_downloads_the_new_first_photo(self):
+        fetched = threading.Event()
+        define = self.DefineAfterFetch(fetched, query="baseball bat")
+        fetch = self.SignalFetch(fetched)
+        search = SecondSearchTests.SearchByText(
+            {"bat": [candidate(1)], "baseball bat": [candidate(7)]}
+        )
+        card = build_card("bat", "", search, define, fetch)
+        self.assertEqual(card.image_data, b"data-1007")
+        self.assertEqual(fetch.calls, ["1001", "1007"])
+
+    def test_the_same_photo_in_both_searches_is_downloaded_once(self):
+        fetched = threading.Event()
+        define = self.DefineAfterFetch(fetched, query="baseball bat")
+        fetch = self.SignalFetch(fetched)
+        search = SecondSearchTests.SearchByText(
+            {"bat": [candidate(1)], "baseball bat": [candidate(1), candidate(7)]}
+        )
+        card = build_card("bat", "", search, define, fetch)
+        self.assertEqual(fetch.calls, ["1001"])
+        self.assertEqual(card.image_data, b"data-1001")
+
+    def test_a_search_error_does_not_download_anything(self):
+        fetch = FakeFetch()
+        build_card(
+            "bat", "", FakeSearch(error=ImageSearchError("sin clave")),
+            FakeDefine(), fetch,
+        )
+        self.assertEqual(fetch.calls, [])
+
+
+class TimingTests(unittest.TestCase):
+    def test_a_built_card_records_its_times(self):
+        card, _fetch = make_card()
+        self.assertGreaterEqual(card.total_seconds, 0.0)
+        self.assertGreaterEqual(card.text_seconds, 0.0)
+        self.assertGreaterEqual(card.image_seconds, 0.0)
+
+    def test_times_come_from_the_clock(self):
+        ticks = iter([10.0] + [12.5] * 10)
+        card = build_card(
+            "crowded", "", FakeSearch([candidate(1)]), FakeDefine(), FakeFetch(),
+            clock=lambda: next(ticks),
+        )
+        self.assertEqual(card.total_seconds, 2.5)
+
+    def test_instant_cards_show_no_time(self):
+        self.assertEqual(timing_text(AutoCard(word="a", total_seconds=0.01)), "")
+        self.assertEqual(timing_text(AutoCard(word="a")), "")
+
+    def test_the_time_is_in_spanish_with_each_step(self):
+        card = AutoCard(
+            word="a", total_seconds=3.14, text_seconds=2.4, image_seconds=1.1
+        )
+        self.assertEqual(
+            timing_text(card), "3,1 s (definición 2,4 s, imagen 1,1 s)"
+        )
+
+    def test_only_the_total_when_the_steps_are_unknown(self):
+        self.assertEqual(timing_text(AutoCard(word="a", total_seconds=0.8)), "0,8 s")
+
+    def test_another_image_has_only_its_own_time(self):
+        card = AutoCard(
+            word="a", candidates=(candidate(1), candidate(2)), index=0,
+            total_seconds=5.0, text_seconds=4.0, image_seconds=3.0,
+        )
+        ticks = iter([1.0, 1.75])
+        new = next_image(card, FakeFetch(), clock=lambda: next(ticks))
+        self.assertEqual(new.total_seconds, 0.75)
+        self.assertEqual(timing_text(new), "0,8 s")
+
 
 if __name__ == "__main__":
     unittest.main()

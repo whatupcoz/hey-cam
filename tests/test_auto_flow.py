@@ -242,6 +242,21 @@ class AutoFlowTests(unittest.TestCase):
         self.assertEqual(self.scheduler.active()[0].ms, COMMIT_MS)
         self.assertEqual(self.library.count(), 0)  # todavía no se guardó
 
+    def test_a_slow_card_shows_how_long_it_took(self):
+        import time as _time
+
+        class SlowDefine:
+            def __call__(self, word, meaning):
+                _time.sleep(0.12)
+                return DEFINITION
+
+        self.flow._define = SlowDefine()
+        self.flow.show_word("harbor")
+        self.runner.run_all()
+        text, error = self.messages[-1]
+        self.assertFalse(error)
+        self.assertTrue(text.startswith("Mostrando: harbor — 0,1 s (definición"))
+
     def test_the_meaning_reaches_the_search_and_the_library(self):
         self.flow.show_word("harbor", "port")
         self.runner.run_all()

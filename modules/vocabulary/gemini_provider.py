@@ -1,5 +1,6 @@
 import json
 import re
+import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
@@ -16,6 +17,10 @@ API_ROOT = "https://generativelanguage.googleapis.com/v1beta/models/"
 ENV_NAME = "GEMINI_API_KEY"
 TIMEOUT_SECONDS = 20
 MAX_RESPONSE_BYTES = 200_000
+# Errores del servidor de Gemini que suelen pasar solos (503 = sobrecargado):
+# se reintenta unas veces con una pausa corta antes de rendirse
+RETRY_CODES = (500, 502, 503, 504)
+RETRY_DELAYS = (0.8, 1.5)   # segundos de espera antes del 2.o y del 3.er intento
 MAX_TERM_LENGTH = 40
 MAX_DEFINITION_LENGTH = 200
 MAX_EXAMPLE_LENGTH = 200
@@ -174,10 +179,11 @@ class GeminiProvider:
     sin reiniciar). opener se recibe de fuera para poder probarlo.
     """
 
-    def __init__(self, key_provider, opener=None, model=MODEL):
+    def __init__(self, key_provider, opener=None, model=MODEL, sleep=None):
         self._key_provider = key_provider
         self._opener = opener if opener is not None else urllib.request.urlopen
         self._model = model
+        self._sleep = sleep if sleep is not None else time.sleep
 
     def define(self, word, meaning="", category=""):
         """Devuelve una Definition o lanza DefinitionError. Es una llamada
@@ -203,13 +209,20 @@ class GeminiProvider:
                 "User-Agent": "HeyCam/1.0",
             },
         )
-        try:
-            with self._opener(request, timeout=TIMEOUT_SECONDS) as response:
-                raw = response.read(MAX_RESPONSE_BYTES)
-        except urllib.error.HTTPError as error:
-            raise DefinitionError(_http_message(error.code)) from None
-        except (urllib.error.URLError, OSError, TimeoutError):
-            raise DefinitionError("No hay conexión con Gemini.") from None
+        raw = None
+        for attempt in range(len(RETRY_DELAYS) + 1):
+            try:
+                with self._opener(request, timeout=TIMEOUT_SECONDS) as response:
+                    raw = response.read(MAX_RESPONSE_BYTES)
+                break
+            except urllib.error.HTTPError as error:
+                last = attempt == len(RETRY_DELAYS)
+                if error.code in RETRY_CODES and not last:
+                    self._sleep(RETRY_DELAYS[attempt])   # sobrecarga pasajera
+                    continue
+                raise DefinitionError(_http_message(error.code)) from None
+            except (urllib.error.URLError, OSError, TimeoutError):
+                raise DefinitionError("No hay conexión con Gemini.") from None
         try:
             return json.loads(raw.decode("utf-8"))
         except (UnicodeDecodeError, ValueError):

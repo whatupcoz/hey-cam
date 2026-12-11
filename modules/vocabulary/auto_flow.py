@@ -7,6 +7,7 @@ from modules.vocabulary.auto_lookup import (
     build_card,
     next_image,
     save_card,
+    timing_text,
     to_session_entry,
     write_pending,
 )
@@ -164,6 +165,9 @@ class AutoWordFlow:
         self.display.update(to_session_entry(card, path))
         self._schedule_commit()
         text = f"Mostrando: {_label(card.word, card.meaning)}"
+        timing = timing_text(card)
+        if timing:  # cuánto tardó: sirve para saber qué paso se demora
+            text += f" — {timing}"
         if card.notes:
             text += ". " + " ".join(card.notes)
         self._status(text, bool(card.notes))

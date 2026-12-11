@@ -16,6 +16,11 @@ DEFAULTS = {
     "show_class_flow_to_students": False,  # Display Settings
     "vocabulary_confirmation": "medium",  # palabras parecidas: off, low, medium, high
     "groups_animation": DEFAULT_CHOICE,   # animación de los grupos: random, deal o slide
+    "summary_email": "",     # correo donde llega el resumen de vocabulario
+    "summary_webmail": "gmail",   # correo en el navegador: gmail u outlook
+    "summary_folder": "",    # carpeta de los resumenes; vacio = Documentos\\HeyCam\\Vocabulary
+    "summary_auto": True,    # crear el PDF solo al terminar la clase
+    "summary_images": False,  # incluir las imagenes de las palabras en el PDF
     "compact": False,        # modo compacto: solo se ven los números
     "window": {"x": None, "y": None, "width": 380, "height": 580},
     # ventana del seguimiento: si estaba abierta, si estaba desplegada y dónde
@@ -118,9 +123,16 @@ class Settings:
             "show_timer_to_students",
             "show_vocabulary_to_students",
             "show_class_flow_to_students",
+            "summary_auto",
+            "summary_images",
         ):
             if isinstance(saved.get(key), bool):
                 self.data[key] = saved[key]
+        for key in ("summary_email", "summary_folder"):
+            if isinstance(saved.get(key), str):
+                self.data[key] = saved[key].strip()
+        if saved.get("summary_webmail") in ("gmail", "outlook"):
+            self.data["summary_webmail"] = saved["summary_webmail"]
         if saved.get("vocabulary_confirmation") in ("off", "low", "medium", "high"):
             self.data["vocabulary_confirmation"] = saved["vocabulary_confirmation"]
         if saved.get("groups_animation") in CHOICES:

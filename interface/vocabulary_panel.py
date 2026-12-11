@@ -173,8 +173,10 @@ class VocabularyPanel(QWidget):
         gemini_key_store=None,
         voice=None,
         confirmation=None,
+        summary=None,
     ):
         super().__init__()
+        self.summary = summary
         self._confirmation = confirmation  # (leer, guardar) de "palabras parecidas"
         self.library = library
         self.display = display
@@ -278,6 +280,11 @@ class VocabularyPanel(QWidget):
                 row.addWidget(self._button(text, handler))
             row.addStretch()
             root.addLayout(row)
+
+        # ---- resumen para Q10 ----
+        if self.summary is not None:
+            root.addWidget(self._section("Resumen para Q10 (PDF)"))
+            root.addWidget(self.summary)
 
         # ---- la biblioteca ----
         self.library_section = self._section("")

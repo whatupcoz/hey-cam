@@ -73,6 +73,7 @@ class AppController(QWidget):
         self.classflow.attach_voice(self.voice_widget)
         # Una clase nueva empieza con la lista de palabras de hoy en cero
         self.classflow.on_start = self.vocabulary.new_class
+        self.classflow.on_completed = self.vocabulary.class_completed
         self.voice_widget.loader.loaded.connect(self.on_voice_model_loaded)
 
         # El micrófono se guarda en el momento en que el profesor lo elige
