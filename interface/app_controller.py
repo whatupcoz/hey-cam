@@ -6,7 +6,8 @@ from PySide6.QtGui import QCursor, QGuiApplication
 from PySide6.QtWidgets import QMenu, QWidget
 
 from interface.command_actions import execute_timer_command
-from interface.help_dialog import HelpDialog, build_help_html
+from core.help_content import build_categories
+from interface.help_dialog import HelpDialog
 from interface.hey_cam_badge import CARD_H, CARD_W, MARGIN, HeyCamBadge
 from interface.groups_help import GroupsHelpAnchor
 from interface.neon import NeonHalo
@@ -109,7 +110,7 @@ class AppController(QWidget):
         self.teacher_panel.on_open = self._on_panel_open
         self.teacher_panel.on_classflow_action = self._on_classflow_action
         self.teacher_panel.on_page_shown = self._on_page_shown
-        self.teacher_panel.set_help_html(build_help_html(WAKE_PHRASE))
+        self.teacher_panel.set_help_categories(build_categories(WAKE_PHRASE))
         self.classflow.on_view = self.teacher_panel.set_class_flow
         self.classflow.host_setup = self.teacher_panel.host_class_setup
         self.classflow.show_setup = self.teacher_panel.show_class_setup
@@ -384,7 +385,7 @@ class AppController(QWidget):
                 self.teacher_panel.host_grouping(panel)
                 panel.show_panel()
         elif key == "help":
-            self.teacher_panel.set_help_html(build_help_html(WAKE_PHRASE))
+            self.teacher_panel.set_help_categories(build_categories(WAKE_PHRASE))
         elif key == "leaderboard":
             window = self.tracker.ensure_window()
             if window is not None:

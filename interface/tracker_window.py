@@ -1,5 +1,5 @@
-from PySide6.QtCore import QPoint, QRectF, QTimer, Qt
-from PySide6.QtGui import QPainter, QPainterPath, QPen
+from PySide6.QtCore import QLineF, QPoint, QRectF, QSize, QTimer, Qt
+from PySide6.QtGui import QFontMetricsF, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -20,6 +20,7 @@ from core.layout import strip_position
 from core.placement import inside, settle
 from core.sounds import play, sound_for_change
 from core.tracker_backup import backup_folder, backup_if_needed, start_new_period
+from core.ticket_toast import FREEZE, GAIN, build_toast
 from core.tracker_store import TrackerError, TrackerStore
 from interface.celebration_popup import CelebrationPopup
 from interface.leaderboard_page import DIALOG_STYLE, LEADERBOARD_STYLE, StudentActions, StudentList
@@ -29,8 +30,9 @@ from interface.screens import classroom_area, classroom_scale, classroom_screen
 from interface import icons, theme
 
 STRIP_HEIGHT = 48
-COLLAPSED_WIDTH = 440
+COLLAPSED_WIDTH = 360
 EXPANDED_WIDTH = 560
+CLOSE_SIDE = 30
 
 STYLE = """
 #trackerRoot { background: transparent; }
@@ -38,14 +40,13 @@ STYLE = """
 QLabel { color: #12263A; font-size: 13px; }
 QLabel#trackerLast { color: #FAF6EC; font-size: 16px; font-weight: bold; }
 QLabel#hint { font-size: 12px; }
-QPushButton#stripButton {
-    background: transparent;
-    color: #FAF6EC;
+QPushButton#stripClose {
+    background-color: #1B3A55;
     border: none;
-    font-size: 18px;
-    padding: 4px 10px;
+    border-radius: 15px;
+    padding: 0px;
 }
-QPushButton#stripButton:hover { background-color: #2A4A66; border-radius: 16px; }
+QPushButton#stripClose:hover { background-color: #2A4A66; }
 QPushButton#action {
     background-color: #E4DDCB;
     color: #12263A;
@@ -79,9 +80,7 @@ def strip_style(scale):
 
     return (
         f"QLabel#trackerLast {{ font-size: {px(16)}px; }}"
-        f"QPushButton#stripButton {{ font-size: {px(18)}px;"
-        f" padding: {px(4)}px {px(10)}px; }}"
-        f"QPushButton#stripButton:hover {{ border-radius: {px(16)}px; }}"
+        f"QPushButton#stripClose {{ border-radius: {px(15)}px; }}"
     )
 
 
@@ -95,6 +94,106 @@ def describe(result):
         f"#{result.number} {result.name} · {icon} "
         f"{sign}{abs(result.applied)} → {result.total}"
     )
+
+
+class LastEventView(QWidget):
+    """Lo ultimo que paso, en la franja que ven los estudiantes: el icono, el
+    nombre y lo que cambio ("+2 tickets") en una capsula. Sin numero, sin total
+    y sin lugar en el marcador. Si no hay un suceso, muestra un mensaje."""
+
+    def __init__(self):
+        super().__init__()
+        self._toast = None
+        self._message = ""
+        self._error = False
+        self._scale = 1.0
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+
+    def set_scale(self, scale):
+        self._scale = scale
+        self.update()
+
+    def set_toast(self, toast):
+        self._toast, self._message, self._error = toast, "", False
+        self.update()
+
+    def set_message(self, text, error=False):
+        self._toast, self._message, self._error = None, text, error
+        self.update()
+
+    def text(self):
+        return self._toast.name + " " + self._toast.amount_text if self._toast else self._message
+
+    def _font(self, pixels, bold=True):
+        font = theme.font(1, bold)
+        font.setPixelSize(max(8, int(pixels)))
+        return font
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        painter.setRenderHint(QPainter.TextAntialiasing, True)
+        area = QRectF(self.rect())
+        h = area.height()
+        if self._toast is None:
+            font = self._font(h * 0.36, True)
+            painter.setFont(font)
+            painter.setPen(theme.color(theme.CORAL if self._error else theme.MUTED))
+            text = QFontMetricsF(font).elidedText(
+                ("⚠ " if self._error else "") + self._message,
+                Qt.ElideRight, area.width(),
+            )
+            painter.drawText(area, Qt.AlignVCenter | Qt.AlignLeft, text)
+            return
+
+        toast = self._toast
+        color = {GAIN: "#FFFFFF", FREEZE: theme.TEAL_BRIGHT}.get(toast.tone, theme.MUTED)
+        edge = {GAIN: theme.TEAL, FREEZE: theme.TEAL_BRIGHT}.get(toast.tone, theme.PANEL_LINE)
+        scale = self._scale
+
+        # el icono en su cajita, a la izquierda
+        side = h * 0.72
+        icon_box = QRectF(area.x(), area.y() + (h - side) / 2, side, side)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(theme.color(theme.TEAL, 0.35))
+        painter.drawEllipse(icon_box)
+        inner = side * 0.23
+        icon_name = "ticket-star" if toast.icon == "ticket" else toast.icon
+        icons.paint_icon(painter, icon_box.adjusted(inner, inner, -inner, -inner),
+                         icon_name, theme.TEAL_BRIGHT)
+
+        # una raya fina
+        line_x = icon_box.right() + 9 * scale
+        line = QPen(theme.color(theme.TEAL_BRIGHT, 0.9))
+        line.setWidthF(max(1.5, 2 * scale))
+        line.setCapStyle(Qt.RoundCap)
+        painter.setPen(line)
+        painter.drawLine(QLineF(line_x, area.y() + h * 0.24, line_x, area.y() + h * 0.76))
+
+        # la capsula de la derecha, y el nombre en lo que queda
+        amount_font = self._font(h * 0.32)
+        capsule_h = h * 0.58
+        amount_w = QFontMetricsF(amount_font).horizontalAdvance(toast.amount_text) + h * 0.85
+        capsule = QRectF(area.right() - amount_w - 3 * scale, area.y() + (h - capsule_h) / 2,
+                         amount_w, capsule_h)
+        name_x = line_x + 11 * scale
+        name_font = self._font(h * 0.43)
+        name_w = max(20.0, capsule.x() - 8 * scale - name_x)
+        name = QFontMetricsF(name_font).elidedText(toast.name, Qt.ElideRight, name_w)
+        painter.setFont(name_font)
+        painter.setPen(theme.color("#FFFFFF"))
+        painter.drawText(QRectF(name_x, area.y(), name_w, h),
+                         Qt.AlignVCenter | Qt.AlignLeft, name)
+
+        painter.setBrush(theme.color(theme.TEAL, 0.40))
+        outline = QPen(theme.color(edge))
+        outline.setWidthF(max(1.5, 2 * scale))
+        painter.setPen(outline)
+        painter.drawRoundedRect(capsule, capsule.height() / 2, capsule.height() / 2)
+        painter.setFont(amount_font)
+        painter.setPen(theme.color(color))
+        painter.drawText(capsule, Qt.AlignCenter, toast.amount_text)
 
 
 class AddStudentsDialog(QDialog):
@@ -143,6 +242,7 @@ class TrackerWindow(QWidget):
         self._placed = False
         self._scale = 1.0       # escala de la pantalla del aula (core/scale.py)
         self._settling = False  # la franja se está acomodando sola
+        self._press = None      # donde se pulso la franja (para distinguir clic de arrastre)
 
         # Medio segundo después de dejar de moverla, se pega al margen
         self._settle_timer = QTimer(self)
@@ -199,7 +299,12 @@ class TrackerWindow(QWidget):
         self._scale = scale
         self.setStyleSheet(STYLE + strip_style(scale))
         self._strip.setFixedHeight(round(STRIP_HEIGHT * scale))
-        self._strip_row.setContentsMargins(round(22 * scale), 0, round(10 * scale), 0)
+        self.last_label.set_scale(scale)
+        for button in self._strip_buttons:
+            size = max(10, round(16 * scale))
+            button.setIconSize(QSize(size, size))
+            button.setFixedSize(round(CLOSE_SIDE * scale), round(CLOSE_SIDE * scale))
+        self._strip_row.setContentsMargins(round(9 * scale), 0, round(9 * scale), 0)
         self.setFixedWidth(round(COLLAPSED_WIDTH * scale))
         self.adjustSize()
         self.update()
@@ -238,11 +343,16 @@ class TrackerWindow(QWidget):
 
     # ---------- construcción ----------
 
-    def _strip_button(self, text, tooltip, handler):
-        button = QPushButton(text)
-        button.setObjectName("stripButton")
+    def _strip_button(self, icon_name, color, tooltip, handler):
+        button = QPushButton()
+        button.setObjectName("stripClose")
         button.setToolTip(tooltip)
+        button.setCursor(Qt.PointingHandCursor)
+        button.setIcon(icons.icon(icon_name, color, 16))
+        button.setIconSize(QSize(16, 16))
+        button.setFixedSize(CLOSE_SIDE, CLOSE_SIDE)
         button.clicked.connect(lambda checked=False: handler())
+        self._strip_buttons.append(button)
         return button
 
     def _build_strip(self):
@@ -251,28 +361,18 @@ class TrackerWindow(QWidget):
         strip.setAttribute(Qt.WA_StyledBackground, True)
         strip.setFixedHeight(STRIP_HEIGHT)
         self._strip = strip
+        self._strip_buttons = []
 
         row = QHBoxLayout(strip)
-        row.setContentsMargins(22, 0, 10, 0)
+        row.setContentsMargins(9, 0, 9, 0)
         self._strip_row = row
         row.setSpacing(0)
 
-        self.last_label = QLabel("")
-        self.last_label.setObjectName("trackerLast")
-        self.last_label.setSizePolicy(
-            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred
-        )
+        self.last_label = LastEventView()
         row.addWidget(self.last_label, 1)
 
-        row.addWidget(
-            self._strip_button(
-                "🏆", "Mostrar u ocultar el marcador grande", self.toggle_board
-            )
-        )
-        row.addWidget(
-            self._strip_button("➕", "Agregar estudiantes", self.add_students_dialog)
-        )
-        row.addWidget(self._strip_button("✕", "Ocultar", self.hide))
+        row.addSpacing(5)
+        row.addWidget(self._strip_button("x", "#FFFFFF", "Hide", self.hide))
         return strip
 
     def _action_button(self, text, tooltip, handler):
@@ -317,6 +417,15 @@ class TrackerWindow(QWidget):
                 "Reset everyone's totals to zero (a backup is saved first)",
                 self.new_period_dialog,
                 "refresh-cw",
+            )
+        )
+        top.addWidget(
+            self._lb_button(
+                "lbSecondary",
+                "Reset Scores",
+                "Set everyone's tickets and Spanish freezes to 0 (no backup)",
+                self.reset_scores_dialog,
+                "rotate-ccw",
             )
         )
         top.addWidget(
@@ -477,11 +586,18 @@ class TrackerWindow(QWidget):
             self._say("Add students to get started")
             return
         result = self.store.last_event(self.class_id)
-        self._say("No actions yet" if result is None else describe(result))
+        if result is None:
+            self._say("No actions yet")
+        else:
+            self._say(describe(result), event=result)
 
-    def _say(self, text, error=False):
-        self.last_label.setText(("⚠ " if error else "") + text)
-        self.last_label.setStyleSheet("color: #FF9C8F;" if error else "")
+    def _say(self, text, error=False, event=None, undone=False):
+        """text va al aviso de la pagina del profesor; la franja de los
+        estudiantes muestra el suceso (icono, nombre, cambio) o un mensaje."""
+        if event is not None and not error:
+            self.last_label.set_toast(build_toast(event, undone))
+        else:
+            self.last_label.set_message(text, error)
         self.feedback_label.setText(("⚠ " if error else "") + text)
         self.feedback_label.setStyleSheet(
             f"color: {theme.CORAL};" if error else ""
@@ -578,7 +694,7 @@ class TrackerWindow(QWidget):
             self._say(str(error), error=True)
             return None
         text = describe(result)
-        self._say(text)
+        self._say(text, event=result)
         self._refresh_table()
         if result.applied != 0:
             self.celebration.show_result(result)
@@ -603,7 +719,7 @@ class TrackerWindow(QWidget):
             self._say("Nothing to undo")
             return "Nothing to undo"
         text = "↶ " + describe(result)
-        self._say(text)
+        self._say(text, event=result, undone=True)
         self._refresh_table()
         self.celebration.show_result(result, undone=True)
         return text
@@ -728,6 +844,34 @@ class TrackerWindow(QWidget):
         self._say(f"Period {period} started. Backup: {path.name}")
         self._refresh_table()
 
+    def reset_scores_dialog(self):
+        """Pone los tickets y los freezes de todos en 0, sin copia de seguridad
+        (el historial queda guardado, igual que con un periodo nuevo)."""
+        box = QMessageBox(self.body)
+        box.setWindowFlag(Qt.WindowStaysOnTopHint, True)
+        box.setStyleSheet(DIALOG_STYLE)
+        box.setIcon(QMessageBox.Icon.Warning)
+        box.setWindowTitle("Reset scores")
+        box.setText("Reset all scores to 0?")
+        box.setInformativeText(
+            "Everyone's tickets and Spanish freezes go back to 0 "
+            "for this group. No backup is made."
+        )
+        reset_button = box.addButton("Reset to 0", QMessageBox.ButtonRole.AcceptRole)
+        cancel_button = box.addButton("Cancel", QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(cancel_button)
+        box.exec()
+        if box.clickedButton() is not reset_button:
+            return
+
+        try:
+            self.store.new_period(self.class_id)
+        except TrackerError as error:
+            self._say(f"Not reset: {error}", error=True)
+            return
+        self._say("All scores are back to 0")
+        self._refresh_table()
+
     # ---------- cierre y mover la ventana ----------
 
     def closeEvent(self, event):
@@ -736,10 +880,35 @@ class TrackerWindow(QWidget):
         self.celebration.close()
         super().closeEvent(event)
 
+    def _on_strip(self, event):
+        return (event.button() == Qt.LeftButton
+                and event.position().y() <= self._strip.height())
+
     def mousePressEvent(self, event):
-        if event.button() == Qt.LeftButton and event.position().y() <= STRIP_HEIGHT:
-            self.windowHandle().startSystemMove()
+        # Un clic en la franja abre o cierra el leaderboard grande; si se
+        # arrastra, la mueve.
+        if self._on_strip(event):
+            self._press = event.globalPosition().toPoint()
+            event.accept()
+            return
         super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if self._press is not None and event.buttons() & Qt.LeftButton:
+            moved = event.globalPosition().toPoint() - self._press
+            if moved.manhattanLength() > 6:
+                self._press = None
+                self.windowHandle().startSystemMove()
+                return
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        if self._press is not None and event.button() == Qt.LeftButton:
+            self._press = None
+            self.toggle_board()
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
 
 
 class TrackerController:

@@ -309,5 +309,39 @@ class AutoStartPlanTests(unittest.TestCase):
         self.assertEqual(rt.auto_start_plan(True, True, 3), rt.AUTO_START)
 
 
+class StudentGridTests(unittest.TestCase):
+    def test_one_student_uses_one_column(self):
+        self.assertEqual(rt.student_grid(1)[0], 1)
+
+    def test_a_few_students_use_two_columns(self):
+        for count in (2, 5, 12):
+            self.assertEqual(rt.student_grid(count)[0], 2)
+
+    def test_long_lists_use_more_columns_and_always_fit(self):
+        self.assertEqual(rt.student_grid(13)[0], 3)
+        for count in range(1, 33):
+            cols, width, height = rt.student_grid(count)
+            rows = -(-count // cols)
+            self.assertLessEqual(cols * width + (cols - 1) * rt.GAP, 780.01)
+            self.assertLessEqual(rows * height + (rows - 1) * rt.GAP, 385.01 + 30)
+
+    def test_empty_list(self):
+        self.assertEqual(rt.student_grid(0)[2], 0.0)
+
+    def test_split_count_text(self):
+        self.assertEqual(
+            rt.split_count_text("5 students can get this prize. Who wants it?", 5),
+            ("5 students", " can get this prize. Who wants it?"),
+        )
+        self.assertEqual(
+            rt.split_count_text("1 student can get this prize.", 1),
+            ("1 student", " can get this prize."),
+        )
+        self.assertEqual(
+            rt.split_count_text("Congratulations, Ana!", 3),
+            ("", "Congratulations, Ana!"),
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

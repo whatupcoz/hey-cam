@@ -1,10 +1,10 @@
 """Preparacion de clase, dentro de la pagina Class Flow del panel del profesor.
 
-Antes de empezar: pasar lista, revisar el plan de etapas y pulsar "Empezar
-clase". Todo el texto es para el docente (espanol). La asistencia se guarda al
-momento en el mismo registro del dia que usa el panel de grupos, asi que los
-ausentes ya no entran en los grupos de hoy. El contenido se desplaza con
-scroll y los botones de abajo quedan siempre a la vista.
+Dos pasos a la vista (solo una guia, se puede ir y venir): los datos de la
+clase (numero de clase, asistencia) y las etapas con su tiempo. Los ausentes
+no entran en los grupos de hoy: la asistencia se guarda al momento en el
+mismo registro del dia que usa el panel de grupos. Los botones de abajo quedan
+siempre a la vista.
 La logica de edicion vive en core.plan_editor; aqui solo hay pantalla.
 """
 
@@ -12,14 +12,13 @@ from datetime import date
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QCheckBox,
+    QFrame,
     QGridLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QPushButton,
     QScrollArea,
-    QSpinBox,
     QVBoxLayout,
     QWidget,
 )
@@ -27,6 +26,7 @@ from PySide6.QtWidgets import (
 from core.class_plan import (
     MAX_NAME_LENGTH,
     MAX_STAGE_MINUTES,
+    TARGET_MINUTES,
     PlanError,
     default_plan,
     load_plan,
@@ -40,54 +40,77 @@ from core.plan_editor import (
     set_minimum,
     set_minutes,
     slack_minutes,
-    total_text,
 )
 from core.course import MAX_REWARD_EVERY, TOTAL_LESSONS, lesson_text
+from core.stage_icons import difference_text, stage_icon
 from core.tracker_store import TrackerError
-from interface import theme
+from interface import icons, theme
+from interface.dark_widgets import CheckBox, Stepper
+from interface.leaderboard_page import LEADERBOARD_STYLE
 
-STYLE = f"""
-QWidget#classSetup {{ background-color: {theme.CREAM}; border-radius: 18px; }}
+STEP_DETAILS, STEP_STAGES = 0, 1
+
+STYLE = LEADERBOARD_STYLE + f"""
+QWidget#classSetup {{ background: transparent; }}
 QWidget#setupBody {{ background: transparent; }}
-QLabel {{ color: {theme.NAVY}; font-size: 13px; }}
+QFrame#setupCard {{
+    background-color: {theme.PANEL_CARD}; border: 2px solid {theme.PANEL_LINE};
+    border-radius: 22px;
+}}
+QFrame#setupCard QLabel {{ background: transparent; }}
+QLabel {{ color: {theme.CREAM}; font-size: 14px; }}
 QLabel#title {{ font-size: 18px; font-weight: bold; }}
-QLabel#section {{ font-size: 14px; font-weight: bold; }}
+QLabel#section {{ font-size: 16px; font-weight: bold; }}
 QLabel#header {{ font-weight: bold; }}
-QLabel#hint {{ color: {theme.NAVY_HOVER}; }}
+QLabel#hint {{ color: {theme.MUTED}; font-size: 13px; }}
 QLabel#warn {{
-    color: {theme.WARNING_TEXT}; background-color: {theme.WARNING_BG};
-    border-radius: 6px; padding: 8px;
+    color: {theme.GOLD}; background-color: rgba(245, 184, 46, 28);
+    border-radius: 10px; padding: 8px 12px;
 }}
-QCheckBox {{ color: {theme.NAVY}; }}
-QLineEdit, QSpinBox {{
-    background-color: #FFFFFF;
-    color: {theme.NAVY};
-    border: 1px solid {theme.NAVY};
-    border-radius: 4px;
-    padding: 3px;
+QLabel#stepNo {{
+    color: {theme.MUTED}; background-color: {theme.PANEL_FIELD};
+    border: 2px solid {theme.PANEL_LINE}; border-radius: 16px;
+    font-size: 14px; font-weight: bold;
 }}
-QLineEdit:read-only {{
-    background-color: transparent; border: none; font-weight: bold;
+QLabel#stepNo[current="true"] {{
+    color: {theme.NAVY}; background-color: {theme.TEAL_BRIGHT};
+    border-color: {theme.TEAL_BRIGHT};
 }}
-QPushButton {{
-    background-color: {theme.BEIGE};
-    color: {theme.NAVY};
-    border: none;
-    border-radius: 6px;
-    padding: 7px 12px;
+QPushButton#stepText {{
+    background: transparent; color: {theme.MUTED}; border: none;
+    font-size: 15px; padding: 4px 6px;
 }}
-QPushButton:hover {{ background-color: {theme.BEIGE_HOVER}; }}
-QPushButton#primary {{
-    background-color: {theme.TEAL}; color: {theme.CREAM}; font-weight: bold;
+QPushButton#stepText[current="true"] {{ color: {theme.CREAM}; font-weight: bold; }}
+QFrame#stepLine {{ background-color: {theme.PANEL_LINE}; max-height: 2px; min-height: 2px; border: none; }}
+QFrame#infoPanel {{
+    background-color: {theme.PANEL_FIELD}; border: 2px solid {theme.PANEL_LINE};
+    border-radius: 18px;
 }}
-QPushButton#primary:hover {{ background-color: {theme.TEAL_HOVER}; }}
-QPushButton#primary:disabled {{ background-color: {theme.TEAL_DISABLED}; }}
-QPushButton#primary {{ padding: 11px 28px; font-size: 15px; }}
-QPushButton#tiny {{ padding: 4px 0px; min-width: 26px; max-width: 26px; }}
+QFrame#infoPanel QLabel {{ background: transparent; }}
+QFrame#stageRow {{
+    background-color: {theme.PANEL_FIELD}; border: 2px solid {theme.PANEL_LINE};
+    border-radius: 14px;
+}}
+QFrame#stageRow QLabel {{ background: transparent; }}
+QLabel#stageBadge {{ background-color: {theme.TEAL}; border-radius: 10px; }}
+QLineEdit#stageName {{
+    background: transparent; border: none; color: {theme.CREAM};
+    font-size: 16px; font-weight: bold; padding: 4px 2px;
+}}
+QLineEdit#stageName:!read-only {{
+    background-color: {theme.PANEL_CARD}; border: 2px solid {theme.PANEL_LINE};
+    border-radius: 10px; padding: 4px 8px;
+}}
+QFrame#summaryBar {{
+    background-color: {theme.PANEL_FIELD}; border: 2px solid {theme.PANEL_LINE};
+    border-radius: 16px;
+}}
+QFrame#summaryBar QLabel {{ background: transparent; font-size: 16px; }}
+QLabel#sumValue {{ color: {theme.GOLD}; font-weight: bold; }}
+QLabel#diff {{ color: {theme.MUTED}; font-size: 13px; }}
+QLabel#diff[warn="true"] {{ color: {theme.GOLD}; }}
 QScrollArea {{ border: none; background: transparent; }}
 """
-
-ROW_HEADERS = ("", "Etapa", "Min", "Esencial", "Mínimo", "")
 
 
 def _label(text, name=None, wrap=False):
@@ -99,43 +122,115 @@ def _label(text, name=None, wrap=False):
     return label
 
 
+def _icon_label(name, color, size):
+    label = QLabel()
+    label.setPixmap(icons.icon(name, color, size).pixmap(size, size))
+    label.setFixedSize(size, size)
+    return label
+
+
+def _button(text, icon_name=None, object_name="lbSecondary"):
+    button = QPushButton(text)
+    button.setObjectName(object_name)
+    button.setCursor(Qt.PointingHandCursor)
+    if icon_name:
+        button.setIcon(icons.icon(icon_name, theme.CREAM, 16))
+    return button
+
+
+def _repolish(widget):
+    widget.style().unpolish(widget)
+    widget.style().polish(widget)
+
+
 class ClassSetupView(QWidget):
     def __init__(self, store):
         super().__init__()
         self.store = store
         self.class_id = None
         self.plan = default_plan()
-        self.on_start = None   # funcion(plan) al pulsar "Empezar clase"
-        self.on_cancel = None  # funcion() al pulsar "Cancelar"
+        self.on_start = None   # funcion(plan) al pulsar "Start class"
+        self.on_cancel = None  # funcion() al pulsar "Cancel"
         self._present = {}     # numero -> casilla de presente
         self._rows = []        # una entrada por etapa, con sus controles
         self._attendance_open = False  # lista completa a la vista
-        self._adjusting = False        # "Ajustar plan" abierto
+        self._adjusting = False        # "Adjust plan" abierto
+        self._step = STEP_STAGES
 
         self.setObjectName("classSetup")
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.setStyleSheet(STYLE)
 
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(16, 14, 16, 14)
+        outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(10)
 
+        card = QFrame()
+        card.setObjectName("setupCard")
+        card.setAttribute(Qt.WA_StyledBackground, True)
+        card_layout = QVBoxLayout(card)
+        card_layout.setContentsMargins(20, 14, 20, 14)
+        card_layout.setSpacing(12)
+        card_layout.addLayout(self._build_steps())
+        self.details_view = self._build_details()
+        self.stages_view = self._build_stages()
+        card_layout.addWidget(self.details_view, 1)
+        card_layout.addWidget(self.stages_view, 1)
+        outer.addWidget(card, 1)
+
+        self.status_label = _label("", "hint", wrap=True)
+        outer.addWidget(self.status_label)
+        outer.addLayout(self._build_buttons())
+        self._show_step(STEP_STAGES)
+
+    # ---------- construccion ----------
+
+    def _build_steps(self):
+        row = QHBoxLayout()
+        row.setSpacing(10)
+        row.addStretch(1)
+        self._step_numbers = []
+        self._step_texts = []
+        for index, text in ((STEP_DETAILS, "Class details"), (STEP_STAGES, "Class stages")):
+            if index == STEP_STAGES:
+                line = QFrame()
+                line.setObjectName("stepLine")
+                line.setFixedWidth(70)
+                row.addWidget(line, 0, Qt.AlignVCenter)
+            number = _label(str(index + 1), "stepNo")
+            number.setFixedSize(32, 32)
+            number.setAlignment(Qt.AlignCenter)
+            button = QPushButton(text)
+            button.setObjectName("stepText")
+            button.setCursor(Qt.PointingHandCursor)
+            button.setFocusPolicy(Qt.NoFocus)
+            button.clicked.connect(lambda checked=False, i=index: self._show_step(i))
+            row.addWidget(number)
+            row.addWidget(button)
+            self._step_numbers.append(number)
+            self._step_texts.append(button)
+        row.addStretch(1)
+        return row
+
+    def _build_details(self):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         body = QWidget()
         body.setObjectName("setupBody")
         layout = QVBoxLayout(body)
         layout.setContentsMargins(0, 0, 8, 0)
-        layout.setSpacing(10)
+        layout.setSpacing(12)
 
         self.title_label = _label("", "title")
         layout.addWidget(self.title_label)
 
         # Numero de clase del curso: por defecto ya viene la que sigue
         lesson_row = QHBoxLayout()
-        lesson_row.addWidget(_label("Clase del curso", "header"))
-        self.lesson_spin = QSpinBox()
-        self.lesson_spin.setRange(1, TOTAL_LESSONS)
+        lesson_row.setSpacing(12)
+        lesson_row.addWidget(_label("Course class", "header"))
+        self.lesson_spin = Stepper(1, TOTAL_LESSONS, 1)
         self.lesson_spin.valueChanged.connect(self._on_lesson)
         lesson_row.addWidget(self.lesson_spin)
         self.lesson_label = _label("", "hint")
@@ -143,12 +238,13 @@ class ClassSetupView(QWidget):
         lesson_row.addStretch()
         layout.addLayout(lesson_row)
 
-        layout.addWidget(_label("1. Asistencia de hoy", "section"))
-        # Una linea de resumen; la lista completa solo se ve con "Cambiar"
+        layout.addWidget(_label("Today's attendance", "section"))
+        # Una linea de resumen; la lista completa solo se ve con "Change"
         summary_row = QHBoxLayout()
+        summary_row.setSpacing(12)
         self.attendance_summary = _label("", "header")
         summary_row.addWidget(self.attendance_summary)
-        self.attendance_toggle = QPushButton("Cambiar")
+        self.attendance_toggle = _button("Change")
         self.attendance_toggle.clicked.connect(
             lambda checked=False: self._toggle_attendance()
         )
@@ -165,86 +261,174 @@ class ClassSetupView(QWidget):
         self.attendance_box = QWidget()
         self.attendance_grid = QGridLayout(self.attendance_box)
         self.attendance_grid.setContentsMargins(0, 0, 0, 0)
+        self.attendance_grid.setVerticalSpacing(8)
         detail.addWidget(self.attendance_box)
-        self.all_present_button = QPushButton("Todos presentes")
+        self.all_present_button = _button("All present")
         self.all_present_button.clicked.connect(
             lambda checked=False: self._mark_all_present()
         )
         detail.addWidget(self.all_present_button, 0, Qt.AlignLeft)
         self.attendance_detail.hide()
         layout.addWidget(self.attendance_detail)
+        layout.addStretch(1)
+        scroll.setWidget(body)
+        return scroll
 
-        layout.addWidget(_label("2. Etapas de la clase", "section"))
+    def _build_stages(self):
+        view = QWidget()
+        layout = QVBoxLayout(view)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(10)
+
+        middle = QHBoxLayout()
+        middle.setSpacing(14)
+
+        # Panel informativo de la izquierda
+        self.info_panel = QFrame()
+        self.info_panel.setObjectName("infoPanel")
+        self.info_panel.setAttribute(Qt.WA_StyledBackground, True)
+        self.info_panel.setFixedWidth(190)
+        info = QVBoxLayout(self.info_panel)
+        info.setContentsMargins(14, 18, 14, 18)
+        info.setSpacing(10)
+        info.addStretch(1)
+        info.addWidget(_icon_label("calendar-check", theme.TEAL_BRIGHT, 72), 0, Qt.AlignHCenter)
+        title = _label("Class Stages", "section")
+        title.setAlignment(Qt.AlignCenter)
+        info.addWidget(title)
+        text = _label(
+            "Define the stages of your class and set the time for each one.",
+            "hint", wrap=True,
+        )
+        text.setAlignment(Qt.AlignCenter)
+        info.addWidget(text)
+        info.addStretch(2)
+        middle.addWidget(self.info_panel)
+
+        # Las etapas, una fila cada una (con scroll si no caben)
+        right = QVBoxLayout()
+        right.setSpacing(8)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll.setStyleSheet(
+            "QScrollArea { background: transparent; border: none; }"
+            "QScrollArea > QWidget > QWidget { background: transparent; }"
+        )
         self.rows_box = QWidget()
-        self.rows_grid = QGridLayout(self.rows_box)
+        self.rows_box.setObjectName("setupBody")
+        box_layout = QVBoxLayout(self.rows_box)
+        box_layout.setContentsMargins(0, 0, 6, 0)
+        box_layout.setSpacing(10)
+        self.rows_holder = QWidget()
+        self.rows_holder.setObjectName("setupBody")
+        self.rows_grid = QVBoxLayout(self.rows_holder)
         self.rows_grid.setContentsMargins(0, 0, 0, 0)
-        self.rows_grid.setHorizontalSpacing(8)
-        self.rows_grid.setVerticalSpacing(6)
-        layout.addWidget(self.rows_box)
+        self.rows_grid.setSpacing(8)
+        box_layout.addWidget(self.rows_holder)
+        scroll.setWidget(self.rows_box)
+        right.addWidget(scroll, 1)
 
-        self.total_label = _label("")
-        layout.addWidget(self.total_label)
         self.problem_label = _label("", "warn", wrap=True)
         self.problem_label.hide()
-        layout.addWidget(self.problem_label)
+        right.addWidget(self.problem_label)
 
-        # Ajustes del plan (esencial, minimo, orden, quitar, anadir): plegados
-        adjust_row = QHBoxLayout()
-        self.adjust_button = QPushButton("Ajustar plan ▾")
-        self.adjust_button.clicked.connect(
-            lambda checked=False: self._toggle_adjust()
-        )
-        adjust_row.addWidget(self.adjust_button)
-        adjust_row.addStretch()
-        layout.addLayout(adjust_row)
-
+        # Ajustes del plan (anadir, restaurar, cada cuantas clases): plegados
         self.adjust_extras = QWidget()
         extras = QVBoxLayout(self.adjust_extras)
         extras.setContentsMargins(0, 0, 0, 0)
         extras.setSpacing(8)
         extras.addWidget(_label(
-            "Las etapas esenciales no se recortan nunca. Las flexibles "
-            "pueden ceder tiempo, hasta su mínimo, si la clase se atrasa.",
+            "Essential stages are never cut. Flexible ones can give up time, "
+            "down to their minimum, if the class runs late.",
             "hint", wrap=True,
         ))
         plan_buttons = QHBoxLayout()
-        add_button = QPushButton("+ Añadir etapa")
+        plan_buttons.setSpacing(8)
+        add_button = _button("Add stage", "plus")
         add_button.clicked.connect(lambda checked=False: self._add())
         plan_buttons.addWidget(add_button)
-        restore_button = QPushButton("Restaurar plan por defecto")
+        restore_button = _button("Restore default plan", "rotate-ccw")
         restore_button.clicked.connect(lambda checked=False: self._restore())
         plan_buttons.addWidget(restore_button)
         plan_buttons.addStretch()
         extras.addLayout(plan_buttons)
         every_row = QHBoxLayout()
-        every_row.addWidget(_label("Reward time cada"))
-        self.every_spin = QSpinBox()
-        self.every_spin.setRange(1, MAX_REWARD_EVERY)
+        every_row.setSpacing(10)
+        every_row.addWidget(_label("Reward Time every"))
+        self.every_spin = Stepper(1, MAX_REWARD_EVERY, 1)
         self.every_spin.valueChanged.connect(self._on_every)
         every_row.addWidget(self.every_spin)
-        every_row.addWidget(_label("clases"))
+        every_row.addWidget(_label("classes"))
         every_row.addStretch()
         extras.addLayout(every_row)
         self.adjust_extras.hide()
-        layout.addWidget(self.adjust_extras)
-        layout.addStretch(1)
+        box_layout.addWidget(self.adjust_extras)
+        box_layout.addStretch(1)
 
-        scroll.setWidget(body)
-        outer.addWidget(scroll, 1)
+        # Resumen del tiempo: siempre a la vista
+        bar = QFrame()
+        bar.setObjectName("summaryBar")
+        bar.setAttribute(Qt.WA_StyledBackground, True)
+        summary = QHBoxLayout(bar)
+        summary.setContentsMargins(18, 10, 18, 10)
+        summary.setSpacing(10)
+        summary.addStretch(1)
+        summary.addWidget(_icon_label("timer", theme.CREAM, 22))
+        summary.addWidget(_label("Total:"))
+        self.total_value = _label("", "sumValue")
+        summary.addWidget(self.total_value)
+        summary.addSpacing(22)
+        summary.addWidget(_icon_label("layers", theme.CREAM, 22))
+        summary.addWidget(_label("Flexible time:"))
+        self.slack_value = _label("", "sumValue")
+        summary.addWidget(self.slack_value)
+        summary.addStretch(1)
+        right.addWidget(bar)
+        self.difference_label = _label("", "diff")
+        self.difference_label.setAlignment(Qt.AlignCenter)
+        right.addWidget(self.difference_label)
 
-        self.status_label = _label("", "hint", wrap=True)
-        outer.addWidget(self.status_label)
+        middle.addLayout(right, 1)
+        layout.addLayout(middle, 1)
+        return view
 
+    def _build_buttons(self):
         buttons = QHBoxLayout()
-        cancel_button = QPushButton("Cancelar")
-        cancel_button.clicked.connect(lambda checked=False: self._cancel())
-        buttons.addWidget(cancel_button)
+        buttons.setSpacing(10)
+        self.cancel_button = _button("Cancel", None, "lbQuiet")
+        self.cancel_button.clicked.connect(lambda checked=False: self._cancel())
+        buttons.addWidget(self.cancel_button)
+        self.adjust_button = _button("Adjust plan", "chevron-down")
+        self.adjust_button.setLayoutDirection(Qt.RightToLeft)  # la flecha a la derecha
+        self.adjust_button.clicked.connect(
+            lambda checked=False: self._toggle_adjust()
+        )
+        buttons.addWidget(self.adjust_button)
+        self.next_button = _button("Next: class stages", "arrow-right")
+        self.next_button.setLayoutDirection(Qt.RightToLeft)
+        self.next_button.clicked.connect(lambda checked=False: self._show_step(STEP_STAGES))
+        buttons.addWidget(self.next_button)
         buttons.addStretch()
-        self.start_button = QPushButton("Empezar clase")
-        self.start_button.setObjectName("primary")
+        self.start_button = _button("Start class", "play", "lbPrimary")
+        self.start_button.setMinimumWidth(190)
         self.start_button.clicked.connect(lambda checked=False: self._start())
         buttons.addWidget(self.start_button)
-        outer.addLayout(buttons)
+        return buttons
+
+    def _show_step(self, step):
+        """Marca el paso a la vista. Es solo una guia: se puede ir y venir."""
+        self._step = step
+        self.details_view.setVisible(step == STEP_DETAILS)
+        self.stages_view.setVisible(step == STEP_STAGES)
+        self.adjust_button.setVisible(step == STEP_STAGES)
+        self.next_button.setVisible(step == STEP_DETAILS)
+        for index in (STEP_DETAILS, STEP_STAGES):
+            current = index == step
+            for widget in (self._step_numbers[index], self._step_texts[index]):
+                widget.setProperty("current", current)
+                _repolish(widget)
 
     # ---------- cargar ----------
 
@@ -257,7 +441,7 @@ class ClassSetupView(QWidget):
             (c.name for c in self.store.classes() if c.id == self.class_id), ""
         )
         self.title_label.setText(
-            f"{name}  ·  hoy {today}" if name else f"Preparar la clase  ·  hoy {today}"
+            f"{name}  ·  today {today}" if name else f"Class setup  ·  today {today}"
         )
         self.status_label.setText("")
         self._load_course()
@@ -266,6 +450,9 @@ class ClassSetupView(QWidget):
         self._rebuild_attendance()
         self._rebuild_rows()
         self._refresh_summary()
+        # Con estudiantes se empieza por los datos (la asistencia); sin ellos,
+        # directo a las etapas
+        self._show_step(STEP_DETAILS if self._present else STEP_STAGES)
 
     # ---------- numero de clase del curso ----------
 
@@ -326,19 +513,18 @@ class ClassSetupView(QWidget):
             students = self.store.students(self.class_id)
         if not students:
             self.attendance_summary.setText(
-                "Sin estudiantes en el grupo activo: puedes empezar sin pasar lista."
+                "No students in the active group: you can start without taking attendance."
             )
             self.attendance_toggle.hide()
             self.attendance_detail.hide()
             return
         self.attendance_toggle.show()
         self.attendance_hint.setText(
-            "Desmarca a quien falte. Los ausentes no entran en los grupos de hoy."
+            "Uncheck anyone who is missing. Absent students are left out of today's groups."
         )
         absent = set(self.store.absent_numbers(self.class_id))
         for position, student in enumerate(students):
-            text = f"{student.number}. {student.name}".replace("&", "&&")
-            box = QCheckBox(text)
+            box = CheckBox(f"{student.number}. {student.name}")
             box.setChecked(student.number not in absent)
             box.toggled.connect(
                 lambda checked, number=student.number: self._on_present(number, checked)
@@ -351,7 +537,7 @@ class ClassSetupView(QWidget):
     def _update_attendance_summary(self):
         total = len(self._present)
         present = sum(1 for box in self._present.values() if box.isChecked())
-        self.attendance_summary.setText(f"{present} de {total} presentes")
+        self.attendance_summary.setText(f"{present} of {total} present")
 
     def _toggle_attendance(self):
         self._attendance_open = not self._attendance_open
@@ -360,7 +546,7 @@ class ClassSetupView(QWidget):
     def _show_attendance(self):
         has_students = bool(self._present)
         self.attendance_detail.setVisible(self._attendance_open and has_students)
-        self.attendance_toggle.setText("Listo" if self._attendance_open else "Cambiar")
+        self.attendance_toggle.setText("Done" if self._attendance_open else "Change")
 
     def _on_present(self, number, checked):
         absent = [n for n, box in self._present.items() if not box.isChecked()]
@@ -386,72 +572,99 @@ class ClassSetupView(QWidget):
     def _rebuild_rows(self):
         self._clear_grid(self.rows_grid)
         self._rows = []
-        for column, text in enumerate(ROW_HEADERS):
-            self.rows_grid.addWidget(_label(text, "header"), 0, column)
-
         for index, stage in enumerate(self.plan.stages):
-            row = index + 1
+            frame = QFrame()
+            frame.setObjectName("stageRow")
+            frame.setAttribute(Qt.WA_StyledBackground, True)
+            outer = QVBoxLayout(frame)
+            outer.setContentsMargins(10, 7, 12, 7)
+            outer.setSpacing(6)
+            line = QHBoxLayout()
+            line.setSpacing(10)
+            outer.addLayout(line)
 
             order = QWidget()
             order_layout = QHBoxLayout(order)
             order_layout.setContentsMargins(0, 0, 0, 0)
-            order_layout.setSpacing(2)
-            up = QPushButton("↑")
-            up.setObjectName("tiny")
-            up.clicked.connect(
-                lambda checked=False, i=index: self._move(i, -1)
+            order_layout.setSpacing(4)
+            for icon_name, delta, tip in (
+                ("chevron-up", -1, "Move up"), ("chevron-down", 1, "Move down"),
+            ):
+                button = QPushButton()
+                button.setObjectName("lbIcon")
+                button.setToolTip(tip)
+                button.setCursor(Qt.PointingHandCursor)
+                button.setIcon(icons.icon(icon_name, theme.CREAM, 14))
+                button.setFixedSize(28, 28)
+                button.clicked.connect(
+                    lambda checked=False, i=index, d=delta: self._move(i, d)
+                )
+                order_layout.addWidget(button)
+            line.addWidget(order)
+
+            badge = QLabel()
+            badge.setObjectName("stageBadge")
+            badge.setFixedSize(36, 36)
+            badge.setAlignment(Qt.AlignCenter)
+            badge.setPixmap(
+                icons.icon(stage_icon(stage.name), theme.CREAM, 20).pixmap(20, 20)
             )
-            down = QPushButton("↓")
-            down.setObjectName("tiny")
-            down.clicked.connect(
-                lambda checked=False, i=index: self._move(i, 1)
-            )
-            order_layout.addWidget(up)
-            order_layout.addWidget(down)
-            self.rows_grid.addWidget(order, row, 0)
+            line.addWidget(badge)
 
             name = QLineEdit(stage.name)
+            name.setObjectName("stageName")
             name.setMaxLength(MAX_NAME_LENGTH)
+            name.setMinimumWidth(150)
             name.editingFinished.connect(
                 lambda i=index, edit=name: self._on_name(i, edit)
             )
-            self.rows_grid.addWidget(name, row, 1)
+            line.addWidget(name, 1)
 
-            minutes = QSpinBox()
-            minutes.setRange(1, MAX_STAGE_MINUTES)
-            minutes.setValue(stage.minutes)
+            minutes = Stepper(1, MAX_STAGE_MINUTES, stage.minutes)
             minutes.valueChanged.connect(
                 lambda value, i=index: self._on_minutes(i, value)
             )
-            self.rows_grid.addWidget(minutes, row, 2)
+            line.addWidget(minutes)
+            line.addWidget(_label("min", "hint"))
 
-            essential = QCheckBox()
+            remove = QPushButton()
+            remove.setObjectName("lbIcon")
+            remove.setToolTip("Remove stage")
+            remove.setCursor(Qt.PointingHandCursor)
+            remove.setIcon(icons.icon("x", theme.CREAM, 14))
+            remove.setFixedSize(28, 28)
+            remove.clicked.connect(
+                lambda checked=False, i=index: self._remove(i)
+            )
+            line.addWidget(remove)
+
+            # Segunda linea (solo con "Adjust plan"): esencial y minimo
+            second = QWidget()
+            second_layout = QHBoxLayout(second)
+            second_layout.setContentsMargins(100, 0, 0, 0)
+            second_layout.setSpacing(16)
+            essential = CheckBox("Essential")
             essential.setChecked(stage.essential)
             essential.toggled.connect(
                 lambda checked, i=index: self._on_essential(i, checked)
             )
-            self.rows_grid.addWidget(essential, row, 3, alignment=Qt.AlignCenter)
-
-            minimum = QSpinBox()
-            minimum.setRange(1, stage.minutes)
-            minimum.setValue(stage.minimum)
+            second_layout.addWidget(essential)
+            second_layout.addWidget(_label("Minimum", "hint"))
+            minimum = Stepper(1, stage.minutes, stage.minimum)
             minimum.valueChanged.connect(
                 lambda value, i=index: self._on_minimum(i, value)
             )
-            self.rows_grid.addWidget(minimum, row, 4)
+            second_layout.addWidget(minimum)
+            second_layout.addWidget(_label("min", "hint"))
+            second_layout.addStretch(1)
+            outer.addWidget(second)
 
-            remove = QPushButton("✕")
-            remove.setObjectName("tiny")
-            remove.clicked.connect(
-                lambda checked=False, i=index: self._remove(i)
-            )
-            self.rows_grid.addWidget(remove, row, 5)
-
+            self.rows_grid.addWidget(frame)
             self._rows.append(
-                {"name": name, "minutes": minutes,
-                 "essential": essential, "minimum": minimum}
+                {"name": name, "minutes": minutes, "essential": essential,
+                 "minimum": minimum, "extras": (order, second, remove),
+                 "badge": badge}
             )
-        self.rows_grid.setColumnStretch(1, 1)
         self._apply_mode()
 
     def _toggle_adjust(self):
@@ -461,16 +674,15 @@ class ClassSetupView(QWidget):
     def _apply_mode(self):
         """Vista simple (nombre + minutos) o con todos los ajustes del plan."""
         adjusting = self._adjusting
-        for r in range(self.rows_grid.rowCount()):
-            for c in (0, 3, 4, 5):  # orden, esencial, minimo, quitar
-                item = self.rows_grid.itemAtPosition(r, c)
-                if item is not None and item.widget() is not None:
-                    item.widget().setVisible(adjusting)
         for row in self._rows:
+            for widget in row["extras"]:
+                widget.setVisible(adjusting)
             row["name"].setReadOnly(not adjusting)
         self.adjust_extras.setVisible(adjusting)
-        self.adjust_button.setText(
-            "Cerrar ajustes ▴" if adjusting else "Ajustar plan ▾"
+        self.info_panel.setVisible(not adjusting)
+        self.adjust_button.setText("Close adjustments" if adjusting else "Adjust plan")
+        self.adjust_button.setIcon(
+            icons.icon("chevron-up" if adjusting else "chevron-down", theme.CREAM, 16)
         )
 
     def _sync_row(self, index):
@@ -482,6 +694,9 @@ class ClassSetupView(QWidget):
         minimum.setRange(1, stage.minutes)
         minimum.setValue(stage.minimum)
         minimum.blockSignals(False)
+        row["badge"].setPixmap(
+            icons.icon(stage_icon(stage.name), theme.CREAM, 20).pixmap(20, 20)
+        )
         essential = row["essential"]
         essential.blockSignals(True)
         essential.setChecked(stage.essential)
@@ -490,6 +705,7 @@ class ClassSetupView(QWidget):
     def _on_name(self, index, edit):
         self.plan = rename_stage(self.plan, index, edit.text())
         edit.setText(self.plan.stages[index].name)
+        self._sync_row(index)
         self._refresh_summary()
 
     def _on_minutes(self, index, value):
@@ -539,16 +755,13 @@ class ClassSetupView(QWidget):
 
     def _refresh_summary(self):
         plan = self.plan
-        self.total_label.setText(
-            f"{total_text(plan)}  ·  tiempo recortable en etapas flexibles: "
-            f"{slack_minutes(plan)} min"
-        )
-        if plan.difference() != 0:
-            self.total_label.setStyleSheet(
-                f"color: {theme.WARNING_TEXT}; font-weight: bold;"
-            )
-        else:
-            self.total_label.setStyleSheet("font-weight: bold;")
+        difference = plan.difference()
+        self.total_value.setText(f"{plan.total_minutes} min")
+        self.slack_value.setText(f"{slack_minutes(plan)} min")
+        self.difference_label.setText(difference_text(difference, TARGET_MINUTES))
+        self.difference_label.setProperty("warn", difference != 0)
+        self.difference_label.style().unpolish(self.difference_label)
+        self.difference_label.style().polish(self.difference_label)
         problems = plan.problems()
         self.problem_label.setText("\n".join("⚠ " + p for p in problems))
         self.problem_label.setVisible(bool(problems))
@@ -558,12 +771,12 @@ class ClassSetupView(QWidget):
 
     def _start(self):
         if self.plan.problems():
-            self._say("⚠ Corrige los avisos del plan antes de empezar.")
+            self._say("⚠ Fix the plan warnings before starting.")
             return
         try:
             self.store.save_class_plan(self.plan.to_dict())
         except Exception as error:  # la clase no debe depender de guardar
-            self._say(f"⚠ No se pudo guardar el plan: {error}")
+            self._say(f"⚠ The plan could not be saved: {error}")
         if self.on_start is not None:
             self.on_start(self.plan)
 

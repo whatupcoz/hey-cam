@@ -197,3 +197,33 @@ def grid_shape(count, width=900, height=690):
     chip_w = (width - GAP * (cols - 1)) / cols
     chip_h = min(84.0, (height - GAP * (rows - 1)) / rows)
     return cols, chip_w, chip_h
+
+
+def student_grid(count, width=780.0, height=385.0, gap=GAP):
+    """Las tarjetas de estudiantes de la pantalla nueva: (columnas, ancho,
+    alto) de cada una. Dos columnas cuando hay mas de uno; mas columnas solo
+    si la lista es larga, para que siempre quepan todos."""
+    if count <= 0:
+        return 1, width, 0.0
+    if count == 1:
+        cols = 1
+    elif count <= 12:
+        cols = 2
+    elif count <= 24:
+        cols = 3
+    else:
+        cols = 4
+    rows = -(-count // cols)
+    chip_w = (width - gap * (cols - 1)) / cols
+    chip_h = max(30.0, min(66.0, (height - gap * (rows - 1)) / rows))
+    return cols, chip_w, chip_h
+
+
+def split_count_text(text, count):
+    """('5 students', ' can get this prize. Who wants it?') si el texto
+    empieza con la cantidad de elegibles; si no, ('', texto)."""
+    for noun in ("students", "student"):
+        head = f"{count} {noun}"
+        if text.startswith(head):
+            return head, text[len(head):]
+    return "", text

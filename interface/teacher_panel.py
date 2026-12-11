@@ -24,6 +24,9 @@ from PySide6.QtWidgets import (
 from core.layout import panel_rect, strip_band
 from interface import icons, theme
 from interface.class_flow_page import ClassFlowPage
+from interface.dark_widgets import Switch
+from interface.help_page import HelpPage
+from interface.leaderboard_page import LEADERBOARD_STYLE
 from interface.screens import classroom_scale, has_private_screen, private_screen
 
 # (clave, texto, icono de assets/icons, tipo)
@@ -45,19 +48,19 @@ FOOTER = (
     ("quit", "Exit", "power"),
 )
 
-# (clave en la configuración, título, explicación, bloqueado)
+# (clave en la configuración, título, explicación, bloqueado, icono)
 DISPLAY_ROWS = (
     ("badge", "Hey Cam badge",
-     "Identidad y estado de la voz. Siempre visible.", True),
+     "Identity and voice status. Always visible.", True, "audio-lines"),
     ("show_timer_to_students", "Timer",
-     "Mostrarlo a los estudiantes cuando fijas un tiempo. Oculto: "
-     "solo lo ves en este panel (la alarma sigue sonando).", False),
+     "Shown to students when you set a time. Hidden: only you see it here "
+     "(the alarm still rings).", False, "timer"),
     ("show_class_flow_to_students", "Class Flow",
-     "Mostrar la barra de etapas a los estudiantes. Oculto: la clase "
-     "sigue su curso y solo tú la controlas.", False),
+     "Shows the class stages and the current objective. Hidden: the class "
+     "keeps going and only you control it.", False, "layers"),
     ("show_vocabulary_to_students", "Vocabulary Flow",
-     "Proyectar la palabra y su tarjeta. Oculto: sigue funcionando, "
-     "pero no se ve en el aula.", False),
+     "Projects the word and its card. Hidden: it keeps working, but it is "
+     "not shown in the classroom.", False, "book-open"),
 )
 
 EXPANDED_W = 244
@@ -69,7 +72,6 @@ SUB_INDENT = 18
 START_SIZE = (1040, 720)
 MIN_SIZE = (560, 380)
 TIMER_CARD_W = 560   # ancho maximo de la tarjeta del Timer
-SETTINGS_CARD_W = 520
 
 STYLE = f"""
 #panel {{ background-color: {theme.NAVY}; }}
@@ -116,7 +118,6 @@ QPushButton#footer:checked {{
 #pageSubtitle {{ color: {theme.MUTED}; font-size: 15px; }}
 #sectionTitle {{ color: {theme.CREAM}; font-size: 20px; font-weight: bold; }}
 #pageText {{ color: {theme.MUTED}; font-size: 15px; }}
-#helpText {{ color: {theme.CREAM}; font-size: 14px; }}
 #rowTitle {{ color: {theme.CREAM}; font-size: 17px; font-weight: bold; }}
 #rowText {{ color: {theme.MUTED}; font-size: 13px; }}
 QPushButton#toggle {{
@@ -169,6 +170,43 @@ QPushButton#toggle:checked:disabled {{
     border: 1px solid {theme.BEIGE_HOVER};
     border-radius: 18px;
 }}
+"""
+
+SETTINGS_STYLE = LEADERBOARD_STYLE + f"""
+QWidget#settingsBody {{ background: transparent; }}
+QFrame#setCard {{
+    background-color: {theme.PANEL_CARD}; border: 2px solid {theme.PANEL_LINE};
+    border-radius: 18px;
+}}
+QFrame#setCard QLabel {{ background: transparent; }}
+QLabel#setCardTitle {{ color: {theme.CREAM}; font-size: 20px; font-weight: bold; }}
+QLabel#setText {{ color: {theme.MUTED}; font-size: 13px; }}
+QFrame#setRow {{
+    background-color: {theme.PANEL_FIELD}; border: 2px solid {theme.PANEL_LINE};
+    border-radius: 14px;
+}}
+QFrame#setRow QLabel {{ background: transparent; }}
+QLabel#setRowTitle {{ color: {theme.CREAM}; font-size: 16px; font-weight: bold; }}
+QLabel#voiceStatus, QLabel#micStatus {{ color: {theme.MUTED}; font-size: 13px; background: transparent; }}
+QLabel#voiceStatus[error="true"], QLabel#micStatus[error="true"] {{ color: {theme.GOLD}; }}
+QPushButton#wakeButton {{
+    background-color: transparent; color: {theme.CREAM};
+    border: 2px solid {theme.PANEL_LINE}; border-radius: 12px;
+    padding: 9px 16px; font-size: 14px;
+}}
+QPushButton#wakeButton:hover {{ border-color: {theme.TEAL_BRIGHT}; }}
+QPushButton#wakeButton:checked {{
+    background-color: rgba(255, 107, 94, 50); border-color: {theme.CORAL};
+    font-weight: bold;
+}}
+QPushButton#wakeButton:disabled {{ color: {theme.PANEL_OFF}; }}
+QPushButton#lbPrimary:disabled {{ background-color: #1B5E63; color: {theme.PANEL_OFF}; }}
+QPushButton#lbSecondary:disabled {{ color: {theme.PANEL_OFF}; }}
+QProgressBar#levelBar {{
+    background-color: {theme.PANEL_FIELD}; border: 2px solid {theme.PANEL_LINE};
+    border-radius: 8px;
+}}
+QProgressBar#levelBar::chunk {{ background-color: {theme.TEAL_BRIGHT}; border-radius: 5px; }}
 """
 
 # El TimerWidget se diseñó para el fondo crema del Dashboard; estas reglas
@@ -308,26 +346,19 @@ class TeacherPanel(QWidget):
         timer_page.setWidget(timer_body)
         self._page_index["timer"] = self.pages.addWidget(timer_page)
 
-        # Help: los comandos de voz
+        # Help: el selector de funciones y sus comandos de voz
         help_page = QWidget()
         column = QVBoxLayout(help_page)
         column.setContentsMargins(36, 32, 36, 32)
         column.setSpacing(12)
-        column.addWidget(self._heading("Help"))
-        self.help_label = QLabel("")
-        self.help_label.setObjectName("helpText")
-        self.help_label.setTextFormat(Qt.RichText)
-        self.help_label.setWordWrap(True)
-        self.help_label.setAlignment(Qt.AlignTop | Qt.AlignLeft)
-        help_scroll = QScrollArea()
-        help_scroll.setWidgetResizable(True)
-        help_scroll.setFrameShape(QFrame.NoFrame)
-        help_scroll.setStyleSheet(
-            "QScrollArea { background: transparent; border: none; }"
-            "QScrollArea > QWidget > QWidget { background: transparent; }"
+        column.addLayout(
+            self._page_header(
+                "circle-question-mark", "Help",
+                "Learn how to talk to Hey Cam and use each feature.",
+            )
         )
-        help_scroll.setWidget(self.help_label)
-        column.addWidget(help_scroll, 1)
+        self.help_page = HelpPage()
+        column.addWidget(self.help_page, 1)
         self._page_index["help"] = self.pages.addWidget(help_page)
 
         # Smart Grouping: aloja el panel privado de grupos
@@ -413,101 +444,137 @@ class TeacherPanel(QWidget):
         self.class_page.on_show_toggle = self._flip_class_flow_shown
         self._page_index["classflow"] = self.pages.addWidget(self.class_page)
 
-        # Settings: la voz y el micrófono, la pantalla del aula y lo que ven los
-        # estudiantes. Es largo, por eso va dentro de un área con scroll
+        # Settings: dos tarjetas (voz y audio / lo que ven los estudiantes);
+        # es largo, por eso va dentro de un área con scroll
         settings_page = QScrollArea()
         settings_page.setWidgetResizable(True)
         settings_page.setFrameShape(QFrame.NoFrame)
+        settings_page.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         settings_page.setStyleSheet(
             "QScrollArea { background: transparent; border: none; }"
             "QScrollArea > QWidget > QWidget { background: transparent; }"
         )
         settings_body = QWidget()
+        settings_body.setObjectName("settingsBody")
+        settings_body.setStyleSheet(SETTINGS_STYLE)
         column = QVBoxLayout(settings_body)
         column.setContentsMargins(36, 32, 36, 32)
-        column.setSpacing(16)
-        column.addWidget(self._heading("Settings"))
-        self.settings_card = QWidget()
-        self.settings_card.setObjectName("settingsCard")
-        self.settings_card.setAttribute(Qt.WA_StyledBackground, True)
-        self.settings_card.setStyleSheet(TIMER_STYLE)
-        self.settings_card.setFixedWidth(SETTINGS_CARD_W)
-        self.settings_card_layout = QVBoxLayout(self.settings_card)
-        self.settings_card_layout.setContentsMargins(0, 12, 0, 12)
-        self.settings_card_layout.setSpacing(8)
-        screen_button = QPushButton("Elegir pantalla del aula…")
-        screen_button.setObjectName("secondaryButton")
+        column.setSpacing(14)
+        column.addLayout(
+            self._page_header(
+                "settings", "Settings",
+                "Configure voice, audio and what is shown to students.",
+            )
+        )
+
+        voice_card = self._settings_card(
+            "mic", "Voice & Audio", "Set up the voice recognition and audio options."
+        )
+        self.settings_card_layout = voice_card.layout()
+        screen_button = QPushButton("Choose Classroom Display...")
+        screen_button.setObjectName("lbSecondary")
+        screen_button.setCursor(Qt.PointingHandCursor)
+        screen_button.setIcon(icons.icon("monitor", theme.CREAM, 18))
         screen_button.clicked.connect(lambda: self._open("screen"))
         screen_row = QHBoxLayout()
-        screen_row.setContentsMargins(16, 0, 16, 0)
+        screen_row.addStretch(1)
         screen_row.addWidget(screen_button)
         self.settings_card_layout.addLayout(screen_row)
-        column.addWidget(self.settings_card, 0, Qt.AlignLeft | Qt.AlignTop)
+        column.addWidget(voice_card)
 
-        # Display Settings: qué ven los estudiantes en la pantalla proyectada
-        column.addSpacing(12)
-        section = QLabel("Display Settings")
-        section.setObjectName("sectionTitle")
-        column.addWidget(section)
-        intro = QLabel(
-            "Qué ven los estudiantes en la pantalla proyectada. Ocultar "
-            "algo no lo detiene: solo deja de proyectarse."
+        display_card = self._settings_card(
+            "monitor", "Display Settings",
+            "Choose what students see on the projected screen. Hiding an "
+            "option won't stop it from working.",
         )
-        intro.setObjectName("pageText")
-        intro.setWordWrap(True)
-        column.addWidget(intro)
-        for key, title, text, locked in DISPLAY_ROWS:
-            column.addLayout(self._display_row(key, title, text, locked))
+        card_layout = display_card.layout()
+        for key, title, text, locked, icon_name in DISPLAY_ROWS:
+            card_layout.addWidget(self._display_row(key, title, text, locked, icon_name))
         reset_row = QHBoxLayout()
-        reset_button = QPushButton("Restablecer posiciones")
-        reset_button.setObjectName("action")
+        reset_row.setSpacing(12)
+        reset_button = QPushButton("Reset positions")
+        reset_button.setObjectName("lbSecondary")
         reset_button.setCursor(Qt.PointingHandCursor)
+        reset_button.setIcon(icons.icon("refresh-cw", theme.CREAM, 16))
         reset_button.clicked.connect(self._on_reset_positions)
         reset_row.addWidget(reset_button)
-        reset_row.addStretch(1)
-        column.addLayout(reset_row)
         self.reset_note = QLabel(
-            "Devuelve la franja de tickets y el widget de vocabulario a su "
-            "sitio de siempre en la pantalla del aula."
+            "Puts the ticket strip and the vocabulary widget back in their "
+            "usual place on the classroom screen."
         )
-        self.reset_note.setObjectName("rowText")
+        self.reset_note.setObjectName("setText")
         self.reset_note.setWordWrap(True)
-        column.addWidget(self.reset_note)
+        reset_row.addWidget(self.reset_note, 1)
+        card_layout.addLayout(reset_row)
+        column.addWidget(display_card)
         column.addStretch(1)
         settings_page.setWidget(settings_body)
         self._page_index["settings"] = self.pages.addWidget(settings_page)
 
-    def _display_row(self, key, title, text, locked):
-        row = QHBoxLayout()
-        row.setSpacing(16)
-        labels = QVBoxLayout()
-        labels.setSpacing(2)
+    def _settings_card(self, icon_name, title, subtitle):
+        """Una tarjeta de Settings con su encabezado: icono, titulo y una
+        linea que explica. El contenido se agrega a su layout."""
+        card = QFrame()
+        card.setObjectName("setCard")
+        card.setAttribute(Qt.WA_StyledBackground, True)
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(20, 16, 20, 18)
+        layout.setSpacing(10)
+        head = QHBoxLayout()
+        head.setSpacing(12)
+        icon = QLabel()
+        icon.setPixmap(icons.icon(icon_name, theme.TEAL_BRIGHT, 28).pixmap(28, 28))
+        icon.setFixedSize(28, 28)
+        head.addWidget(icon, 0, Qt.AlignTop)
+        texts = QVBoxLayout()
+        texts.setSpacing(0)
         name = QLabel(title)
-        name.setObjectName("rowTitle")
+        name.setObjectName("setCardTitle")
+        texts.addWidget(name)
+        sub = QLabel(subtitle)
+        sub.setObjectName("setText")
+        sub.setWordWrap(True)
+        texts.addWidget(sub)
+        head.addLayout(texts, 1)
+        layout.addLayout(head)
+        return card
+
+    def _display_row(self, key, title, text, locked, icon_name):
+        row = QFrame()
+        row.setObjectName("setRow")
+        row.setAttribute(Qt.WA_StyledBackground, True)
+        layout = QHBoxLayout(row)
+        layout.setContentsMargins(14, 8, 16, 8)
+        layout.setSpacing(14)
+        icon = QLabel()
+        icon.setPixmap(icons.icon(icon_name, theme.CREAM, 24).pixmap(24, 24))
+        icon.setFixedSize(24, 24)
+        layout.addWidget(icon)
+        labels = QVBoxLayout()
+        labels.setSpacing(0)
+        name = QLabel(title)
+        name.setObjectName("setRowTitle")
         detail = QLabel(text)
-        detail.setObjectName("rowText")
+        detail.setObjectName("setText")
         detail.setWordWrap(True)
         labels.addWidget(name)
         labels.addWidget(detail)
-        row.addLayout(labels, 1)
+        layout.addLayout(labels, 1)
 
-        toggle = QPushButton()
-        toggle.setObjectName("toggle")
-        toggle.setCheckable(True)
+        toggle = Switch()
         toggle.setChecked(True)
         toggle.setEnabled(not locked)
         toggle.setFixedWidth(120)
-        toggle.setCursor(Qt.PointingHandCursor)
         self._refresh_toggle(toggle)
         toggle.toggled.connect(
             lambda checked, k=key, b=toggle: self._on_toggled(k, b, checked)
         )
         self._toggles[key] = toggle
-        row.addWidget(toggle)
+        layout.addWidget(toggle)
         return row
 
     def _refresh_toggle(self, toggle):
-        toggle.setText("Visible" if toggle.isChecked() else "Oculto")
+        toggle.setText("Visible" if toggle.isChecked() else "Hidden")
 
     def _on_toggled(self, key, toggle, checked):
         self._refresh_toggle(toggle)
@@ -520,8 +587,8 @@ class TeacherPanel(QWidget):
         if self.on_reset_positions is not None:
             self.on_reset_positions()
         self.reset_note.setText(
-            "Listo: la franja de tickets y el widget de vocabulario volvieron "
-            "a su sitio."
+            "Done: the ticket strip and the vocabulary widget are back in "
+            "their place."
         )
 
     def _page_header(self, icon_name, title, subtitle):
@@ -705,8 +772,8 @@ class TeacherPanel(QWidget):
 
     def host_settings(self, voice_widget, microphone_widget):
         """Aloja los controles de voz y micrófono en la página Settings."""
-        self.settings_card_layout.insertWidget(0, voice_widget)
-        self.settings_card_layout.insertWidget(1, microphone_widget)
+        self.settings_card_layout.insertWidget(1, voice_widget)
+        self.settings_card_layout.insertWidget(2, microphone_widget)
 
     def set_display_options(self, values):
         """Pone los interruptores de Display Settings sin avisar al exterior."""
@@ -756,9 +823,15 @@ class TeacherPanel(QWidget):
         widget.show()
         self._grouping_hosted = True
 
-    def set_help_html(self, html):
-        """La lista de comandos de voz que muestra la pagina Help."""
-        self.help_label.setText(html)
+    def set_help_categories(self, categories):
+        """Las categorias de comandos de voz que muestra la pagina Help."""
+        self.help_page.set_categories(categories)
+
+    def show_help(self, key=None):
+        """Abre la pagina Help (en una funcion, si se indica)."""
+        if key is not None:
+            self.help_page.show_category(key)
+        self.show_page("help")
 
     def host_leaderboard(self, widget):
         """Aloja la lista del seguimiento en su pagina (una sola vez)."""

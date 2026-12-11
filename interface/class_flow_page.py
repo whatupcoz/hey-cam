@@ -14,7 +14,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from interface import theme
+from core.class_plan import TARGET_MINUTES
+from interface import icons, theme
 
 MARKERS = {"done": "\u2713", "current": "\u25b6", "pending": "\u25cb",
            "skipped": "\u2013"}
@@ -36,9 +37,7 @@ class ClassFlowPage(QWidget):
         self._column = column
         column.setContentsMargins(36, 32, 36, 32)
         column.setSpacing(14)
-        title = QLabel("Class Flow")
-        title.setObjectName("pageTitle")
-        column.addWidget(title)
+        column.addLayout(self._build_header())
 
         # Lo que ven los estudiantes (el mismo ajuste de Display Settings)
         self.show_button = QPushButton()
@@ -55,12 +54,12 @@ class ClassFlowPage(QWidget):
         idle = QVBoxLayout(self.idle_box)
         idle.setContentsMargins(0, 0, 0, 0)
         idle.setSpacing(14)
-        text = QLabel("No hay una clase en marcha. Prepara el plan y empieza "
-                      "cuando quieras; también puedes decir \u00abstart class\u00bb.")
+        text = QLabel("No class is running. Set up the plan and start whenever "
+                      "you are ready; you can also say \u201cstart class\u201d.")
         text.setObjectName("pageText")
         text.setWordWrap(True)
         idle.addWidget(text)
-        idle.addWidget(self._action("Preparar clase", "setup"), 0, Qt.AlignLeft)
+        idle.addWidget(self._action("Set up class", "setup"), 0, Qt.AlignLeft)
         column.addWidget(self.idle_box)
 
         # Con la clase en marcha
@@ -88,9 +87,9 @@ class ClassFlowPage(QWidget):
 
         buttons = QHBoxLayout()
         buttons.setSpacing(10)
-        self.pause_button = self._action("Pausar", "pause")
-        self.skip_button = self._action("Siguiente etapa", "skip")
-        self.end_button = self._action("Terminar clase", "end")
+        self.pause_button = self._action("Pause", "pause")
+        self.skip_button = self._action("Next stage", "skip")
+        self.end_button = self._action("End class", "end")
         for button in (self.pause_button, self.skip_button, self.end_button):
             buttons.addWidget(button)
         buttons.addStretch(1)
@@ -104,6 +103,33 @@ class ClassFlowPage(QWidget):
 
         column.addStretch(1)
         self.set_class(None, (), 0.0)
+
+    def _build_header(self):
+        """Icono, titulo, una linea que explica y la duracion de la clase."""
+        row = QHBoxLayout()
+        row.setSpacing(14)
+        icon = QLabel()
+        icon.setPixmap(icons.icon("layers", theme.TEAL_BRIGHT, 40).pixmap(40, 40))
+        icon.setFixedSize(40, 40)
+        row.addWidget(icon, 0, Qt.AlignVCenter)
+        texts = QVBoxLayout()
+        texts.setSpacing(0)
+        title = QLabel("Class Flow")
+        title.setObjectName("pageTitle")
+        texts.addWidget(title)
+        note = QLabel("Set the stages and time for your class.")
+        note.setObjectName("pageSubtitle")
+        texts.addWidget(note)
+        row.addLayout(texts, 1)
+        badge = QLabel(f"  Class duration:  {TARGET_MINUTES} min  ")
+        badge.setStyleSheet(
+            f"color: {theme.CREAM}; background-color: {theme.PANEL_CARD};"
+            f"border: 2px solid {theme.PANEL_LINE}; border-radius: 16px;"
+            "padding: 7px 12px; font-size: 14px; font-weight: bold;"
+        )
+        badge.setTextFormat(Qt.PlainText)
+        row.addWidget(badge, 0, Qt.AlignVCenter)
+        return row
 
     def _action(self, text, name):
         button = QPushButton(text)
@@ -127,7 +153,7 @@ class ClassFlowPage(QWidget):
         self.show_button.setChecked(bool(shown))
         self.show_button.blockSignals(False)
         self.show_button.setText(
-            "Estudiantes: ven la barra" if shown else "Estudiantes: no la ven"
+            "Students see the stage bar" if shown else "Students do not see it"
         )
 
     def host_setup(self, view):
@@ -176,17 +202,17 @@ class ClassFlowPage(QWidget):
         self.clock_label.setStyleSheet(f"color: {color};")
         notes = []
         if view.paused:
-            notes.append("En pausa")
+            notes.append("Paused")
         if view.status_text:
             notes.append(view.status_text)
         if view.skipped_essential:
-            notes.append("Saltada: " + ", ".join(view.skipped_essential))
+            notes.append("Skipped: " + ", ".join(view.skipped_essential))
         self.note_label.setText(" \u00b7 ".join(notes))
         self.progress.setValue(int(fraction * PROGRESS_STEPS))
         self._set_rows(rows)
 
         live = not view.finished
-        self.pause_button.setText("Reanudar" if view.paused else "Pausar")
+        self.pause_button.setText("Resume" if view.paused else "Pause")
         for button in (self.pause_button, self.skip_button, self.end_button):
             button.setEnabled(live)
 

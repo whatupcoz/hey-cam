@@ -4,7 +4,7 @@ casilla, contador con - y +, y el estilo de los desplegables."""
 from PySide6.QtCore import QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtGui import QIntValidator
-from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLineEdit, QPushButton, QWidget
+from PySide6.QtWidgets import QAbstractButton, QCheckBox, QHBoxLayout, QLineEdit, QPushButton, QWidget
 
 from core.icon_source import icon_path
 from interface import icons, theme
@@ -159,3 +159,46 @@ class Stepper(QWidget):
             return
         self._value = value
         self.valueChanged.emit(value)
+
+
+class Switch(QAbstractButton):
+    """Interruptor deslizante con su texto a la derecha (por ejemplo,
+    Visible u Hidden). Se usa como un boton marcable."""
+
+    TRACK_W = 46
+    TRACK_H = 26
+
+    def __init__(self, text="", parent=None):
+        super().__init__(parent)
+        self.setCheckable(True)
+        self.setText(text)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setFocusPolicy(Qt.TabFocus)
+
+    def sizeHint(self):
+        width = self.TRACK_W
+        if self.text():
+            width += 10 + 62
+        return QSize(width, self.TRACK_H + 4)
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setOpacity(1.0 if self.isEnabled() else 0.55)
+        top = (self.height() - self.TRACK_H) / 2
+        track = QRectF(1, top, self.TRACK_W - 2, self.TRACK_H)
+        on = self.isChecked()
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(theme.TEAL if on else theme.PANEL_LINE))
+        painter.drawRoundedRect(track, self.TRACK_H / 2, self.TRACK_H / 2)
+        knob = self.TRACK_H - 8
+        x = track.right() - knob - 4 if on else track.left() + 4
+        painter.setBrush(QColor(theme.CREAM))
+        painter.drawEllipse(QRectF(x, top + 4, knob, knob))
+        if self.text():
+            painter.setPen(QColor(theme.CREAM))
+            painter.drawText(
+                QRectF(self.TRACK_W + 10, 0, self.width() - self.TRACK_W - 10, self.height()),
+                Qt.AlignVCenter | Qt.AlignLeft,
+                self.text(),
+            )

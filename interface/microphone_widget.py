@@ -1,4 +1,4 @@
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QTimer, Qt
 from PySide6.QtWidgets import (
     QWidget,
     QVBoxLayout,
@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
     QProgressBar,
 )
 
+from interface import icons, theme
 from voice.microphone import (
     MicrophoneError,
     MicrophoneMonitor,
@@ -16,43 +17,14 @@ from voice.microphone import (
     list_input_devices,
 )
 
-STYLE = """
-QComboBox#micCombo {
-    background-color: #FFFFFF;
-    color: #12263A;
-    border: 1px solid #12263A;
-    border-radius: 6px;
-    padding: 6px;
-    font-size: 12px;
-}
-QComboBox#micCombo QAbstractItemView {
-    background-color: #FFFFFF;
-    color: #12263A;
-    selection-background-color: #1F8A8A;
-    selection-color: #FAF6EC;
-}
-QProgressBar#levelBar {
-    background-color: #E4DDCB;
-    border: none;
-    border-radius: 5px;
-}
-QProgressBar#levelBar::chunk {
-    background-color: #1F8A8A;
-    border-radius: 5px;
-}
-#micStatus { color: #12263A; font-size: 12px; }
-"""
-
-
 class MicrophoneWidget(QWidget):
     def __init__(self):
         super().__init__()
-        self.setStyleSheet(STYLE)
         self.monitor = MicrophoneMonitor()
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(16, 0, 16, 8)
-        layout.setSpacing(6)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(10)
 
         # Fila 1: elegir micrófono y buscar de nuevo
         top = QHBoxLayout()
@@ -64,18 +36,21 @@ class MicrophoneWidget(QWidget):
         self.device_combo.setMinimumContentsLength(10)
         top.addWidget(self.device_combo, 1)
 
-        self.refresh_button = QPushButton("⟳")
-        self.refresh_button.setObjectName("secondaryButton")
-        self.refresh_button.setFixedWidth(40)
-        self.refresh_button.setToolTip("Buscar micrófonos de nuevo")
+        self.refresh_button = QPushButton()
+        self.refresh_button.setObjectName("lbIcon")
+        self.refresh_button.setIcon(icons.icon("refresh-cw", theme.CREAM, 18))
+        self.refresh_button.setCursor(Qt.PointingHandCursor)
+        self.refresh_button.setToolTip("Search for microphones again")
         self.refresh_button.clicked.connect(self.load_devices)
         top.addWidget(self.refresh_button)
         layout.addLayout(top)
 
         # Fila 2: escuchar/detener y barra de nivel
         bottom = QHBoxLayout()
-        self.listen_button = QPushButton("Escuchar")
-        self.listen_button.setObjectName("secondaryButton")
+        self.listen_button = QPushButton("Test microphone")
+        self.listen_button.setObjectName("lbSecondary")
+        self.listen_button.setCursor(Qt.PointingHandCursor)
+        self.listen_button.setIcon(icons.icon("mic", theme.CREAM, 18))
         self.listen_button.clicked.connect(self.toggle_listening)
         bottom.addWidget(self.listen_button)
 
@@ -83,12 +58,12 @@ class MicrophoneWidget(QWidget):
         self.level_bar.setObjectName("levelBar")
         self.level_bar.setRange(0, 100)
         self.level_bar.setTextVisible(False)
-        self.level_bar.setFixedHeight(10)
+        self.level_bar.setFixedHeight(14)
         bottom.addWidget(self.level_bar, 1)
         layout.addLayout(bottom)
 
         # Fila 3: estado
-        self.status_label = QLabel("Micrófono detenido")
+        self.status_label = QLabel("Microphone stopped")
         self.status_label.setObjectName("micStatus")
         self.status_label.setWordWrap(True)
         layout.addWidget(self.status_label)
@@ -120,9 +95,9 @@ class MicrophoneWidget(QWidget):
         self.device_combo.setEnabled(has_devices)
         self.listen_button.setEnabled(has_devices)
         if not has_devices:
-            self.set_status("No se encontraron micrófonos.", error=True)
+            self.set_status("No microphones found.", error=True)
         elif not self.monitor.is_listening:
-            self.set_status("Micrófono detenido")
+            self.set_status("Microphone stopped")
 
     # ---------- escuchar ----------
 
@@ -137,7 +112,7 @@ class MicrophoneWidget(QWidget):
         index = find_device_index(name) if name else None
         if index is None:
             self.set_status(
-                "Ese micrófono ya no está disponible. Pulsa ⟳.", error=True
+                "That microphone is no longer available. Press the refresh button.", error=True
             )
             return
 
@@ -147,18 +122,18 @@ class MicrophoneWidget(QWidget):
             self.set_status(str(error), error=True)
             return
 
-        self.listen_button.setText("Detener")
+        self.listen_button.setText("Stop test")
         self.device_combo.setEnabled(False)
         self.refresh_button.setEnabled(False)
-        self.set_status("Escuchando...")
+        self.set_status("Listening... speak to see the level")
 
     def stop_listening(self):
         self.monitor.stop()
-        self.listen_button.setText("Escuchar")
+        self.listen_button.setText("Test microphone")
         self.device_combo.setEnabled(True)
         self.refresh_button.setEnabled(True)
         self.level_bar.setValue(0)
-        self.set_status("Micrófono detenido")
+        self.set_status("Microphone stopped")
 
     def shutdown(self):
         """Se llama al cerrar la aplicación para soltar el micrófono."""
@@ -174,4 +149,6 @@ class MicrophoneWidget(QWidget):
 
     def set_status(self, text, error=False):
         self.status_label.setText(text)
-        self.status_label.setStyleSheet("color: #C0392B;" if error else "")
+        self.status_label.setProperty("error", bool(error))
+        self.status_label.style().unpolish(self.status_label)
+        self.status_label.style().polish(self.status_label)

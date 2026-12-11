@@ -1,15 +1,17 @@
 import threading
 
-from PySide6.QtCore import QThread, QTimer, Signal
+from PySide6.QtCore import QThread, QTimer, Qt, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
+    QHBoxLayout,
     QLabel,
     QPushButton,
     QVBoxLayout,
     QWidget,
 )
 
+from interface import icons, theme
 from core.command_processor import choice_grammar, choice_open
 from core.global_hotkey import GlobalHotkey
 from core.sounds import play
@@ -24,32 +26,13 @@ except ImportError:
     winsound = None
 
 WAKE_PHRASE = "hey jarvis"  # debe coincidir con el modelo de voice/wake_word.py
-WAKE_OFF_TEXT = "👂 Activación por voz (apagada)"
-WAKE_ON_TEXT = f"🔴 Escuchando: «{WAKE_PHRASE}»"
+WAKE_OFF_TEXT = "Voice activation (off)"
+WAKE_ON_TEXT = f"●  Listening: «{WAKE_PHRASE}»"
 
 # Respuesta a las opciones numeradas sin repetir la frase de activación
 FOLLOW_UP_DELAY_MS = 4000    # tiempo para leer las opciones antes del pitido
 FOLLOW_UP_BEEP_GAP_MS = 500  # pausa tras el pitido, para que no entre en el micrófono
 FOLLOW_UP_SECONDS = 6.0      # cuánto se escucha la respuesta
-
-STYLE = """
-QPushButton#wakeButton {
-    background-color: #E4DDCB;
-    color: #12263A;
-    border: none;
-    border-radius: 6px;
-    padding: 8px;
-    font-size: 13px;
-}
-QPushButton#wakeButton:hover { background-color: #D6CDB6; }
-QPushButton#wakeButton:checked {
-    background-color: #C0392B;
-    color: #FAF6EC;
-    font-weight: bold;
-}
-QPushButton#wakeButton:disabled { color: #9A9484; }
-"""
-
 
 def play_wake_sound():
     """Pitido corto que avisa que Hey Cam oyó la frase de activación."""
@@ -142,7 +125,6 @@ class WakeWorker(QThread):
 class VoiceWidget(QWidget):
     def __init__(self, microphone_widget, timer_widget):
         super().__init__()
-        self.setStyleSheet(STYLE)
         self.microphone_widget = microphone_widget
         self.timer_widget = timer_widget
 
@@ -161,26 +143,34 @@ class VoiceWidget(QWidget):
         self.wake_enabled = False  # apagada por defecto, a propósito
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(16, 0, 16, 8)
-        layout.setSpacing(6)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(10)
 
-        self.talk_button = QPushButton("🎤 Cargando voz...")
-        self.talk_button.setObjectName("primaryButton")
+        buttons = QHBoxLayout()
+        buttons.setSpacing(12)
+        layout.addLayout(buttons)
+
+        self.talk_button = QPushButton("Loading voice...")
+        self.talk_button.setObjectName("lbPrimary")
+        self.talk_button.setCursor(Qt.PointingHandCursor)
+        self.talk_button.setIcon(icons.icon("mic", theme.CREAM, 20))
         self.talk_button.setEnabled(False)
         self.talk_button.clicked.connect(self.start_listening)
-        layout.addWidget(self.talk_button)
+        buttons.addWidget(self.talk_button, 1)
 
         self.wake_button = QPushButton(WAKE_OFF_TEXT)
         self.wake_button.setObjectName("wakeButton")
+        self.wake_button.setCursor(Qt.PointingHandCursor)
         self.wake_button.setCheckable(True)
         self.wake_button.setEnabled(False)
         self.wake_button.setToolTip(
-            "Mantiene el micrófono abierto para oír la frase de activación"
+            "Keeps the microphone open to hear the activation phrase"
         )
         self.wake_button.clicked.connect(self.on_wake_clicked)
-        layout.addWidget(self.wake_button)
+        buttons.addWidget(self.wake_button, 1)
 
-        self.status_label = QLabel("Cargando el modelo de voz...")
+        self.status_label = QLabel("Loading the voice model...")
+        self.status_label.setObjectName("voiceStatus")
         self.status_label.setWordWrap(True)
         layout.addWidget(self.status_label)
 
@@ -202,22 +192,22 @@ class VoiceWidget(QWidget):
 
     def on_model_loaded(self, recognizer):
         self.recognizer = recognizer
-        self.talk_button.setText("🎤 Hablar (F8)")
+        self.talk_button.setText("Speak (F8)")
         self.talk_button.setEnabled(True)
         self.wake_button.setEnabled(True)
         if self.hotkey_ready:
             self.set_status(
-                "Listo. Pulsa F8 (en cualquier ventana) o el botón y di un comando."
+                "Ready. Press F8 (in any window) or the button and say a command."
             )
         else:
             self.set_status(
-                "Listo. F8 global no disponible (otra aplicación lo usa): "
-                "pulsa F8 con esta ventana activa, o el botón.",
+                "Ready. Global F8 is not available (another app uses it): "
+                "press F8 with this window active, or the button.",
                 error=True,
             )
 
     def on_model_failed(self, message):
-        self.talk_button.setText("🎤 Voz no disponible")
+        self.talk_button.setText("Voice not available")
         self.set_status(message, error=True)
 
     # ---------- activación por voz ----------
@@ -226,17 +216,17 @@ class VoiceWidget(QWidget):
         if checked:
             self.enable_wake()
         else:
-            self._wake_off("Activación por voz apagada.")
+            self._wake_off("Voice activation is off.")
 
     def enable_wake(self):
         if self.recognizer is None:
             self._wake_off(
-                "Espera a que termine de cargar el modelo de voz.", error=True
+                "Wait for the voice model to finish loading.", error=True
             )
             return
         if self._current_device_index() is None:
             self._wake_off(
-                "No hay un micrófono disponible. Revisa el panel del micrófono.",
+                "No microphone available. Check the microphone settings.",
                 error=True,
             )
             return
@@ -244,8 +234,8 @@ class VoiceWidget(QWidget):
         if self.wake_detector is None:
             # Primera vez: se carga el detector en segundo plano
             self.wake_button.setEnabled(False)
-            self.wake_button.setText("⏳ Cargando activación...")
-            self.set_status("Cargando la activación por voz...")
+            self.wake_button.setText("Loading activation...")
+            self.set_status("Loading voice activation...")
             self.wake_loader = WakeLoader()
             self.wake_loader.loaded.connect(self.on_wake_loaded)
             self.wake_loader.failed.connect(self.on_wake_load_failed)
@@ -271,8 +261,8 @@ class VoiceWidget(QWidget):
         self._lock_microphone_panel(True)
         self.wake_button.setText(WAKE_ON_TEXT)
         self.set_status(
-            f"Activación encendida. Di «{WAKE_PHRASE}», espera el pitido "
-            "y di un comando."
+            f"Activation is on. Say “{WAKE_PHRASE}”, wait for the beep "
+            "and say a command."
         )
         self._start_wake_worker()
 
@@ -281,7 +271,7 @@ class VoiceWidget(QWidget):
             return
         index = self._current_device_index()
         if index is None:
-            self._wake_off("No hay un micrófono disponible.", error=True)
+            self._wake_off("No microphone available.", error=True)
             return
 
         if self.wake_worker is not None:
@@ -339,7 +329,7 @@ class VoiceWidget(QWidget):
         index = self._current_device_index()
         if index is None:
             self.set_status(
-                "No hay un micrófono disponible. Revisa el panel del micrófono.",
+                "No microphone available. Check the microphone settings.",
                 error=True,
             )
             return
@@ -355,11 +345,11 @@ class VoiceWidget(QWidget):
         self._busy = True
         self._listening_follow_up = follow_up
         self.talk_button.setEnabled(False)
-        self.talk_button.setText("🎤 Escuchando...")
+        self.talk_button.setText("Listening...")
         self.set_status(
-            "Di «option one», «option two»… o «cancel options»."
+            "Say “option one”, “option two”… or “cancel options”."
             if follow_up
-            else "Di un comando..."
+            else "Say a command..."
         )
 
         if follow_up:
@@ -380,17 +370,17 @@ class VoiceWidget(QWidget):
         if command is None:
             if self._listening_follow_up:
                 # Nadie eligió: la tarjeta se cierra sola, sin molestar con un error
-                self.set_status("No oí una opción: la tarjeta se cierra sola.")
+                self.set_status("No option heard: the card closes by itself.")
                 return
             if text:
                 play("error", sound_on)  # oyó algo, pero no era un comando válido
             if text and text != "[unk]":
                 self.set_status(
-                    f'No entendí un comando (oí: "{text}"). Intenta de nuevo.',
+                    f'I did not understand a command (heard: "{text}"). Try again.',
                     error=True,
                 )
             else:
-                self.set_status("No oí un comando. Intenta de nuevo.", error=True)
+                self.set_status("No command heard. Try again.", error=True)
             return
 
         play("ok", sound_on)  # entendió el comando
@@ -399,7 +389,7 @@ class VoiceWidget(QWidget):
         if message:
             self.set_status(f'✓ "{text}" → {message}')
         else:
-            self.set_status(f'Comando "{text}" todavía no disponible.', error=True)
+            self.set_status(f'Command "{text}" is not available yet.', error=True)
         self._maybe_follow_up()
 
     def on_listen_failed(self, message):
@@ -430,7 +420,7 @@ class VoiceWidget(QWidget):
     def on_worker_finished(self):
         self._busy = False
         self._listening_follow_up = False
-        self.talk_button.setText("🎤 Hablar (F8)")
+        self.talk_button.setText("Speak (F8)")
         self.talk_button.setEnabled(True)
         self._start_wake_worker()  # no hace nada si la activación está apagada
 
@@ -448,8 +438,6 @@ class VoiceWidget(QWidget):
 
     def set_status(self, text, error=False):
         self.status_label.setText(text)
-        self.status_label.setStyleSheet(
-            "color: #C0392B; font-size: 12px;"
-            if error
-            else "color: #12263A; font-size: 12px;"
-        )
+        self.status_label.setProperty("error", bool(error))
+        self.status_label.style().unpolish(self.status_label)
+        self.status_label.style().polish(self.status_label)
