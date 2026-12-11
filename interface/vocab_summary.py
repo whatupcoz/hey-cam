@@ -25,7 +25,6 @@ from PySide6.QtGui import (
     QTextDocument,
 )
 from PySide6.QtWidgets import (
-    QCheckBox,
     QComboBox,
     QFileDialog,
     QHBoxLayout,
@@ -37,6 +36,8 @@ from PySide6.QtWidgets import (
 )
 
 from core import vocab_export as ve
+from interface import icons, theme
+from interface.dark_widgets import CheckBox
 
 log = logging.getLogger(__name__)
 
@@ -88,20 +89,22 @@ class VocabularySummary(QWidget):
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(8)
+        layout.setSpacing(10)
 
         hint = QLabel(
-            "Al terminar la clase se crea un PDF con las palabras, definiciones "
-            "y ejemplos de hoy, para pasarlos a Q10. «Enviar por correo» abre un "
-            "correo nuevo en tu navegador con la lista escrita; adjunta el PDF "
-            "arrastrándolo desde la carpeta que se abre."
+            "At the end of class a PDF is created with today's words, "
+            "definitions and examples, ready for Q10. “Send by email” opens a "
+            "new email in your browser with the list already written; attach "
+            "the PDF by dragging it from the folder that opens."
         )
+        hint.setObjectName("info")
         hint.setWordWrap(True)
         layout.addWidget(hint)
 
         row = QHBoxLayout()
+        row.setSpacing(10)
         self.email_edit = QLineEdit(settings.get("summary_email"))
-        self.email_edit.setPlaceholderText("Correo donde quieres recibirlo")
+        self.email_edit.setPlaceholderText("Email where you want to receive it")
         self.email_edit.editingFinished.connect(self._save_email)
         row.addWidget(self.email_edit, 3)
         self.provider_combo = QComboBox()
@@ -113,48 +116,60 @@ class VocabularySummary(QWidget):
         row.addWidget(self.provider_combo, 2)
         layout.addLayout(row)
 
-        self.auto_check = QCheckBox("Crear el PDF solo al terminar la clase")
+        self.auto_check = CheckBox("Create the PDF automatically at the end of class")
         self.auto_check.setChecked(bool(settings.get("summary_auto")))
         self.auto_check.toggled.connect(self._save_auto)
         layout.addWidget(self.auto_check)
 
-        self.images_check = QCheckBox(
-            "Incluir las imágenes de las palabras en el PDF (pesa más)"
-        )
+        self.images_check = CheckBox("Include word images in the PDF (larger file)")
         self.images_check.setChecked(bool(settings.get("summary_images")))
         self.images_check.toggled.connect(self._save_images)
         layout.addWidget(self.images_check)
 
+        folder_row = QHBoxLayout()
+        folder_row.setSpacing(10)
+        title = QLabel("Save location")
+        title.setObjectName("section")
+        folder_row.addWidget(title)
         self.folder_label = QLabel("")
+        self.folder_label.setObjectName("chip")
         self.folder_label.setWordWrap(True)
-        layout.addWidget(self.folder_label)
+        self.folder_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        folder_row.addWidget(self.folder_label, 1)
+        layout.addLayout(folder_row)
         self._show_folder()
 
         buttons = QHBoxLayout()
-        for text, handler in (
-            ("Crear PDF ahora", self.create_now),
-            ("Enviar por correo", self.send_email),
-            ("Abrir carpeta", self.open_folder),
-            ("Cambiar carpeta...", self.choose_folder),
+        buttons.setSpacing(8)
+        for text, icon_name, handler, primary in (
+            ("Generate PDF", "file-text", self.create_now, True),
+            ("Send by email", "mail", self.send_email, False),
+            ("Open folder", "folder", self.open_folder, False),
+            ("Change folder...", "folder", self.choose_folder, False),
         ):
             button = QPushButton(text)
+            button.setObjectName("lbPrimary" if primary else "lbSecondary")
+            button.setCursor(Qt.PointingHandCursor)
+            button.setIcon(icons.icon(icon_name, theme.CREAM, 16))
             button.clicked.connect(lambda checked=False, h=handler: h())
             buttons.addWidget(button)
         buttons.addStretch()
         layout.addLayout(buttons)
 
-        # El resultado se ve aqui mismo, junto a los botones (el aviso general
-        # del panel queda arriba, fuera de la vista)
+        # El resultado se ve aqui mismo, junto a los botones
         self.status_label = QLabel("")
+        self.status_label.setObjectName("message")
         self.status_label.setWordWrap(True)
         self.status_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.status_label.hide()
         layout.addWidget(self.status_label)
 
     def _say(self, text, error=False):
         self.status_label.setText(text)
-        self.status_label.setStyleSheet(
-            "color: #7A3E00; font-weight: bold;" if error else "font-weight: bold;"
-        )
+        self.status_label.setProperty("error", bool(error))
+        self.status_label.style().unpolish(self.status_label)
+        self.status_label.style().polish(self.status_label)
+        self.status_label.show()
         self._forward(text, error)
 
     # ---------- ajustes ----------
@@ -163,7 +178,7 @@ class VocabularySummary(QWidget):
         text = self.email_edit.text().strip()
         email = ve.clean_email(text)
         if text and not email:
-            self._say("⚠ Ese correo no parece válido.", error=True)
+            self._say("⚠ That email does not look valid.", error=True)
             return
         self._settings.set("summary_email", email)
         self._settings.save()
@@ -185,19 +200,19 @@ class VocabularySummary(QWidget):
         return Path(saved) if saved else ve.default_folder()
 
     def _show_folder(self):
-        self.folder_label.setText(f"Carpeta: {self.folder()}")
+        self.folder_label.setText(str(self.folder()))
 
     def choose_folder(self):
         chosen = QFileDialog.getExistingDirectory(
-            self, "Carpeta de los resúmenes", str(self.folder().parent)
+            self, "Summaries folder", str(self.folder().parent)
         )
         if not chosen:
             return
         self._settings.set("summary_folder", chosen)
         self._settings.save()
         self._show_folder()
-        self._say("Carpeta guardada. Si es una carpeta sincronizada (OneDrive, "
-                  "Google Drive), el PDF te aparece en tus otros equipos.")
+        self._say("Folder saved. If it is a synced folder (OneDrive, Google "
+                  "Drive), the PDF shows up on your other computers.")
 
     # ---------- crear ----------
 
@@ -206,7 +221,7 @@ class VocabularySummary(QWidget):
         hay palabras o algo falló (el motivo ya se dijo al docente)."""
         entries = list(self._get_entries())
         if not entries:
-            self._say("Todavía no hay palabras en la clase de hoy.")
+            self._say("There are no words in today's class yet.")
             return None
         moment = datetime.now()
         day = day or moment.date()
@@ -226,11 +241,11 @@ class VocabularySummary(QWidget):
                 raise OSError("el PDF quedó vacío")
         except Exception as error:   # un PDF que falla nunca debe tumbar la app
             log.exception("No se pudo crear el resumen de vocabulario")
-            self._say(f"⚠ No se pudo crear el PDF: {error}", error=True)
+            self._say(f"⚠ The PDF could not be created: {error}", error=True)
             return None
         self._last_pdf = pdf
-        extra = f", con {len(pictures)} imágenes" if pictures else ""
-        self._say(f"PDF guardado: {pdf.name} ({len(entries)} palabras{extra})")
+        extra = f", with {len(pictures)} images" if pictures else ""
+        self._say(f"PDF saved: {pdf.name} ({len(entries)} words{extra})")
         return pdf
 
     def create_now(self):
@@ -257,7 +272,7 @@ class VocabularySummary(QWidget):
     def send_email(self):
         to = ve.clean_email(self.email_edit.text())
         if not to:
-            self._say("Escribe primero el correo donde quieres recibirlo.", error=True)
+            self._say("Type the email where you want to receive it first.", error=True)
             return
         self._save_email()
         pdf = self.create()   # siempre con las palabras de ahora
@@ -271,5 +286,5 @@ class VocabularySummary(QWidget):
         )
         QDesktopServices.openUrl(QUrl(url))
         self.open_folder(select=pdf)
-        self._say("Correo abierto en el navegador. Arrastra el PDF desde la "
-                  "carpeta si quieres adjuntarlo.")
+        self._say("Email opened in the browser. Drag the PDF from the folder "
+                  "if you want to attach it.")

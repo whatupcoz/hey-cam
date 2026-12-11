@@ -350,10 +350,19 @@ class TeacherPanel(QWidget):
         column = QVBoxLayout(vocabulary_page)
         column.setContentsMargins(36, 32, 36, 32)
         column.setSpacing(12)
-        column.addWidget(self._heading("Vocabulary Flow"))
+        column.addLayout(
+            self._page_header(
+                "book-open", "Vocabulary Flow",
+                "Manage vocabulary, practice options and your Q10 summary.",
+            )
+        )
         self.vocabulary_scroll = QScrollArea()
         self.vocabulary_scroll.setWidgetResizable(True)
         self.vocabulary_scroll.setFrameShape(QFrame.NoFrame)
+        self.vocabulary_scroll.setStyleSheet(
+            "QScrollArea { background: transparent; border: none; }"
+            "QScrollArea > QWidget > QWidget { background: transparent; }"
+        )
         column.addWidget(self.vocabulary_scroll, 1)
         self._page_index["vocabulary"] = self.pages.addWidget(vocabulary_page)
 
@@ -380,12 +389,21 @@ class TeacherPanel(QWidget):
         # Rewards: los premios del Reward time (solo para el profesor)
         rewards_page = QWidget()
         column = QVBoxLayout(rewards_page)
-        column.setContentsMargins(36, 32, 36, 32)
+        column.setContentsMargins(36, 24, 36, 20)
         column.setSpacing(12)
-        column.addWidget(self._heading("Rewards"))
+        column.addLayout(
+            self._page_header(
+                "gift", "Rewards",
+                "Manage your reward options and choose the next class reward.",
+            )
+        )
         self.rewards_scroll = QScrollArea()
         self.rewards_scroll.setWidgetResizable(True)
         self.rewards_scroll.setFrameShape(QFrame.NoFrame)
+        self.rewards_scroll.setStyleSheet(
+            "QScrollArea { background: transparent; border: none; }"
+            "QScrollArea > QWidget > QWidget { background: transparent; }"
+        )
         column.addWidget(self.rewards_scroll, 1)
         self._page_index["rewards"] = self.pages.addWidget(rewards_page)
 
