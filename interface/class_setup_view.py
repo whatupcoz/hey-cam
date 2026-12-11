@@ -42,6 +42,7 @@ from core.plan_editor import (
     slack_minutes,
     total_text,
 )
+from core.course import MAX_REWARD_EVERY, TOTAL_LESSONS, lesson_text
 from core.tracker_store import TrackerError
 from interface import theme
 
@@ -130,6 +131,18 @@ class ClassSetupView(QWidget):
         self.title_label = _label("", "title")
         layout.addWidget(self.title_label)
 
+        # Numero de clase del curso: por defecto ya viene la que sigue
+        lesson_row = QHBoxLayout()
+        lesson_row.addWidget(_label("Clase del curso", "header"))
+        self.lesson_spin = QSpinBox()
+        self.lesson_spin.setRange(1, TOTAL_LESSONS)
+        self.lesson_spin.valueChanged.connect(self._on_lesson)
+        lesson_row.addWidget(self.lesson_spin)
+        self.lesson_label = _label("", "hint")
+        lesson_row.addWidget(self.lesson_label)
+        lesson_row.addStretch()
+        layout.addLayout(lesson_row)
+
         layout.addWidget(_label("1. Asistencia de hoy", "section"))
         # Una linea de resumen; la lista completa solo se ve con "Cambiar"
         summary_row = QHBoxLayout()
@@ -203,6 +216,15 @@ class ClassSetupView(QWidget):
         plan_buttons.addWidget(restore_button)
         plan_buttons.addStretch()
         extras.addLayout(plan_buttons)
+        every_row = QHBoxLayout()
+        every_row.addWidget(_label("Reward time cada"))
+        self.every_spin = QSpinBox()
+        self.every_spin.setRange(1, MAX_REWARD_EVERY)
+        self.every_spin.valueChanged.connect(self._on_every)
+        every_row.addWidget(self.every_spin)
+        every_row.addWidget(_label("clases"))
+        every_row.addStretch()
+        extras.addLayout(every_row)
         self.adjust_extras.hide()
         layout.addWidget(self.adjust_extras)
         layout.addStretch(1)
@@ -238,11 +260,49 @@ class ClassSetupView(QWidget):
             f"{name}  ·  hoy {today}" if name else f"Preparar la clase  ·  hoy {today}"
         )
         self.status_label.setText("")
+        self._load_course()
         self._attendance_open = False
         self._adjusting = False
         self._rebuild_attendance()
         self._rebuild_rows()
         self._refresh_summary()
+
+    # ---------- numero de clase del curso ----------
+
+    def _load_course(self):
+        """Pone el numero de clase y el 'cada cuantas' que hay guardados."""
+        lesson, every = 1, self.every_spin.value()
+        try:
+            if self.class_id is not None:
+                lesson = self.store.lesson(self.class_id)
+            every = self.store.reward_every()
+        except TrackerError as error:
+            self._say(f"⚠ {error}")
+        for spin, value in ((self.lesson_spin, lesson), (self.every_spin, every)):
+            spin.blockSignals(True)   # cargar no es cambiar: no se vuelve a guardar
+            spin.setValue(value)
+            spin.blockSignals(False)
+        self._update_lesson_label()
+
+    def _update_lesson_label(self):
+        self.lesson_label.setText(
+            lesson_text(self.lesson_spin.value(), self.every_spin.value())
+        )
+
+    def _on_lesson(self, value):
+        try:
+            if self.class_id is not None:
+                self.store.set_lesson(self.class_id, value)
+        except TrackerError as error:
+            self._say(f"⚠ {error}")
+        self._update_lesson_label()
+
+    def _on_every(self, value):
+        try:
+            self.store.set_reward_every(value)
+        except TrackerError as error:
+            self._say(f"⚠ {error}")
+        self._update_lesson_label()
 
     def _clear_grid(self, grid):
         while grid.count():

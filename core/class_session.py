@@ -186,6 +186,12 @@ class ClassSession:
         if self._sync()[0] >= len(self.plan.stages):
             self.finish()
 
+    @property
+    def completed(self):
+        """True si la clase llego al final de su ultima etapa (por tiempo o
+        con Skip). Terminarla antes con "end class" no cuenta."""
+        return self.finished and self._pos[0] >= len(self.plan.stages)
+
     def finish(self):
         self._need_started()
         if self.finished:
@@ -273,6 +279,7 @@ class ClassSession:
             "plan": self.plan.to_dict(),
             "elapsed_seconds": self.elapsed_seconds,
             "finished": self.finished,
+            "completed": self.completed,
             "skipped": sorted(self._skipped),
             "events": [
                 {"elapsed": e.elapsed, "kind": e.kind, "stage": e.stage}

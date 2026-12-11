@@ -7,6 +7,7 @@ from core.command_processor import (
     CLASSFLOW_HELP_PATTERNS,
     COMMANDS,
     GROUP_HELP_PATTERNS,
+    REWARD_HELP_PATTERNS,
     TRACKER_HELP_PATTERNS,
     VOCABULARY_HELP_PATTERNS,
     MAX_VOCABULARY_WORDS,
@@ -94,7 +95,8 @@ class CommandHelpTests(unittest.TestCase):
             + len(TRACKER_HELP_PATTERNS)
             + len(GROUP_HELP_PATTERNS)
             + len(VOCABULARY_HELP_PATTERNS)
-            + len(CLASSFLOW_HELP_PATTERNS),
+            + len(CLASSFLOW_HELP_PATTERNS)
+            + len(REWARD_HELP_PATTERNS),
         )
 
     def test_groups_have_a_title_and_phrases(self):
