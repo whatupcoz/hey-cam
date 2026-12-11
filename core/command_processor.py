@@ -330,6 +330,43 @@ def set_classflow_stages(stage_names):
         _classflow_commands = classflow_commands(list(stage_names))
 
 
+# ---------- comandos del Reward time ----------
+
+# Siempre disponible: es la forma de empezar el Reward time por voz.
+REWARD_START = {"reward time": Command("reward.start")}
+
+# Solo mientras el Reward time esta en pantalla.
+REWARD_CONTROLS = {
+    "reveal the winner": Command("reward.draw"),
+    "pass prize": Command("reward.pass"),
+    "confirm prize": Command("reward.confirm"),
+    "close reward time": Command("reward.close"),
+}
+
+_reward_commands = {}
+
+
+def reward_commands(numbers):
+    """Frases del Reward time en marcha: sortear, pasar, confirmar, cerrar y
+    'remove student <numero>' por cada estudiante que puede ganar (se nombran
+    por numero, del 1 al 20, como en el seguimiento)."""
+    commands = dict(REWARD_CONTROLS)
+    for number in numbers:
+        if 1 <= number <= MAX_VOICE_NUMBER:
+            word = NUMBER_WORDS[number - 1]
+            commands[f"remove student {word}"] = Command(
+                "reward.remove", target=number
+            )
+    return commands
+
+
+def set_reward_students(numbers):
+    """Se llama al empezar el Reward time (con los numeros de quienes pueden
+    ganar) y con None cuando termina. Sin Reward time solo existe 'reward time'."""
+    global _reward_commands
+    _reward_commands = {} if numbers is None else reward_commands(list(numbers))
+
+
 # ---------- reconocimiento ----------
 
 
@@ -358,6 +395,12 @@ def parse_command(text):
     command = _classflow_commands.get(phrase)
     if command is not None:
         return command
+    command = REWARD_START.get(phrase)
+    if command is not None:
+        return command
+    command = _reward_commands.get(phrase)
+    if command is not None:
+        return command
     command = _tracker_commands.get(phrase)
     if command is not None:
         return command
@@ -375,6 +418,8 @@ def vosk_grammar():
         + list(CLASSFLOW_START)
         + list(_GROUP_COMMANDS)
         + list(_classflow_commands)
+        + list(REWARD_START)
+        + list(_reward_commands)
         + list(_tracker_commands)
         + list(_vocabulary_commands)
         + list(_choice_commands)
@@ -478,6 +523,18 @@ CLASSFLOW_HELP_PATTERNS = [
 ]
 
 
+# Frases del Reward time (se muestran como ejemplo)
+REWARD_HELP_PATTERNS = [
+    "reward time  (al final de la clase; solo si toca y ya elegiste el premio "
+    "en Rewards)",
+    "remove student four  (saca del sorteo a quien no quiere el premio)",
+    "reveal the winner  (sortea entre los que quedan)",
+    "pass prize  (el ganador no lo quiere: se sortea de nuevo, sin costo)",
+    "confirm prize  (entregado: se descuentan los tickets al ganador)",
+    "close reward time  (sin entregar; el premio queda para otra vez)",
+]
+
+
 def command_help():
     """Lista de (título, [textos]) para mostrar al profesor.
 
@@ -511,4 +568,5 @@ def command_help():
          list(VOCABULARY_HELP_PATTERNS))
     )
     groups.append(("Class Flow", list(CLASSFLOW_HELP_PATTERNS)))
+    groups.append(("Reward time", list(REWARD_HELP_PATTERNS)))
     return groups

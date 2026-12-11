@@ -30,6 +30,7 @@ TOOLS = (
     ("timer", "Timer", "timer", "page"),
     ("classflow", "Class Flow", "layers", "page"),
     ("leaderboard", "Leaderboard", "trophy", "page"),
+    ("rewards", "Rewards", "gift", "page"),
     ("grouping", "Smart Grouping", "users", "page"),
     ("vocabulary", "Vocabulary Flow", "book-open", "page"),
     ("display", "Display Settings", "eye", "page"),
@@ -180,6 +181,7 @@ class TeacherPanel(QWidget):
         self._grouping_hosted = False
         self._vocabulary_hosted = False
         self._leaderboard_hosted = False
+        self._rewards_hosted = False
         self._toggles = {}     # clave de Display Settings -> botón
         self.setObjectName("panel")
         self.setAttribute(Qt.WA_StyledBackground, True)
@@ -316,6 +318,18 @@ class TeacherPanel(QWidget):
         self.leaderboard_scroll.setFrameShape(QFrame.NoFrame)
         column.addWidget(self.leaderboard_scroll, 1)
         self._page_index["leaderboard"] = self.pages.addWidget(leaderboard_page)
+
+        # Rewards: los premios del Reward time (solo para el profesor)
+        rewards_page = QWidget()
+        column = QVBoxLayout(rewards_page)
+        column.setContentsMargins(36, 32, 36, 32)
+        column.setSpacing(12)
+        column.addWidget(self._heading("Rewards"))
+        self.rewards_scroll = QScrollArea()
+        self.rewards_scroll.setWidgetResizable(True)
+        self.rewards_scroll.setFrameShape(QFrame.NoFrame)
+        column.addWidget(self.rewards_scroll, 1)
+        self._page_index["rewards"] = self.pages.addWidget(rewards_page)
 
         # Class Flow: la clase en marcha, solo para el profesor
         self.class_page = ClassFlowPage()
@@ -548,6 +562,14 @@ class TeacherPanel(QWidget):
         self.leaderboard_scroll.setWidget(widget)
         widget.show()
         self._leaderboard_hosted = True
+
+    def host_rewards(self, widget):
+        """Aloja la pagina de premios (una sola vez)."""
+        if self._rewards_hosted:
+            return
+        self.rewards_scroll.setWidget(widget)
+        widget.show()
+        self._rewards_hosted = True
 
     def host_vocabulary(self, widget):
         """Aloja el panel de vocabulario en su pagina (una sola vez)."""

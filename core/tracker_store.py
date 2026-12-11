@@ -4,7 +4,13 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
 
+from core.course import (
+    DEFAULT_REWARD_EVERY,
+    clamp_every,
+    clamp_lesson,
+)
 from core.grouping import LEVELS, NONE
+from core.rewards import Reward, RewardError, clean_name as clean_reward_name, clean_price
 from core.settings import default_settings_path
 
 KINDS = ("tickets", "freezes")
@@ -160,6 +166,13 @@ class TrackerStore:
                 group_index INTEGER NOT NULL,
                 student_id INTEGER NOT NULL REFERENCES students(id),
                 PRIMARY KEY (grouping_id, student_id)
+            );
+            CREATE TABLE IF NOT EXISTS rewards (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                price INTEGER NOT NULL,
+                image TEXT NOT NULL DEFAULT '',
+                position INTEGER NOT NULL DEFAULT 0
             );
             CREATE TABLE IF NOT EXISTS class_sessions (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -356,6 +369,34 @@ class TrackerStore:
             current + applied, cursor.lastrowid,
         )
 
+    def spend_tickets(self, class_id, number, amount):
+        """Cobra el precio de un premio: resta 'amount' tickets al estudiante.
+
+        A diferencia de give(), no tiene el tope de 10 (un premio puede costar
+        mas) y NO resta a medias: si no le alcanzan los tickets, no cobra nada.
+        Queda como un evento mas, asi que 'undo' lo puede deshacer.
+        """
+        if not isinstance(amount, int) or isinstance(amount, bool) or amount < 1:
+            raise TrackerError("El precio debe ser de al menos 1 ticket.")
+        period = self._class(class_id).period
+        student = self._student(class_id, number)
+        current = self._total(student["id"], period, "tickets")
+        if current < amount:
+            raise TrackerError(
+                f"{student['name']} tiene {current} tickets y el premio cuesta {amount}."
+            )
+        with self._db:
+            cursor = self._db.execute(
+                "INSERT INTO events "
+                "(class_id, student_id, period, kind, delta, created_at) "
+                "VALUES (?, ?, ?, 'tickets', ?, ?)",
+                (class_id, student["id"], period, -amount, _now()),
+            )
+        return ActionResult(
+            number, student["name"], "tickets", -amount, -amount,
+            current - amount, cursor.lastrowid,
+        )
+
     def _latest(self, class_id):
         period = self._class(class_id).period
         row = self._db.execute(
@@ -543,6 +584,148 @@ class TrackerStore:
             return json.loads(row["value"])
         except ValueError:
             return None
+
+    # ---------- numero de clase del curso ----------
+
+    def _meta_int(self, key, default):
+        row = self._db.execute(
+            "SELECT value FROM meta WHERE key = ?", (key,)
+        ).fetchone()
+        if row is None:
+            return default
+        try:
+            return int(row["value"])
+        except ValueError:
+            return default
+
+    def _set_meta(self, key, value):
+        with self._db:
+            self._db.execute(
+                "INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
+                (key, str(value)),
+            )
+
+    def lesson(self, class_id):
+        """El numero de clase del curso (1 a 18) en el que va el grupo."""
+        self._class(class_id)
+        return clamp_lesson(self._meta_int(f"lesson_{class_id}", 1))
+
+    def set_lesson(self, class_id, number):
+        self._class(class_id)
+        self._set_meta(f"lesson_{class_id}", clamp_lesson(number))
+
+    def set_taught(self, class_id, lesson):
+        """Anota que hoy se dio esta clase del curso (al empezar Class Flow)."""
+        self._class(class_id)
+        self._set_meta(f"taught_{class_id}", f"{clamp_lesson(lesson)}|{_today()}")
+
+    def reward_lesson(self, class_id):
+        """La clase del curso para saber si toca Reward time: la que se dio
+        hoy (al terminar la clase el selector ya subio a la siguiente); si hoy
+        no se dio ninguna, la que marca el selector."""
+        self._class(class_id)
+        row = self._db.execute(
+            "SELECT value FROM meta WHERE key = ?", (f"taught_{class_id}",)
+        ).fetchone()
+        if row is not None:
+            number, _, day = row["value"].partition("|")
+            if day == _today():
+                return clamp_lesson(number)
+        return self.lesson(class_id)
+
+    def reward_every(self):
+        """Cada cuantas clases hay Reward time (vale para todos los grupos)."""
+        return clamp_every(self._meta_int("reward_every", DEFAULT_REWARD_EVERY))
+
+    def set_reward_every(self, every):
+        self._set_meta("reward_every", clamp_every(every))
+
+    # ---------- premios del Reward time ----------
+
+    def _reward_row(self, row):
+        return Reward(row["id"], row["name"], row["price"], row["image"])
+
+    def rewards(self):
+        """Todos los premios, en el orden en que se agregaron."""
+        rows = self._db.execute(
+            "SELECT id, name, price, image FROM rewards ORDER BY position, id"
+        ).fetchall()
+        return [self._reward_row(r) for r in rows]
+
+    def reward(self, reward_id):
+        row = self._db.execute(
+            "SELECT id, name, price, image FROM rewards WHERE id = ?", (reward_id,)
+        ).fetchone()
+        if row is None:
+            raise TrackerError("Ese premio no existe.")
+        return self._reward_row(row)
+
+    def add_reward(self, name, price, image=""):
+        name = clean_reward_name(name)
+        if not name:
+            raise TrackerError("El premio necesita un nombre.")
+        try:
+            price = clean_price(price)
+        except RewardError as error:
+            raise TrackerError(str(error)) from error
+        with self._db:
+            cursor = self._db.execute(
+                "INSERT INTO rewards (name, price, image, position) VALUES "
+                "(?, ?, ?, COALESCE((SELECT MAX(position) FROM rewards), 0) + 1)",
+                (name, price, image or ""),
+            )
+        return cursor.lastrowid
+
+    def update_reward(self, reward_id, name, price, image=None):
+        """Cambia un premio. Con image=None la imagen se queda como estaba."""
+        current = self.reward(reward_id)
+        name = clean_reward_name(name)
+        if not name:
+            raise TrackerError("El premio necesita un nombre.")
+        try:
+            price = clean_price(price)
+        except RewardError as error:
+            raise TrackerError(str(error)) from error
+        with self._db:
+            self._db.execute(
+                "UPDATE rewards SET name = ?, price = ?, image = ? WHERE id = ?",
+                (name, price, current.image if image is None else image, reward_id),
+            )
+
+    def delete_reward(self, reward_id):
+        """Borra el premio (y lo quita de 'siguiente premio' si lo era)."""
+        self.reward(reward_id)
+        with self._db:
+            self._db.execute("DELETE FROM rewards WHERE id = ?", (reward_id,))
+            self._db.execute(
+                "DELETE FROM meta WHERE key = 'next_reward' AND value = ?",
+                (str(reward_id),),
+            )
+
+    def next_reward_id(self):
+        """El premio elegido para el proximo Reward time, o None."""
+        row = self._db.execute(
+            "SELECT value FROM meta WHERE key = 'next_reward'"
+        ).fetchone()
+        if row is None:
+            return None
+        try:
+            chosen = int(row["value"])
+        except ValueError:
+            return None
+        exists = self._db.execute(
+            "SELECT 1 FROM rewards WHERE id = ?", (chosen,)
+        ).fetchone()
+        return chosen if exists else None
+
+    def set_next_reward(self, reward_id):
+        """Elige el premio del proximo Reward time (None = ninguno)."""
+        if reward_id is None:
+            with self._db:
+                self._db.execute("DELETE FROM meta WHERE key = 'next_reward'")
+            return
+        self.reward(reward_id)
+        self._set_meta("next_reward", reward_id)
 
     def save_class_session(self, class_id, record, day=None):
         """Guarda el registro de una clase dada (ClassSession.record())."""

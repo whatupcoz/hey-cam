@@ -17,6 +17,7 @@ from PySide6.QtCore import QTimer
 from core.class_flow_rows import build_rows, overall_fraction
 from core.class_flow_view import build_bar_view, preview_view
 from core.class_session import ClassSession, SessionError
+from core.course import next_lesson
 from core.command_processor import set_classflow_stages, spoken_stage_name
 from interface.class_flow_bar import ClassFlowBar
 from interface.class_setup_view import ClassSetupView
@@ -37,6 +38,7 @@ class ClassFlowController:
         self._get_store = get_store  # funcion() -> TrackerStore o None
         self._store = None           # la store con la que empezo la clase
         self._class_id = None
+        self.lesson = None   # numero de clase del curso en que empezo esta clase
         self._voice_widget = None
         self.session = None
         self.setup = None
@@ -93,6 +95,8 @@ class ClassFlowController:
         store = self._get_store()
         self._store = store
         self._class_id = store.active_class_id() if store is not None else None
+        self.lesson = self._read_lesson()
+        self._note_taught()
         self.session = ClassSession(plan)
         self.session.start()
         self._saved = False
@@ -101,6 +105,25 @@ class ClassFlowController:
         self._ensure_bar()
         self._timer.start()
         self._refresh()
+
+    def _read_lesson(self):
+        """El numero de clase del curso que eligio el docente (None si no hay)."""
+        if self._store is None or self._class_id is None:
+            return None
+        try:
+            return self._store.lesson(self._class_id)
+        except Exception:
+            log.exception("No se pudo leer el numero de clase")
+            return None
+
+    def _note_taught(self):
+        """Anota la clase del curso que se esta dando hoy (para Reward time)."""
+        if self.lesson is None:
+            return
+        try:
+            self._store.set_taught(self._class_id, self.lesson)
+        except Exception:
+            log.exception("No se pudo anotar la clase de hoy")
 
     def _ensure_bar(self):
         if self.bar is None:
@@ -274,10 +297,23 @@ class ClassFlowController:
         set_classflow_stages(None)  # sin clase en marcha, solo "start class"
         if self._store is None or self._class_id is None:
             return
+        record = session.record()
+        record["lesson"] = self.lesson
         try:
-            self._store.save_class_session(self._class_id, session.record())
+            self._store.save_class_session(self._class_id, record)
         except Exception:  # guardar nunca debe tumbar la app
             log.exception("No se pudo guardar la clase")
+        self._advance_lesson(session)
+
+    def _advance_lesson(self, session):
+        """Una clase completa (todo su cronometro) pasa el curso a la clase
+        siguiente. Si se corto antes, el numero se queda como estaba."""
+        if not session.completed or self.lesson is None:
+            return
+        try:
+            self._store.set_lesson(self._class_id, next_lesson(self.lesson))
+        except Exception:
+            log.exception("No se pudo pasar a la clase siguiente")
 
     def _hide_bar(self):
         self._timer.stop()

@@ -18,6 +18,8 @@ from interface.class_flow_bar import CORNER_RADIUS
 from interface.class_flow_controller import ClassFlowController
 from interface.microphone_widget import MicrophoneWidget
 from interface.pill_bar import PillBar
+from interface.reward_time_controller import RewardTimeController
+from interface.rewards_page import RewardsPage
 from interface.teacher_panel import TeacherPanel
 from interface.timer_widget import TimerWidget, format_time
 from interface.voice_widget import WAKE_PHRASE, VoiceWidget
@@ -47,6 +49,11 @@ class AppController(QWidget):
         self.vocabulary = VocabularyController(self, self.settings)
         self.classflow = ClassFlowController(self, lambda: self.tracker._ensure_store())
         self.help_card = HelpCard()
+        self.reward_time = RewardTimeController(
+            self, lambda: self.tracker._ensure_store()
+        )
+        self.reward_time.on_tickets_changed = self._refresh_leaderboard
+        self.rewards_page = None   # se crea al abrir Rewards por primera vez
 
         self.timer_widget = TimerWidget()
         self.timer_widget.finished.connect(self.on_timer_finished)
@@ -59,6 +66,7 @@ class AppController(QWidget):
         self.voice_widget.router.register("groups", self.tracker.handle_groups_command)
         self.voice_widget.router.register("vocabulary", self.handle_vocabulary_command)
         self.voice_widget.router.register("classflow", self.classflow.handle_command)
+        self.voice_widget.router.register("reward", self.reward_time.handle_command)
         self.voice_widget.router.register("display", self.handle_display_command)
         self.voice_widget.router.register("help", self.handle_help_command)
         self.vocabulary.attach_voice(self.voice_widget)
@@ -381,6 +389,25 @@ class AppController(QWidget):
             if panel is not None:
                 self.teacher_panel.host_vocabulary(panel)
                 panel.show_panel()
+        elif key == "rewards":
+            self._show_rewards()
+
+    def _refresh_leaderboard(self):
+        """Despues de cobrar un premio, el marcador muestra los tickets nuevos."""
+        window = self.tracker.window
+        if window is not None:
+            window.refresh()
+
+    def _show_rewards(self):
+        """La pagina Rewards se crea la primera vez que se abre."""
+        if self.rewards_page is None:
+            store = self.tracker._ensure_store()
+            if store is None:
+                return
+            self.rewards_page = RewardsPage(store)
+            self.teacher_panel.host_rewards(self.rewards_page)
+        else:
+            self.rewards_page.reload()
 
     def _on_classflow_action(self, name):
         """Botones de la página de Class Flow del panel."""
@@ -550,6 +577,7 @@ class AppController(QWidget):
         self.groups_help.close()
         self.badge.close()
         self.settings.set("tracker", self.tracker.state())
+        self.reward_time.close()
         self.classflow.close()
         self.tracker.close()
         self.vocabulary.close()
