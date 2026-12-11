@@ -10,6 +10,7 @@ from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import (
     QButtonGroup,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QPushButton,
@@ -30,11 +31,12 @@ TOOLS = (
     ("timer", "Timer", "timer", "page"),
     ("classflow", "Class Flow", "layers", "page"),
     ("leaderboard", "Leaderboard", "trophy", "page"),
-    ("rewards", "Rewards", "gift", "page"),
     ("grouping", "Smart Grouping", "users", "page"),
     ("vocabulary", "Vocabulary Flow", "book-open", "page"),
-    ("display", "Display Settings", "eye", "page"),
 )
+
+# Rewards no tiene su propio botón en la lista: va como subsección de Leaderboard
+SUB_TOOLS = (("leaderboard", "rewards", "Rewards", "gift"),)
 
 FOOTER = (
     ("settings", "Settings", "settings"),
@@ -61,6 +63,8 @@ DISPLAY_ROWS = (
 EXPANDED_W = 244
 COLLAPSED_W = 76
 ICON_PX = 22
+CHEVRON_PX = 18
+SUB_INDENT = 18
 START_SIZE = (940, 660)
 MIN_SIZE = (560, 380)
 TIMER_CARD_W = 480
@@ -71,7 +75,7 @@ STYLE = f"""
 #sidebar {{ background-color: rgba(0, 0, 0, 46); }}
 #brandTitle {{ color: {theme.CREAM}; font-size: 18px; font-weight: bold; }}
 #brandStatus {{ font-size: 13px; }}
-QPushButton#nav, QPushButton#footer, QPushButton#collapse {{
+QPushButton#nav, QPushButton#subnav, QPushButton#footer, QPushButton#collapse {{
     color: {theme.CREAM};
     text-align: left;
     padding: 11px 14px;
@@ -80,12 +84,25 @@ QPushButton#nav, QPushButton#footer, QPushButton#collapse {{
     font-size: 15px;
 }}
 QPushButton#footer {{ color: {theme.MUTED}; font-size: 14px; padding: 9px 14px; }}
-QPushButton#nav:hover, QPushButton#footer:hover, QPushButton#collapse:hover {{
+QPushButton#subnav {{ font-size: 14px; padding: 9px 14px; }}
+QPushButton#chevron {{
+    background-color: transparent;
+    border: none;
+    border-radius: 8px;
+    padding: 0px;
+}}
+QPushButton#chevron:hover {{ background-color: {theme.NAVY_HOVER}; }}
+QPushButton#nav:hover, QPushButton#subnav:hover, QPushButton#footer:hover,
+QPushButton#collapse:hover {{
     background-color: {theme.NAVY_HOVER};
 }}
-QPushButton#nav:checked {{ background-color: {theme.TEAL}; font-weight: bold; }}
+QPushButton#nav:checked, QPushButton#subnav:checked {{
+    background-color: {theme.TEAL};
+    font-weight: bold;
+}}
 QPushButton#collapse {{ padding: 8px; }}
-QPushButton#nav[collapsed="true"], QPushButton#footer[collapsed="true"] {{
+QPushButton#nav[collapsed="true"], QPushButton#subnav[collapsed="true"],
+QPushButton#footer[collapsed="true"] {{
     text-align: center;
     padding-left: 0px;
     padding-right: 0px;
@@ -95,6 +112,7 @@ QPushButton#footer:checked {{
     color: {theme.CREAM};
 }}
 #pageTitle {{ color: {theme.CREAM}; font-size: 28px; font-weight: bold; }}
+#sectionTitle {{ color: {theme.CREAM}; font-size: 20px; font-weight: bold; }}
 #pageText {{ color: {theme.MUTED}; font-size: 15px; }}
 #helpText {{ color: {theme.CREAM}; font-size: 14px; }}
 #rowTitle {{ color: {theme.CREAM}; font-size: 17px; font-weight: bold; }}
@@ -183,6 +201,9 @@ class TeacherPanel(QWidget):
         self._leaderboard_hosted = False
         self._rewards_hosted = False
         self._toggles = {}     # clave de Display Settings -> botón
+        self._open_groups = set()  # herramientas con su subsección desplegada
+        self._chevrons = {}    # clave de herramienta -> botón de la flecha
+        self._sub_rows = {}    # clave de subsección -> (fila, margen)
         self.setObjectName("panel")
         self.setAttribute(Qt.WA_StyledBackground, True)
         # Cerrar el panel nunca debe cerrar la aplicación
@@ -228,39 +249,6 @@ class TeacherPanel(QWidget):
         column.addWidget(self.timer_card, 0, Qt.AlignLeft | Qt.AlignTop)
         column.addStretch(1)
         self._page_index["timer"] = self.pages.addWidget(timer_page)
-
-        # Display Settings: qué ven los estudiantes en la pantalla proyectada
-        display_page = QWidget()
-        column = QVBoxLayout(display_page)
-        column.setContentsMargins(36, 32, 36, 32)
-        column.setSpacing(18)
-        column.addWidget(self._heading("Display Settings"))
-        intro = QLabel(
-            "Qué ven los estudiantes en la pantalla proyectada. Ocultar "
-            "algo no lo detiene: solo deja de proyectarse."
-        )
-        intro.setObjectName("pageText")
-        intro.setWordWrap(True)
-        column.addWidget(intro)
-        for key, title, text, locked in DISPLAY_ROWS:
-            column.addLayout(self._display_row(key, title, text, locked))
-        reset_row = QHBoxLayout()
-        reset_button = QPushButton("Restablecer posiciones")
-        reset_button.setObjectName("action")
-        reset_button.setCursor(Qt.PointingHandCursor)
-        reset_button.clicked.connect(self._on_reset_positions)
-        reset_row.addWidget(reset_button)
-        reset_row.addStretch(1)
-        column.addLayout(reset_row)
-        self.reset_note = QLabel(
-            "Devuelve la franja de tickets y el widget de vocabulario a su "
-            "sitio de siempre en la pantalla del aula."
-        )
-        self.reset_note.setObjectName("rowText")
-        self.reset_note.setWordWrap(True)
-        column.addWidget(self.reset_note)
-        column.addStretch(1)
-        self._page_index["display"] = self.pages.addWidget(display_page)
 
         # Help: los comandos de voz
         help_page = QWidget()
@@ -337,9 +325,17 @@ class TeacherPanel(QWidget):
         self.class_page.on_show_toggle = self._flip_class_flow_shown
         self._page_index["classflow"] = self.pages.addWidget(self.class_page)
 
-        # Settings: una tarjeta crema donde se alojan la voz y el micrófono
-        settings_page = QWidget()
-        column = QVBoxLayout(settings_page)
+        # Settings: la voz y el micrófono, la pantalla del aula y lo que ven los
+        # estudiantes. Es largo, por eso va dentro de un área con scroll
+        settings_page = QScrollArea()
+        settings_page.setWidgetResizable(True)
+        settings_page.setFrameShape(QFrame.NoFrame)
+        settings_page.setStyleSheet(
+            "QScrollArea { background: transparent; border: none; }"
+            "QScrollArea > QWidget > QWidget { background: transparent; }"
+        )
+        settings_body = QWidget()
+        column = QVBoxLayout(settings_body)
         column.setContentsMargins(36, 32, 36, 32)
         column.setSpacing(16)
         column.addWidget(self._heading("Settings"))
@@ -359,7 +355,38 @@ class TeacherPanel(QWidget):
         screen_row.addWidget(screen_button)
         self.settings_card_layout.addLayout(screen_row)
         column.addWidget(self.settings_card, 0, Qt.AlignLeft | Qt.AlignTop)
+
+        # Display Settings: qué ven los estudiantes en la pantalla proyectada
+        column.addSpacing(12)
+        section = QLabel("Display Settings")
+        section.setObjectName("sectionTitle")
+        column.addWidget(section)
+        intro = QLabel(
+            "Qué ven los estudiantes en la pantalla proyectada. Ocultar "
+            "algo no lo detiene: solo deja de proyectarse."
+        )
+        intro.setObjectName("pageText")
+        intro.setWordWrap(True)
+        column.addWidget(intro)
+        for key, title, text, locked in DISPLAY_ROWS:
+            column.addLayout(self._display_row(key, title, text, locked))
+        reset_row = QHBoxLayout()
+        reset_button = QPushButton("Restablecer posiciones")
+        reset_button.setObjectName("action")
+        reset_button.setCursor(Qt.PointingHandCursor)
+        reset_button.clicked.connect(self._on_reset_positions)
+        reset_row.addWidget(reset_button)
+        reset_row.addStretch(1)
+        column.addLayout(reset_row)
+        self.reset_note = QLabel(
+            "Devuelve la franja de tickets y el widget de vocabulario a su "
+            "sitio de siempre en la pantalla del aula."
+        )
+        self.reset_note.setObjectName("rowText")
+        self.reset_note.setWordWrap(True)
+        column.addWidget(self.reset_note)
         column.addStretch(1)
+        settings_page.setWidget(settings_body)
         self._page_index["settings"] = self.pages.addWidget(settings_page)
 
     def _display_row(self, key, title, text, locked):
@@ -468,7 +495,13 @@ class TeacherPanel(QWidget):
                     lambda checked=False, k=key: self._open(k)
                 )
             self._nav[key] = button
-            column.addWidget(button)
+            subs = [sub for sub in SUB_TOOLS if sub[0] == key]
+            if subs:
+                column.addWidget(self._with_chevron(key, button))
+            else:
+                column.addWidget(button)
+            for parent, sub_key, sub_label, sub_icon in subs:
+                column.addWidget(self._sub_row(parent, sub_key, sub_label, sub_icon))
         self._group.idClicked.connect(self.pages.setCurrentIndex)
         self._group.idClicked.connect(self._on_page_chosen)
 
@@ -489,6 +522,60 @@ class TeacherPanel(QWidget):
                 )
             column.addWidget(button)
         return sidebar
+
+    def _with_chevron(self, key, button):
+        """El botón de una herramienta con una flecha encima, a la derecha, que
+        despliega o recoge su subsección."""
+        holder = QWidget()
+        grid = QGridLayout(holder)
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.addWidget(button, 0, 0)
+        arrow = QPushButton()
+        arrow.setObjectName("chevron")
+        arrow.setFixedSize(32, 32)
+        arrow.setCursor(Qt.PointingHandCursor)
+        arrow.setFocusPolicy(Qt.NoFocus)
+        arrow.clicked.connect(lambda checked=False, k=key: self._toggle_group(k))
+        grid.addWidget(arrow, 0, 0, Qt.AlignRight | Qt.AlignVCenter)
+        grid.setColumnMinimumWidth(0, 0)
+        self._chevrons[key] = arrow
+        self._refresh_chevron(key)
+        return holder
+
+    def _sub_row(self, parent, key, label, icon_name):
+        """El botón de una subsección, un poco hacia la derecha. Empieza oculto."""
+        row = QWidget()
+        layout = QHBoxLayout(row)
+        layout.setContentsMargins(SUB_INDENT, 0, 0, 0)
+        layout.setSpacing(0)
+        button = self._button("subnav", label, icon_name)
+        button.setCheckable(True)
+        self._group.addButton(button, self._page_index[key])
+        self._nav[key] = button
+        layout.addWidget(button)
+        row.setVisible(False)
+        self._sub_rows[key] = (parent, row, layout)
+        return row
+
+    def _refresh_chevron(self, key):
+        arrow = self._chevrons[key]
+        name = "chevron-down" if key in self._open_groups else "chevron-right"
+        arrow.setIcon(icons.icon(name, theme.CREAM, CHEVRON_PX))
+        arrow.setIconSize(QSize(CHEVRON_PX, CHEVRON_PX))
+        arrow.setToolTip("Hide" if key in self._open_groups else "Show more")
+
+    def _toggle_group(self, key, open_=None):
+        """Despliega o recoge las subsecciones de una herramienta."""
+        if open_ is None:
+            open_ = key not in self._open_groups
+        if open_:
+            self._open_groups.add(key)
+        else:
+            self._open_groups.discard(key)
+        for _sub, (parent, row, _layout) in self._sub_rows.items():
+            if parent == key:
+                row.setVisible(open_)
+        self._refresh_chevron(key)
 
     def _button(self, object_name, label, icon_name):
         button = QPushButton(label)
@@ -526,8 +613,16 @@ class TeacherPanel(QWidget):
         if shown is not None:
             self.class_page.set_shown(shown.isChecked())
 
+    def _reveal(self, key):
+        """Si se va a una subsección, su herramienta se despliega para verla."""
+        entry = self._sub_rows.get(key)
+        if entry is not None and not self._collapsed:
+            self._toggle_group(entry[0], True)
+
     def _on_page_chosen(self, index):
         key = next((k for k, i in self._page_index.items() if i == index), None)
+        if key is not None:
+            self._reveal(key)
         if key is not None and self.on_page_shown is not None:
             self.on_page_shown(key)
 
@@ -536,6 +631,7 @@ class TeacherPanel(QWidget):
         index = self._page_index.get(key)
         if index is None:
             return
+        self._reveal(key)
         button = self._nav.get(key)
         if button is not None:
             button.setChecked(True)
@@ -662,6 +758,10 @@ class TeacherPanel(QWidget):
             self.collapse_button,
             Qt.AlignHCenter if self._collapsed else Qt.AlignRight,
         )
+        for arrow in self._chevrons.values():
+            arrow.setVisible(not self._collapsed)  # sin espacio para la flecha
+        for _key, (_parent, row, layout) in self._sub_rows.items():
+            layout.setContentsMargins(0 if self._collapsed else SUB_INDENT, 0, 0, 0)
         for button, label in self._labels.items():
             button.setText("" if self._collapsed else label)
             button.setProperty("collapsed", self._collapsed)

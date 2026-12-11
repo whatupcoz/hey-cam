@@ -13,6 +13,7 @@ ICON_NAMES = (
     "layers",
     "eye",
     "chevron-right",
+    "chevron-down",
     "circle-question-mark",
     "minimize-2",
     "panel-left-close",
