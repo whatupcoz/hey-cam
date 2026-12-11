@@ -48,8 +48,8 @@ TOPICS = {
             "hide or show the bar"),
     )),
     "leaderboard": Topic("leaderboard", "Leaderboard help", (
-        Row(("give three tickets to number seven",),
-            ("give three tickets to number seven",),
+        Row(("three tickets to number seven",),
+            ("three tickets to number seven", "give three tickets to number seven"),
             "1 to 10 tickets, students 1 to 20"),
         Row(("freeze number seven", "unfreeze number seven"),
             ("freeze number seven", "unfreeze number seven"),

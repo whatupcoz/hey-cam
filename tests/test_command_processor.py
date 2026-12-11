@@ -239,6 +239,22 @@ class TrackerCommandTests(unittest.TestCase):
         self.assertIsNone(parse_command("give one tickets to number one"))
         self.assertIsNone(parse_command("give three ticket to number one"))
 
+    def test_tickets_can_be_said_without_give(self):
+        set_tracker_students([1, 7])
+        self.assertEqual(
+            parse_command("three tickets to number seven"),
+            Command("tracker.tickets", 3, 7),
+        )
+        self.assertEqual(
+            parse_command("one ticket to number one"),
+            Command("tracker.tickets", 1, 1),
+        )
+        self.assertEqual(
+            parse_command("give three tickets to number seven"),
+            Command("tracker.tickets", 3, 7),
+        )
+        self.assertIsNone(parse_command("one tickets to number one"))
+
     def test_freeze_unfreeze_and_undo(self):
         set_tracker_students([2])
         self.assertEqual(
@@ -255,9 +271,11 @@ class TrackerCommandTests(unittest.TestCase):
         grammar = vosk_grammar()
         self.assertEqual(len(grammar), len(set(grammar)))
         self.assertIn("give ten tickets to number eighteen", grammar)
-        # 18 estudiantes: 10 cantidades + freeze + unfreeze cada uno, más
+        self.assertIn("ten tickets to number eighteen", grammar)
+        # 18 estudiantes: 10 cantidades en dos formas ("three tickets to..." y
+        # "give three tickets to...") + freeze + unfreeze cada uno, más
         # "undo" (las frases de grupos ya estaban en la base)
-        self.assertEqual(len(grammar), base + 18 * 12 + 1)
+        self.assertEqual(len(grammar), base + 18 * 22 + 1)
 
     def test_team_view_commands_exist_for_every_color(self):
         set_tracker_students([1])

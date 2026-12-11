@@ -161,13 +161,14 @@ def build_categories(wake_phrase):
             Section(
                 "Tickets and freezes",
                 (
-                    "give three tickets to number seven",
+                    "three tickets to number seven",
                     "freeze number seven",
                     "unfreeze number seven",
                     "undo",
                 ),
-                "From one to ten tickets, to students 1 to 20. “undo” "
-                "reverses the last action.",
+                "From one to ten tickets, to students 1 to 20. Starting with "
+                "“give” also works (“give three tickets to number seven”). "
+                "“undo” reverses the last action.",
             ),
             Section("Help", ("leaderboard help",)),
         ),

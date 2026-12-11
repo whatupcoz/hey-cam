@@ -150,8 +150,10 @@ def tracker_commands(numbers):
         commands[f"unfreeze number {word}"] = Command("tracker.unfreeze", 1, number)
         for amount in range(1, MAX_TICKETS + 1):
             noun = "ticket" if amount == 1 else "tickets"
-            phrase = f"give {NUMBER_WORDS[amount - 1]} {noun} to number {word}"
-            commands[phrase] = Command("tracker.tickets", amount, number)
+            command = Command("tracker.tickets", amount, number)
+            short = f"{NUMBER_WORDS[amount - 1]} {noun} to number {word}"
+            commands[short] = command           # «three tickets to number seven»
+            commands[f"give {short}"] = command  # y la forma de siempre
     if commands:
         commands["undo"] = Command("tracker.undo")
     return commands
@@ -475,7 +477,7 @@ HELP_GROUPS = [
 
 # Frases que solo existen con el seguimiento abierto (se muestran como ejemplo)
 TRACKER_HELP_PATTERNS = [
-    "give three tickets to number seven  (de 1 a 10 tickets; estudiantes 1 a 20)",
+    "three tickets to number seven  /  give three tickets to number seven  (de 1 a 10 tickets; estudiantes 1 a 20)",
     "freeze number seven   /   unfreeze number seven",
     "undo  (deshace la última acción)",
 ]
