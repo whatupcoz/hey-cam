@@ -1,10 +1,11 @@
 import math
 from html import escape
 
-from PySide6.QtCore import QTimer, Qt
+from PySide6.QtCore import QTimer, QVariantAnimation, Qt
 from PySide6.QtGui import QGuiApplication, QPainter
 from PySide6.QtWidgets import (
     QFrame,
+    QGraphicsOpacityEffect,
     QGridLayout,
     QHBoxLayout,
     QLabel,
@@ -43,6 +44,12 @@ QFrame#rowGold QLabel, QFrame#rowSilver QLabel, QFrame#rowBronze QLabel {
 }
 """
 
+# Sin ranking, los números de los estudiantes se ven unos segundos (para que
+# el profesor sepa a quién dar puntos) y se desvanecen. Vuelven a aparecer
+# cada vez que cambia algo (un ticket, un freeze, abrir el marcador).
+NUMBERS_HOLD_MS = 7000
+NUMBERS_FADE_MS = 900
+
 ROW_NAMES = {"🥇": "rowGold", "🥈": "rowSilver", "🥉": "rowBronze"}
 
 
@@ -61,7 +68,9 @@ class LeaderboardWindow(QWidget):
 
     def __init__(self):
         super().__init__()
-        self.ranked = True
+        self.ranked = False  # sin ranking: orden por número, sin puestos ni medallas
+        self._chip_effects = []      # la transparencia de cada número de estudiante
+        self._numbers_opacity = 1.0
         self._title = ""
         self._students = []
         self._placed = False
@@ -69,6 +78,18 @@ class LeaderboardWindow(QWidget):
         # La foto difuminada que se ve detrás del marcador
         self._backdrop = Backdrop()
         self._backdrop.on_clicked = self.hide
+
+        # Los números de los estudiantes: se ven un rato y se desvanecen
+        self._numbers_hold = QTimer(self)
+        self._numbers_hold.setSingleShot(True)
+        self._numbers_hold.timeout.connect(self._fade_numbers)
+        self._numbers_fade = QVariantAnimation(self)
+        self._numbers_fade.setDuration(NUMBERS_FADE_MS)
+        self._numbers_fade.setStartValue(1.0)
+        self._numbers_fade.setEndValue(0.0)
+        self._numbers_fade.valueChanged.connect(
+            lambda value: self._set_numbers_opacity(float(value))
+        )
 
         self.setObjectName("board")
         self.setAttribute(Qt.WA_StyledBackground, True)
@@ -134,15 +155,38 @@ class LeaderboardWindow(QWidget):
         self._title = title
         self._students = list(students)
         self._rebuild()
+        self.reveal_numbers()
 
     def toggle_order(self):
         self.ranked = not self.ranked
         self._rebuild()
+        self.reveal_numbers()
+
+    # ---------- los números de los estudiantes ----------
+
+    def reveal_numbers(self):
+        """Muestra los números y, pasados unos segundos, los desvanece. Con
+        ranking (orden por tickets) los números se quedan a la vista."""
+        self._numbers_fade.stop()
+        self._set_numbers_opacity(1.0)
+        if self.ranked:
+            self._numbers_hold.stop()
+        else:
+            self._numbers_hold.start(NUMBERS_HOLD_MS)
+
+    def _fade_numbers(self):
+        self._numbers_fade.start()
+
+    def _set_numbers_opacity(self, value):
+        self._numbers_opacity = value
+        for effect in self._chip_effects:
+            effect.setOpacity(value)
 
     # ---------- contenido ----------
 
     def _rebuild(self):
         _clear(self.grid)
+        self._chip_effects = []
         self.title_label.setText(
             f"{self._title}   ·   🎟 Tickets   ·   ❄ Spanish freezes"
         )
@@ -185,19 +229,23 @@ class LeaderboardWindow(QWidget):
         layout.setSpacing(8)
 
         # El LUGAR (grande): la medalla o el puesto. Nunca el número del estudiante.
-        side = int(size * 1.6)
-        place = QLabel(entry.lead)
-        place.setAlignment(Qt.AlignCenter)
-        place.setFixedSize(side, side)
-        if entry.medal:
-            place.setStyleSheet(f"font-size: {int(size * 1.25)}px;")
+        # Sin ranking no hay lugar: la fila empieza con el nombre.
+        if entry.lead:
+            side = int(size * 1.6)
+            place = QLabel(entry.lead)
+            place.setAlignment(Qt.AlignCenter)
+            place.setFixedSize(side, side)
+            if entry.medal:
+                place.setStyleSheet(f"font-size: {int(size * 1.25)}px;")
+            else:
+                tint = "rgba(18, 38, 58, 0.16)" if podium else "rgba(255, 255, 255, 0.10)"
+                place.setStyleSheet(
+                    f"font-weight: bold; background-color: {tint}; "
+                    f"border-radius: {side // 2}px;"
+                )
+            layout.addWidget(place)
         else:
-            tint = "rgba(18, 38, 58, 0.16)" if podium else "rgba(255, 255, 255, 0.10)"
-            place.setStyleSheet(
-                f"font-weight: bold; background-color: {tint}; "
-                f"border-radius: {side // 2}px;"
-            )
-        layout.addWidget(place)
+            layout.addSpacing(6)
 
         name = QLabel(student.name)
         name.setTextFormat(Qt.PlainText)
@@ -217,6 +265,11 @@ class LeaderboardWindow(QWidget):
                 f"color: {chip_text}; background-color: {chip_fill}; "
                 f"border-radius: {chip_h // 2}px;"
             )
+            if not self.ranked:
+                effect = QGraphicsOpacityEffect(chip)
+                effect.setOpacity(self._numbers_opacity)
+                chip.setGraphicsEffect(effect)
+                self._chip_effects.append(effect)
             layout.addWidget(chip, 0, Qt.AlignVCenter)
 
         tickets = QLabel(f"🎟 {student.tickets}")
@@ -233,6 +286,8 @@ class LeaderboardWindow(QWidget):
         return frame
 
     def hideEvent(self, event):
+        self._numbers_hold.stop()
+        self._numbers_fade.stop()
         self._backdrop.hide()
         super().hideEvent(event)
 

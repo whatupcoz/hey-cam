@@ -51,13 +51,23 @@ class RankedBoardTests(unittest.TestCase):
 
 
 class ByNumberBoardTests(unittest.TestCase):
-    def test_without_ranking_the_number_leads_and_there_is_no_chip(self):
+    def test_without_ranking_there_are_no_places_or_medals(self):
         students = class_of((3, 5), (1, 9), (2, 0))
         entries = board_entries(students, ranked=False)
         self.assertEqual([e.student.number for e in entries], [3, 1, 2])
-        self.assertEqual([e.lead for e in entries], ["3", "1", "2"])
-        self.assertEqual({e.chip for e in entries}, {""})
+        self.assertEqual({e.lead for e in entries}, {""})
         self.assertEqual({e.medal for e in entries}, {""})
+
+    def test_without_ranking_the_number_is_only_the_small_chip(self):
+        students = class_of((3, 5), (1, 9), (2, 0))
+        entries = board_entries(students, ranked=False)
+        self.assertEqual([e.chip for e in entries], ["#3", "#1", "#2"])
+
+    def test_the_order_does_not_depend_on_tickets(self):
+        a = board_entries(class_of((1, 0), (2, 50), (3, 7)), ranked=False)
+        b = board_entries(class_of((1, 9), (2, 0), (3, 0)), ranked=False)
+        self.assertEqual([e.student.number for e in a], [1, 2, 3])
+        self.assertEqual([e.student.number for e in b], [1, 2, 3])
 
 
 if __name__ == "__main__":

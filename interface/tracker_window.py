@@ -160,7 +160,8 @@ class TrackerWindow(QWidget):
 
         # Ventanas auxiliares: el mensaje grande y el marcador para la clase
         self.celebration = CelebrationPopup()
-        self.celebration.rank_of = self._rank_of
+        # Sin ranking: la tarjeta ya no lleva corona (con rank_of = self._rank_of volvería)
+        self.celebration.rank_of = None
         self.sound_enabled = lambda: True  # el controlador lo conecta con el botón de sonido
         self.board = LeaderboardWindow()
 
