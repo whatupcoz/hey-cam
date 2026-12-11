@@ -19,7 +19,9 @@ from PySide6.QtWidgets import QWidget
 
 from core.example_highlight import find_word
 from core.layout import fit_in_main
+from core.professions import profession_title
 from core.placement import inside, settle, top_right
+from core.vocab_card_layout import card_layout
 from core.word_grid import CELL_H, CELL_W, best_grid, cell_rects, show_details
 from interface import theme
 from interface.backdrop import Backdrop
@@ -216,19 +218,12 @@ def paint_info_row(painter, rect, icon_name, icon_color, label, text, italic=Fal
 
 def paint_card(painter, entry, images):
     """Dibuja la tarjeta grande en un lienzo de 1000 x 790: la imagen, la
-    palabra y dos filas, Definition y Example (con la palabra subrayada)."""
+    palabra y sus filas: Definition, Example (con la palabra subrayada) y, en
+    las carreras, Title (el titulo de quien la ejerce)."""
     card = QRectF(0, 0, CARD_W, CARD_H)
     painter.setPen(QPen(TEAL, 4))
     painter.setBrush(NAVY)
     painter.drawRoundedRect(card.adjusted(2, 2, -2, -2), 36, 36)
-
-    # La imagen se ve COMPLETA, sin recortar: puede traer texto que importa
-    draw_contain(painter, images.get(entry.image_path), QRectF(24, 24, 952, 450), 24)
-
-    word = entry.word.upper()
-    rect = QRectF(40, 478, 920, 88)
-    font = fitted_font(word, rect, SINGLE_LINE_CENTER, 80, 36, bold=True)
-    draw_text(painter, word, rect, SINGLE_LINE_CENTER, font, CREAM)
 
     rows = []
     if entry.definition:
@@ -244,12 +239,37 @@ def paint_card(painter, entry, images):
             True,
             mark,
         ))
-    top = 576
+    title = profession_title(entry.word, getattr(entry, "category", ""))
+    if title and title != " ".join(entry.word.lower().split()):  # «streamer» ya es el título
+        rows.append(("briefcase", theme.GOLD, "Title:", title, False, None))
+    layout = card_layout(len(rows))
+
+    # La imagen se ve COMPLETA, sin recortar: puede traer texto que importa
+    draw_contain(
+        painter,
+        images.get(entry.image_path),
+        QRectF(24, 24, 952, layout.image_height),
+        24,
+    )
+
+    word = entry.word.upper()
+    rect = QRectF(40, layout.word_top, 920, layout.word_height)
+    font = fitted_font(word, rect, SINGLE_LINE_CENTER, 80, 36, bold=True)
+    draw_text(painter, word, rect, SINGLE_LINE_CENTER, font, CREAM)
+
+    top = layout.rows_top
     for icon_name, icon_color, label, text, italic, mark in rows:
         paint_info_row(
-            painter, QRectF(24, top, 952, 88), icon_name, icon_color, label, text, italic, mark
+            painter,
+            QRectF(24, top, 952, layout.row_height),
+            icon_name,
+            icon_color,
+            label,
+            text,
+            italic,
+            mark,
         )
-        top += 98
+        top += layout.row_step
 
 
 def render_card(entry, images):
@@ -262,8 +282,10 @@ def render_card(entry, images):
     painter.setRenderHint(QPainter.TextAntialiasing)
     painter.setRenderHint(QPainter.SmoothPixmapTransform)
     painter.scale(CARD_RENDER_SCALE, CARD_RENDER_SCALE)
-    paint_card(painter, entry, images)
-    painter.end()
+    try:
+        paint_card(painter, entry, images)
+    finally:
+        painter.end()   # si algo falla al dibujar, el pincel igual se cierra
     return pixmap
 
 

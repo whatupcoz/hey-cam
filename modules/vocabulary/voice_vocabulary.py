@@ -118,6 +118,6 @@ class VoiceVocabulary:
                 lines.append(
                     "El tipo va antes de los dos puntos y debe ser uno de: "
                     "noun, verb, adjective, adverb, phrasal verb, compound noun, "
-                    "expression (por ejemplo «phrasal verb: pick up»)."
+                    "expression, profession (por ejemplo «phrasal verb: pick up»)."
                 )
         return "\n".join(lines)

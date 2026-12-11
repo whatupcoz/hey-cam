@@ -451,8 +451,10 @@ VOCABULARY_HELP_PATTERNS = [
     "(se entienden algo peor)",
     "con el tipo delante: phrasal verb pick up  /  compound noun ice cream  /  "
     "adjective crowded  (tipos: noun, verb, adjective, adverb, phrasal verb, "
-    "compound noun, expression; en la lista de la clase se escribe "
-    "«phrasal verb: pick up»)",
+    "compound noun, expression, profession; en la lista de la clase se "
+    "escribe «phrasal verb: pick up»)",
+    "carreras: profession software engineering  (o: career …); la tarjeta "
+    "muestra también el título: software engineer",
     "frases nuevas (que no están en la lista): di el tipo y la frase, de hasta "
     "4 palabras: phrasal verb come over  /  adjective crowded  (si hay duda "
     "aparecen opciones)",

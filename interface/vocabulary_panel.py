@@ -496,7 +496,9 @@ class VocabularyPanel(QWidget):
             )
 
     def _show_entry(self, entry):
-        self.display.add(self.library.to_session_entry(entry))
+        # update, no add: si la palabra ya estaba en la clase de hoy con la
+        # imagen o la definicion de antes, se cambia por la de la biblioteca
+        self.display.update(self.library.to_session_entry(entry))
         self._say(f"Mostrando: {_label_of(entry)}")
         self.word_edit.clear()
         self.meaning_edit.clear()

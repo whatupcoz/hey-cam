@@ -191,6 +191,19 @@ class AutoFlowTests(unittest.TestCase):
         self.assertEqual(self.scheduler.handles, [])
         self.assertEqual(self.search.calls, [])
 
+    def test_a_word_saved_again_replaces_the_old_copy_in_todays_class(self):
+        saved = self.library.save("physiotherapy", definition="Old definition.",
+                                  example="Old example.")
+        self.flow.show_word("physiotherapy")
+        self.library.delete(saved.id)           # se borra y se vuelve a guardar
+        self.library.save("physiotherapy", definition="The job of helping people.",
+                          example="She studies physiotherapy.")
+        self.flow.show_word("physiotherapy")
+        entries = self.display.session.entries
+        self.assertEqual(len(entries), 1)       # sin duplicar
+        self.assertEqual(entries[0].definition, "The job of helping people.")
+        self.assertEqual(entries[0].example, "She studies physiotherapy.")
+
     def test_without_a_meaning_the_first_saved_sense_is_shown(self):
         self.library.save("bank", "money", definition="d1")
         self.library.save("bank", "river", definition="d2")

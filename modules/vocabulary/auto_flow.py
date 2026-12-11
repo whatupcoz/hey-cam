@@ -116,7 +116,10 @@ class AutoWordFlow:
 
         entry = self._from_library(word, meaning)
         if entry is not None:
-            self.display.add(self.library.to_session_entry(entry))
+            # update, no add: si la palabra ya estaba en la clase de hoy con otra
+            # imagen o definicion (por ejemplo se borro y se guardo de nuevo),
+            # debe verse la que esta ahora en la biblioteca
+            self.display.update(self.library.to_session_entry(entry))
             return f"Mostrando: {_label(entry.word, entry.meaning)}"
 
         token = self._begin()

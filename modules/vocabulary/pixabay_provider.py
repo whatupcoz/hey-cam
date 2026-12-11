@@ -10,7 +10,8 @@ from pathlib import Path
 API_URL = "https://pixabay.com/api/"
 CREDIT_TEXT = "Images from Pixabay"   # Pixabay pide mostrar de dónde vienen los resultados
 CACHE_SECONDS = 24 * 60 * 60          # Pixabay exige guardar las respuestas 24 horas
-RESULTS = 6                           # candidatos por búsqueda (Pixabay acepta de 3 a 200)
+RESULTS = 24                          # imágenes que se piden a Pixabay (acepta de 3 a 200)
+KEEP_RESULTS = 8                      # las mejores, ya ordenadas, que se entregan
 TIMEOUT_SECONDS = 10
 MAX_QUERY_LENGTH = 100                # límite de Pixabay para el texto de búsqueda
 MAX_RESPONSE_BYTES = 2_000_000
@@ -43,6 +44,54 @@ def clean_query(word, meaning=""):
     """El texto de búsqueda: la palabra y, si hay, su sentido."""
     text = " ".join(f"{word} {meaning}".lower().split())
     return text[:MAX_QUERY_LENGTH].strip()
+
+
+# Palabras que no ayudan a decidir si una imagen es del tema
+_FILLER = frozenset({"a", "an", "the", "of", "in", "on", "at", "to", "and", "or", "for"})
+
+
+def _stem(word):
+    """La palabra sin su plural sencillo («nurses» -> «nurse»)."""
+    if len(word) > 3 and word.endswith("s") and not word.endswith("ss"):
+        return word[:-1]
+    return word
+
+
+def relevance(candidate, query):
+    """Cuánto se parece una imagen a lo que se buscó, mirando sus etiquetas.
+
+    Pixabay ordena sus resultados por popularidad, no por parecido, y la
+    primera imagen puede ser muy popular pero de otro tema. Las etiquetas de
+    cada imagen vienen de la mas a la menos importante: una palabra de la
+    busqueda que sale entre las primeras etiquetas indica que la foto trata
+    de eso. Cada palabra que aparece suma 1 mas un extra que baja con la
+    posicion de la etiqueta; si falta alguna, la imagen no suma por ella."""
+    tokens = [_stem(t) for t in query.lower().split() if t not in _FILLER]
+    tags = [t.strip().lower() for t in candidate.tags.split(",") if t.strip()]
+    if not tokens or not tags:
+        return 0.0
+    tag_words = [[_stem(w) for w in tag.split()] for tag in tags]
+    score = 0.0
+    for token in tokens:
+        best = None
+        for position, words in enumerate(tag_words):
+            if token in words:
+                best = position
+                break
+        if best is not None:
+            score += 1.0 + 1.0 / (1 + best)
+    phrase = " ".join(tokens)
+    if len(tokens) > 1 and any(" ".join(words) == phrase for words in tag_words):
+        score += 1.0
+    return score
+
+
+def rank_candidates(candidates, query):
+    """Las imagenes de la mas a la menos parecida a la busqueda. Con igual
+    parecido se conserva el orden de Pixabay (la mas popular primero)."""
+    scored = [(-relevance(c, query), i, c) for i, c in enumerate(candidates)]
+    scored.sort(key=lambda item: (item[0], item[1]))
+    return [c for _, _, c in scored]
 
 
 def build_url(key, query, results=RESULTS):
@@ -126,12 +175,14 @@ class PixabayProvider:
         opener=None,
         clock=time.time,
         results=RESULTS,
+        keep=KEEP_RESULTS,
     ):
         self._key_provider = key_provider
         self._cache_folder = Path(cache_folder)
         self._opener = opener if opener is not None else urllib.request.urlopen
         self._clock = clock
         self._results = results
+        self._keep = keep
 
     def search(self, word, meaning=""):
         """Devuelve la lista de candidatos (puede estar vacía) o lanza
@@ -143,7 +194,7 @@ class PixabayProvider:
 
         cached = self._read_cache(query)
         if cached is not None:
-            return parse_hits(cached)
+            return self._best(parse_hits(cached), query)
 
         key = (self._key_provider() or "").strip()
         if not key:
@@ -153,7 +204,10 @@ class PixabayProvider:
         data = self._fetch(build_url(key, query, self._results))
         candidates = parse_hits(data)  # se valida antes de guardar la respuesta
         self._write_cache(query, data)
-        return candidates
+        return self._best(candidates, query)
+
+    def _best(self, candidates, query):
+        return rank_candidates(candidates, query)[: self._keep]
 
     def _fetch(self, url):
         request = urllib.request.Request(url, headers={"User-Agent": "HeyCam/1.0"})
@@ -172,7 +226,11 @@ class PixabayProvider:
     # ---------- respuestas guardadas ----------
 
     def _cache_path(self, query):
-        digest = hashlib.sha1(query.encode("utf-8")).hexdigest()[:24]
+        # la cantidad pedida forma parte de la clave: una respuesta guardada de
+        # 6 imágenes no sirve para una búsqueda de 24
+        digest = hashlib.sha1(
+            f"{query}|{self._results}".encode("utf-8")
+        ).hexdigest()[:24]
         return self._cache_folder / f"{digest}.json"
 
     def _read_cache(self, query):

@@ -215,6 +215,11 @@ class LibraryTests(unittest.TestCase):
             ),
         )
 
+    def test_to_session_entry_keeps_the_type_of_the_word(self):
+        saved = self.library.save("nursing", definition="Caring for patients.",
+                                  category="profession")
+        self.assertEqual(self.library.to_session_entry(saved).category, "profession")
+
     def test_entries_survive_reopening(self):
         name = self.library.import_image(self.make_file("a.png"), "word")
         self.library.save("word", definition="kept", image_file=name)

@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from core.settings import default_settings_path
+from core.professions import profession_title
 from core.word_categories import context_hint
 
 # El modelo puede cambiar con el tiempo: si Google lo retira, solo hay que
@@ -102,6 +103,9 @@ def build_request(word, meaning="", model=MODEL, category=""):
     hint = context_hint(category)
     if hint:
         prompt += f"\nType: {hint}"
+    title = profession_title(word, category)
+    if title:  # el titulo ya esta decidido: ayuda a buscar la foto de la persona
+        prompt += f"\nJob title of the people in this field: {title}"
     body = {
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {

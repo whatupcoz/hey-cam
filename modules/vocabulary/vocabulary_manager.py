@@ -23,6 +23,7 @@ class VocabEntry:
     example: str = ""
     image_path: str = ""   # ruta local de la imagen; vacío = sin imagen
     meaning: str = ""      # sentido o contexto, para separar "bank" de "bank"
+    category: str = ""     # tipo de palabra (profession, noun...); vacío = ninguno
 
     @property
     def key(self):

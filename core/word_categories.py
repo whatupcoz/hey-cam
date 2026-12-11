@@ -9,6 +9,7 @@ CATEGORIES = (
     "phrasal verb",
     "compound noun",
     "expression",
+    "profession",
 )
 
 # Lo que se le dice a Gemini para que defina y busque la imagen del tipo correcto
@@ -20,6 +21,13 @@ HINTS = {
     "phrasal verb": "phrasal verb (define the whole phrase, not its separate words)",
     "compound noun": "compound noun (define the whole two-word thing)",
     "expression": "fixed expression (define the whole expression)",
+    "profession": (
+        "career or field of study (define the field and say what its "
+        "professionals do; for image_query use a photo of a professional of "
+        "that field at work: their job title plus the place where they work, "
+        "for example nurse hospital, lawyer courtroom, software engineer "
+        "computer; never the field name alone)"
+    ),
 }
 
 
@@ -29,6 +37,7 @@ HINTS = {
 SPOKEN = {
     "phrasal verb": ("phrasal verb", "phrase verb", "freeze verb"),
     "compound noun": ("compound noun", "compound now"),
+    "profession": ("profession", "career"),
 }
 
 

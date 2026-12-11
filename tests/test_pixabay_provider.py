@@ -330,5 +330,92 @@ class SearchTests(unittest.TestCase):
         self.assertEqual(len(self.opener.calls), 2)
 
 
+
+
+class RankingTests(unittest.TestCase):
+    def hit(self, image_id, tags):
+        from modules.vocabulary.pixabay_provider import ImageCandidate
+
+        return ImageCandidate("pixabay", image_id, "p", "i", "u", "a", tags, 1, 1)
+
+    def ids(self, candidates):
+        return [c.image_id for c in candidates]
+
+    def test_the_image_about_the_topic_goes_before_a_more_popular_one(self):
+        from modules.vocabulary.pixabay_provider import rank_candidates
+
+        popular = self.hit("1", "wheelchair, walking, park, nursing care")
+        about_it = self.hit("2", "nurse, hospital, nursing, health")
+        self.assertEqual(
+            self.ids(rank_candidates([popular, about_it], "nurse hospital")),
+            ["2", "1"],
+        )
+
+    def test_an_early_tag_beats_a_late_one(self):
+        from modules.vocabulary.pixabay_provider import rank_candidates
+
+        book = self.hit("1", "book, dictionary, pen, law")
+        gavel = self.hit("2", "law, gavel, justice")
+        self.assertEqual(self.ids(rank_candidates([book, gavel], "law")), ["2", "1"])
+
+    def test_plurals_count_as_the_same_word(self):
+        from modules.vocabulary.pixabay_provider import relevance
+
+        self.assertGreater(relevance(self.hit("1", "nurses, hospital"), "nurse"), 0)
+
+    def test_the_popularity_order_is_kept_when_nothing_tells_them_apart(self):
+        from modules.vocabulary.pixabay_provider import rank_candidates
+
+        first = self.hit("1", "sky")
+        second = self.hit("2", "sea")
+        self.assertEqual(self.ids(rank_candidates([first, second], "harbor")),
+                         ["1", "2"])
+
+    def test_images_without_tags_and_empty_searches_do_not_break(self):
+        from modules.vocabulary.pixabay_provider import rank_candidates, relevance
+
+        plain = self.hit("1", "")
+        self.assertEqual(relevance(plain, "law"), 0.0)
+        self.assertEqual(relevance(self.hit("2", "law"), ""), 0.0)
+        self.assertEqual(self.ids(rank_candidates([], "law")), [])
+
+    def test_filler_words_are_ignored(self):
+        from modules.vocabulary.pixabay_provider import relevance
+
+        self.assertEqual(relevance(self.hit("1", "the, of"), "the of"), 0.0)
+
+    def test_the_provider_returns_only_the_best_ones_in_order(self):
+        import tempfile
+
+        from modules.vocabulary.pixabay_provider import PixabayProvider
+
+        hits = [{"id": i, "previewURL": "p", "largeImageURL": "l",
+                 "tags": "sky" if i != 7 else "law, gavel"} for i in range(1, 13)]
+
+        class Response:
+            def __init__(self, body):
+                self.body = body
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self, limit=None):
+                return self.body
+
+        import json
+
+        body = json.dumps({"hits": hits}).encode("utf-8")
+        with tempfile.TemporaryDirectory() as folder:
+            provider = PixabayProvider(
+                lambda: "key", folder, opener=lambda request, timeout=0: Response(body)
+            )
+            found = provider.search("law")
+        self.assertEqual(len(found), 8)
+        self.assertEqual(found[0].image_id, "7")
+
+
 if __name__ == "__main__":
     unittest.main()

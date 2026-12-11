@@ -327,4 +327,5 @@ class VocabularyLibrary:
             example=entry.example,
             image_path=self.image_path(entry),
             meaning=entry.meaning,
+            category=entry.category,
         )

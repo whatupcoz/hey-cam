@@ -207,6 +207,7 @@ def to_session_entry(card, image_path):
         example=card.example,
         image_path=image_path,
         meaning=card.meaning,
+        category=card.category,
     )
 
 
