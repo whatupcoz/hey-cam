@@ -1,14 +1,17 @@
 """Observaciones del docente: codigos, modificadores y objetivos por clase.
 
 Logica pura, sin pantalla ni base de datos. Sigue el sistema de notas de la
-sesion "Notes that matter": un codigo (P, PR, SP...) mas un modificador
-(+, -, ~, ?, subiendo, bajando, !, excepcional) y un detalle opcional.
+sesion "Notes that matter", simplificado: un codigo (P, PR, SP...) mas uno
+de cuatro modificadores (Bien, A mejorar, A veces, Observar mas) y un
+detalle opcional.
 
 - Los codigos generales valen en todas las clases.
 - Los objetivos son de cada grupo y de cada clase del curso (1 a 18), hasta
   MAX_OBJECTIVES por clase. Ejemplo: PAST = past verbs.
 - Un objetivo puede llevar un aspecto (un codigo general): PAST > PR-
   significa "pronunciacion de los verbos en pasado, a mejorar".
+- Mejorando / empeorando no se marcan a mano: se calcularan comparando
+  las notas de varias clases.
 - Lo observado se guarda tal cual; los resumenes solo cuentan. Nada de aqui
   saca conclusiones sobre un estudiante.
 - Algunas notas son solo para el docente (modificador "?" y codigo AI):
@@ -42,10 +45,14 @@ MODIFIERS = {
     "minus": "\u2013",   # guion largo
     "mixed": "~",
     "unclear": "?",
-    "up": "\u2191",      # flecha arriba
-    "down": "\u2193",    # flecha abajo
-    "flag": "!",
-    "star": "\u2665",    # corazon
+}
+
+# Lo que significa cada modificador, para el docente (pantallas en espanol)
+MODIFIER_LABELS = {
+    "plus": "Bien",
+    "minus": "A mejorar",
+    "mixed": "A veces",
+    "unclear": "Observar más",
 }
 
 PRIVATE_CODES = frozenset({"AI"})

@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Hey Cam · Notas</title>
+<style>
+  :root {
+    --bg: #0f1b2d; --panel: #172a42; --line: #25405f; --teal: #2ec4b6;
+    --text: #e8eef5; --muted: #8fa3b8; --bad: #e5606b;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+         background: var(--bg); color: var(--text); }
+  header { position: sticky; top: 0; z-index: 2; background: var(--panel);
+           border-bottom: 1px solid var(--line); padding: 10px 14px; }
+  .brand { font-weight: 700; color: var(--teal); }
+  .info { font-size: 14px; color: var(--muted); margin-top: 2px; }
+  main { padding: 20px 14px 120px; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em;
+       color: var(--muted); margin: 18px 0 8px; }
+  section > h2:first-child { margin-top: 0; }
+  .grid { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
+  button { font: inherit; color: var(--text); background: var(--panel);
+           border: 1px solid var(--line); border-radius: 12px; padding: 12px 8px; min-height: 56px; }
+  button:active { transform: scale(.97); }
+  button b { display: block; font-size: 19px; }
+  button span { display: block; font-size: 12px; color: var(--muted);
+                overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .objective { border-color: var(--teal); background: #163a44; }
+  .objective b { font-size: 22px; }
+  .chosen { outline: 2px solid var(--teal); }
+  .mods { grid-template-columns: repeat(2, 1fr); }
+  .mods button { min-height: 76px; }
+  .mods button b { font-size: 30px; line-height: 1.1; }
+  .mods button span { font-size: 15px; color: var(--text); margin-top: 2px; }
+  .back { background: transparent; border: none; color: var(--teal);
+          min-height: auto; padding: 4px 0; }
+  .who { font-size: 18px; font-weight: 700; margin-top: 6px; }
+  input { width: 100%; font: inherit; padding: 12px; border-radius: 10px;
+          border: 1px solid var(--line); background: #0b1524; color: var(--text); }
+  #toast { position: fixed; left: 12px; right: 12px; bottom: 12px; z-index: 3;
+           display: none; align-items: center; justify-content: space-between; gap: 10px;
+           background: var(--panel); border: 1px solid var(--teal); border-radius: 14px;
+           padding: 12px 14px; }
+  #toast.error { border-color: var(--bad); }
+  #toast button { min-height: 40px; padding: 6px 12px; border-color: var(--teal); color: var(--teal); }
+  #recent div { padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 14px; color: var(--muted); }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">Hey Cam · Notas</div>
+  <div class="info" id="info">Conectando…</div>
+</header>
+<main>
+  <section id="stepStudent">
+    <h2>1 · Estudiante</h2>
+    <div class="grid" id="students"></div>
+    <h2>Últimas notas</h2>
+    <div id="recent"></div>
+  </section>
+
+  <section id="stepCode" class="hidden">
+    <button class="back" onclick="showStudents()">‹ Cambiar estudiante</button>
+    <div class="who" id="who"></div>
+    <h2 id="objTitle">Objetivos de hoy</h2>
+    <div class="grid" id="objectives"></div>
+    <h2>Códigos generales</h2>
+    <div class="grid" id="codes"></div>
+  </section>
+
+  <section id="stepMod" class="hidden">
+    <button class="back" onclick="showCodes()">‹ Cambiar código</button>
+    <div class="who" id="who2"></div>
+    <div id="aspectBox" class="hidden">
+      <h2>Aspecto (opcional)</h2>
+      <div class="grid" id="aspects"></div>
+    </div>
+    <h2>Detalle (opcional)</h2>
+    <input id="detail" maxlength="120" placeholder="Ej.: said “I am agree”">
+    <h2>2 · ¿Cómo fue?</h2>
+    <div class="grid mods" id="mods"></div>
+  </section>
+</main>
+
+<div id="toast"><span id="toastText"></span><button id="undoBtn" onclick="undo()">Deshacer</button></div>
+
+<script>
+  const token = new URLSearchParams(location.search).get("t") || "";
+  const api = path => path + "?t=" + encodeURIComponent(token);
+  const EMPTY = { students: [], objectives: [], codes: [], modifiers: [] };
+  let state = Object.assign({}, EMPTY);
+  let pick = {};
+  let recent = [];
+  let busy = false;
+  let toastTimer = null;
+  const $ = id => document.getElementById(id);
+
+  function makeButton(cls, big, small, onClick) {
+    const b = document.createElement("button");
+    b.className = cls;
+    const strong = document.createElement("b");
+    strong.textContent = big;
+    b.appendChild(strong);
+    if (small) {
+      const s = document.createElement("span");
+      s.textContent = small;
+      b.appendChild(s);
+    }
+    b.onclick = onClick;
+    return b;
+  }
+
+  function render() {
+    const parts = [state.group, state.lesson ? "Clase " + state.lesson : "",
+                   state.stage || "Sin Class Flow"].filter(Boolean);
+    $("info").textContent = parts.join(" · ");
+    const s = $("students"); s.replaceChildren();
+    state.students.forEach(st =>
+      s.appendChild(makeButton("student", st.number, st.name, () => chooseStudent(st))));
+    const o = $("objectives"); o.replaceChildren();
+    state.objectives.forEach(ob =>
+      o.appendChild(makeButton("objective", ob.code, ob.label, () => chooseCode(ob.code, true))));
+    $("objTitle").classList.toggle("hidden", !state.objectives.length);
+    const c = $("codes"); c.replaceChildren();
+    state.codes.forEach(cd =>
+      c.appendChild(makeButton("code", cd.code, cd.label, () => chooseCode(cd.code, false))));
+  }
+
+  function show(id) {
+    ["stepStudent", "stepCode", "stepMod"].forEach(x => $(x).classList.toggle("hidden", x !== id));
+    window.scrollTo(0, 0);
+  }
+  function showStudents() { pick = {}; show("stepStudent"); }
+  function showCodes() { pick.code = null; pick.aspect = ""; show("stepCode"); }
+  function who() { return "#" + pick.number + " " + pick.name; }
+
+  function chooseStudent(st) {
+    pick = { number: st.number, name: st.name };
+    $("who").textContent = who();
+    show("stepCode");
+  }
+
+  function chooseCode(code, isObjective) {
+    pick.code = code;
+    pick.aspect = "";
+    $("who2").textContent = who() + " · " + code;
+    $("detail").value = "";
+    $("aspectBox").classList.toggle("hidden", !isObjective);
+    const a = $("aspects"); a.replaceChildren();
+    if (isObjective) {
+      state.codes.forEach(cd => {
+        const b = makeButton("code", cd.code, "", () => {
+          pick.aspect = pick.aspect === cd.code ? "" : cd.code;
+          [...a.children].forEach(x => x.classList.remove("chosen"));
+          if (pick.aspect) b.classList.add("chosen");
+        });
+        a.appendChild(b);
+      });
+    }
+    const m = $("mods"); m.replaceChildren();
+    state.modifiers.forEach(md =>
+      m.appendChild(makeButton("mod", md.symbol, md.label, () => send(md))));
+    show("stepMod");
+  }
+
+  async function send(md) {
+    if (busy) return;
+    busy = true;
+    const body = { number: pick.number, code: pick.code, modifier: md.key,
+                   aspect: pick.aspect, detail: $("detail").value };
+    try {
+      const r = await fetch(api("/api/note"), {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body) });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.error || "Error");
+      const text = "#" + pick.number + " " + pick.code +
+                   (pick.aspect ? " > " + pick.aspect : "") + " " + md.symbol +
+                   " " + (md.label || "");
+      recent.unshift(text);
+      recent = recent.slice(0, 5);
+      renderRecent();
+      toast("✓ " + text, false, true);
+      showStudents();
+    } catch (e) {
+      toast(e instanceof TypeError ? "Sin conexión con Hey Cam" : e.message, true, false);
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function undo() {
+    try {
+      const r = await fetch(api("/api/undo"), {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+      if (!r.ok) throw new Error();
+      recent.shift();
+      renderRecent();
+      toast("Última nota deshecha", false, false);
+    } catch (e) {
+      toast("No se pudo deshacer", true, false);
+    }
+  }
+
+  function toast(text, isError, canUndo) {
+    $("toastText").textContent = text;
+    const t = $("toast");
+    t.classList.toggle("error", isError);
+    $("undoBtn").classList.toggle("hidden", !canUndo);
+    t.style.display = "flex";
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { t.style.display = "none"; }, 4000);
+  }
+
+  function renderRecent() {
+    const r = $("recent"); r.replaceChildren();
+    const lines = recent.length ? recent : ["Todavía no hay notas."];
+    lines.forEach(x => {
+      const d = document.createElement("div");
+      d.textContent = x;
+      r.appendChild(d);
+    });
+  }
+
+  async function refresh() {
+    try {
+      const r = await fetch(api("/api/state"));
+      if (!r.ok) throw new Error(r.status === 403 ? "Código de sesión incorrecto" : "Error");
+      state = Object.assign({}, EMPTY, await r.json());
+      render();
+    } catch (e) {
+      $("info").textContent = e instanceof TypeError ? "Sin conexión con Hey Cam…" : e.message;
+    }
+  }
+
+  renderRecent();
+  refresh();
+  setInterval(refresh, 5000);
+</script>
+</body>
+</html>

@@ -2,6 +2,7 @@ import unittest
 
 from core.observations import (
     MAX_OBJECTIVES,
+    MODIFIER_LABELS,
     MODIFIERS,
     Objective,
     ObservationError,
@@ -83,6 +84,11 @@ class CheckNoteTests(unittest.TestCase):
         with self.assertRaises(ObservationError):
             check_note("P", "great")
 
+    def test_removed_modifiers_are_rejected(self):
+        for old in ("up", "down", "flag", "star"):
+            with self.assertRaises(ObservationError):
+                check_note("P", old)
+
 
 class NewObservationTests(unittest.TestCase):
     def test_values_are_cleaned(self):
@@ -123,7 +129,7 @@ class PrivacyAndTextTests(unittest.TestCase):
 
     def test_private_notes(self):
         self.assertTrue(is_private(self.note(modifier="unclear")))
-        self.assertTrue(is_private(self.note(code="AI", modifier="flag")))
+        self.assertTrue(is_private(self.note(code="AI", modifier="minus")))
         self.assertTrue(is_private(self.note(code="PAST", aspect="AI")))
         self.assertFalse(is_private(self.note()))
 
@@ -133,6 +139,12 @@ class PrivacyAndTextTests(unittest.TestCase):
             note_text(self.note(code="PAST", modifier="minus", aspect="PR")),
             "PAST > PR" + MODIFIERS["minus"],
         )
+
+
+class LabelTests(unittest.TestCase):
+    def test_four_modifiers_each_with_a_label(self):
+        self.assertEqual(len(MODIFIERS), 4)
+        self.assertEqual(set(MODIFIER_LABELS), set(MODIFIERS))
 
 
 class SummaryTests(unittest.TestCase):
