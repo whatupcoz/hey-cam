@@ -1,5 +1,8 @@
 import logging
+import os
+import subprocess
 import time
+from datetime import date
 
 from PySide6.QtCore import QTimer
 from PySide6.QtGui import QCursor, QGuiApplication
@@ -18,6 +21,10 @@ from interface.tracker_window import TrackerController
 from interface.vocabulary_controller import VocabularyController
 from interface.class_flow_bar import CORNER_RADIUS
 from interface.class_flow_controller import ClassFlowController
+from interface.observations_controller import ObservationsController
+from interface.companion_card import CompanionCard
+from interface.class_end_dialog import ClassEndDialog
+from interface.explorer import show_files
 from interface.microphone_widget import MicrophoneWidget
 from interface.pill_bar import PillBar
 from interface.reward_time_controller import RewardTimeController
@@ -59,6 +66,10 @@ class AppController(QWidget):
             self, lambda: self.tracker._ensure_store()
         )
         self.reward_time.on_tickets_changed = self._refresh_leaderboard
+        # EXPLORATORIO: notas desde el celular (solo con HEYCAM_COMPANION=1)
+        self.observations = ObservationsController(
+            self, lambda: self.tracker._ensure_store(), self.classflow
+        )
         self.rewards_page = None   # se crea al abrir Rewards por primera vez
 
         self.timer_widget = TimerWidget()
@@ -90,6 +101,41 @@ class AppController(QWidget):
         self.restore_settings()
         self.tracker.restore(self.settings.get("tracker"))
         self._build_pill_bar()
+        # EXPLORATORIO: tarjeta "Phone Notes" en Settings
+        self.companion_card = CompanionCard()
+        self.companion_card.on_toggled = self._set_companion
+        self.companion_card.on_plan = self._plan_objectives
+        self.companion_card.on_report = self._open_report
+        self.observations.on_status = self.companion_card.set_status
+        self.teacher_panel.host_settings_card(self.companion_card)
+
+    def _set_companion(self, on):
+        """Enciende o apaga las notas desde el celular (tarjeta Phone Notes)."""
+        if on:
+            text = self.observations.start()
+        else:
+            self.observations.stop()
+            text = "Notas apagadas."
+        self.companion_card.set_running(self.observations.address)
+        self.companion_card.set_status("" if self.observations.running else text)
+
+    def _open_report(self):
+        """Crea o actualiza el reporte de hoy y lo abre en el Bloc de notas."""
+        path, text = self.observations.write_report()
+        if path is None:
+            self.companion_card.set_status(text or "")
+            return
+        self.companion_card.set_status(f"Reporte guardado: {path.name}")
+        try:
+            os.startfile(path)
+        except OSError:
+            log.exception("No se pudo abrir el reporte")
+
+    def _plan_objectives(self):
+        """Abre la ventana para planear objetivos del grupo activo."""
+        text = self.observations.open_objectives(self.teacher_panel)
+        if text:
+            self.companion_card.set_status(text)
 
     # ---------- barra de píldoras ----------
 
@@ -404,7 +450,44 @@ class AppController(QWidget):
         un momento después (para que se vea «Class finished»), empieza sola la
         pantalla de Reward time si hoy toca."""
         self.vocabulary.class_completed()
+        try:
+            self.observations.class_completed()
+        except Exception:  # las notas nunca deben tumbar la app
+            log.exception("No se pudo guardar el reporte de observaciones")
+        try:
+            self._show_class_end()
+        except Exception:  # el cuadro nunca debe tumbar la app
+            log.exception("No se pudo mostrar el cuadro de fin de clase")
         QTimer.singleShot(AUTO_REWARD_DELAY_MS, self._auto_reward_time)
+
+    def _show_class_end(self):
+        """EXPLORATORIO: al completar la clase, ofrece enviar los resumenes."""
+        summary = self.vocabulary.summary
+        words = summary.word_count() if summary is not None else 0
+        notes = self.observations.today_count()
+        if words == 0 and notes == 0:
+            return   # nada que enviar: no se molesta al docente
+        dialog = ClassEndDialog(words, notes)
+        dialog.on_prepare = self._prepare_class_email
+        self._class_end_dialog = dialog   # que no se pierda mientras se ve
+        dialog.present()
+
+    def _prepare_class_email(self, vocab, notes):
+        """Deja el reporte junto al PDF y abre el correo y la carpeta."""
+        summary = self.vocabulary.summary
+        report = None
+        if notes:
+            folder = summary.folder() if summary is not None else None
+            report, text = self.observations.write_report(folder=folder)
+            if report is None and text:
+                self.companion_card.set_status(text)
+        pdf = None
+        if vocab and summary is not None:
+            pdf = summary.send_email(
+                open_folder=False,
+                subject=f"Class report - {date.today():%d/%m/%Y}",
+            )
+            show_files([pdf, report])   # una carpeta con los dos ya seleccionados
 
     def _auto_reward_time(self):
         try:
@@ -600,6 +683,7 @@ class AppController(QWidget):
         self.groups_help.close()
         self.badge.close()
         self.settings.set("tracker", self.tracker.state())
+        self.observations.close()
         self.reward_time.close()
         self.classflow.close()
         self.tracker.close()

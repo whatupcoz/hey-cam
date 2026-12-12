@@ -248,6 +248,13 @@ class VocabularySummary(QWidget):
         self._say(f"PDF saved: {pdf.name} ({len(entries)} words{extra})")
         return pdf
 
+    def word_count(self):
+        """Cuantas palabras tiene la clase de hoy (0 si no se puede saber)."""
+        try:
+            return len(list(self._get_entries()))
+        except Exception:
+            return 0
+
     def create_now(self):
         self.create()
 
@@ -269,7 +276,7 @@ class VocabularySummary(QWidget):
             pass
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
 
-    def send_email(self):
+    def send_email(self, open_folder=True, subject=None):
         to = ve.clean_email(self.email_edit.text())
         if not to:
             self._say("Type the email where you want to receive it first.", error=True)
@@ -281,10 +288,12 @@ class VocabularySummary(QWidget):
         entries = list(self._get_entries())
         url = ve.compose_url(
             self.provider_combo.currentData(), to,
-            f"Hey Cam vocabulary - {date.today():%d/%m/%Y}",
+            subject or f"Hey Cam vocabulary - {date.today():%d/%m/%Y}",
             ve.build_body(entries),
         )
         QDesktopServices.openUrl(QUrl(url))
-        self.open_folder(select=pdf)
-        self._say("Email opened in the browser. Drag the PDF from the folder "
+        if open_folder:
+            self.open_folder(select=pdf)
+            self._say("Email opened in the browser. Drag the PDF from the folder "
                   "if you want to attach it.")
+        return pdf
