@@ -31,6 +31,7 @@ MAX_DETAIL_LENGTH = 120
 GENERAL_CODES = {
     "P": "Participation",
     "PR": "Pronunciation",
+    "GR": "Grammar",
     "SP": "Uses Spanish",
     "AQ": "Asks questions",
     "FLP": "Flipped learning",

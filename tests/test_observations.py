@@ -58,6 +58,13 @@ class CheckNoteTests(unittest.TestCase):
     def test_general_code(self):
         self.assertEqual(check_note("pr", "minus"), ("PR", "minus", ""))
 
+    def test_grammar_is_a_general_code(self):
+        self.assertEqual(check_note("gr", "minus"), ("GR", "minus", ""))
+        self.assertEqual(
+            check_note("PV", "minus", [Objective("PV", "Past verbs")], aspect="GR"),
+            ("PV", "minus", "GR"),
+        )
+
     def test_objective_with_aspect(self):
         self.assertEqual(
             check_note("past", "minus", [PAST], aspect="pr"),

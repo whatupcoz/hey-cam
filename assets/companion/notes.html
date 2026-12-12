@@ -29,7 +29,7 @@
                 overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .objective { border-color: var(--teal); background: #163a44; }
   .objective b { font-size: 22px; }
-  .chosen { outline: 2px solid var(--teal); }
+  .chosen { outline: 3px solid var(--teal); background: #1d4e58; }
   .mods { grid-template-columns: repeat(2, 1fr); }
   .mods button { min-height: 76px; }
   .mods button b { font-size: 30px; line-height: 1.1; }
@@ -74,6 +74,10 @@
   <section id="stepMod" class="hidden">
     <button class="back" onclick="showCodes()">‹ Cambiar código</button>
     <div class="who" id="who2"></div>
+    <div id="relatedBox" class="hidden">
+      <h2>Relacionado con (opcional)</h2>
+      <div class="grid" id="related"></div>
+    </div>
     <div id="aspectBox" class="hidden">
       <h2>Aspecto (opcional)</h2>
       <div class="grid" id="aspects"></div>
@@ -113,6 +117,19 @@
     return b;
   }
 
+  // Botones que se marcan y desmarcan (solo uno a la vez)
+  function toggleGroup(container, items, cls, field) {
+    container.replaceChildren();
+    items.forEach(it => {
+      const b = makeButton(cls, it.code, it.label, () => {
+        pick[field] = pick[field] === it.code ? "" : it.code;
+        [...container.children].forEach(x => x.classList.remove("chosen"));
+        if (pick[field]) b.classList.add("chosen");
+      });
+      container.appendChild(b);
+    });
+  }
+
   function render() {
     const parts = [state.group, state.lesson ? "Clase " + state.lesson : "",
                    state.stage || "Sin Class Flow"].filter(Boolean);
@@ -134,7 +151,7 @@
     window.scrollTo(0, 0);
   }
   function showStudents() { pick = {}; show("stepStudent"); }
-  function showCodes() { pick.code = null; pick.aspect = ""; show("stepCode"); }
+  function showCodes() { pick.code = null; pick.aspect = ""; pick.related = ""; show("stepCode"); }
   function who() { return "#" + pick.number + " " + pick.name; }
 
   function chooseStudent(st) {
@@ -146,20 +163,28 @@
   function chooseCode(code, isObjective) {
     pick.code = code;
     pick.aspect = "";
+    pick.related = "";
     $("who2").textContent = who() + " · " + code;
     $("detail").value = "";
+
+    // Objetivo elegido primero: puede llevar un aspecto (codigo general)
     $("aspectBox").classList.toggle("hidden", !isObjective);
-    const a = $("aspects"); a.replaceChildren();
     if (isObjective) {
-      state.codes.forEach(cd => {
-        const b = makeButton("code", cd.code, "", () => {
-          pick.aspect = pick.aspect === cd.code ? "" : cd.code;
-          [...a.children].forEach(x => x.classList.remove("chosen"));
-          if (pick.aspect) b.classList.add("chosen");
-        });
-        a.appendChild(b);
-      });
+      toggleGroup($("aspects"), state.codes.map(cd => ({ code: cd.code, label: "" })),
+                  "code", "aspect");
+    } else {
+      $("aspects").replaceChildren();
     }
+
+    // Codigo general elegido primero: se puede relacionar con un objetivo de hoy
+    const showRelated = !isObjective && state.objectives.length > 0;
+    $("relatedBox").classList.toggle("hidden", !showRelated);
+    if (showRelated) {
+      toggleGroup($("related"), state.objectives, "objective", "related");
+    } else {
+      $("related").replaceChildren();
+    }
+
     const m = $("mods"); m.replaceChildren();
     state.modifiers.forEach(md =>
       m.appendChild(makeButton("mod", md.symbol, md.label, () => send(md))));
@@ -169,17 +194,23 @@
   async function send(md) {
     if (busy) return;
     busy = true;
-    const body = { number: pick.number, code: pick.code, modifier: md.key,
-                   aspect: pick.aspect, detail: $("detail").value };
+    // "PR relacionado con PV" se guarda igual que "PV > PR"
+    let code = pick.code;
+    let aspect = pick.aspect || "";
+    if (pick.related) {
+      code = pick.related;
+      aspect = pick.code;
+    }
+    const body = { number: pick.number, code: code, modifier: md.key,
+                   aspect: aspect, detail: $("detail").value };
     try {
       const r = await fetch(api("/api/note"), {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body) });
       const data = await r.json();
       if (!r.ok) throw new Error(data.error || "Error");
-      const text = "#" + pick.number + " " + pick.code +
-                   (pick.aspect ? " > " + pick.aspect : "") + " " + md.symbol +
-                   " " + (md.label || "");
+      const text = "#" + pick.number + " " + code + (aspect ? " > " + aspect : "") +
+                   " " + md.symbol + " " + (md.label || "");
       recent.unshift(text);
       recent = recent.slice(0, 5);
       renderRecent();
