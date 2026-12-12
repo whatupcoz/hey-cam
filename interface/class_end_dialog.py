@@ -44,6 +44,8 @@ class ClassEndDialog(QDialog):
         self.setWindowTitle("Hey Cam - Class finished")
         self.setAttribute(Qt.WA_ShowWithoutActivating, True)
         self.setAttribute(Qt.WA_DeleteOnClose, True)
+        # Cerrar este cuadro nunca debe cerrar la aplicacion
+        self.setAttribute(Qt.WA_QuitOnClose, False)
         self.setWindowFlag(Qt.WindowStaysOnTopHint, True)
         self.setStyleSheet(STYLE)
         self.setMinimumWidth(440)

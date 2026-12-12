@@ -54,6 +54,8 @@ class ObjectivesDialog(QDialog):
         self._notes = notes_store
         self._class_id = class_id
         self.setWindowTitle(f"Objetivos por clase - {group_name}")
+        # Cerrar esta ventana nunca debe cerrar la aplicacion
+        self.setAttribute(Qt.WA_QuitOnClose, False)
         self.setStyleSheet(STYLE)
         self.setMinimumWidth(480)
 
