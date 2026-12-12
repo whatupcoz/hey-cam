@@ -30,7 +30,7 @@ WAKE_OFF_TEXT = "Voice activation (off)"
 WAKE_ON_TEXT = f"●  Listening: «{WAKE_PHRASE}»"
 
 # Respuesta a las opciones numeradas sin repetir la frase de activación
-FOLLOW_UP_DELAY_MS = 4000    # tiempo para leer las opciones antes del pitido
+FOLLOW_UP_DELAY_MS = 1500    # pitido rapido: el microfono queda abierto a los 2 s
 FOLLOW_UP_BEEP_GAP_MS = 500  # pausa tras el pitido, para que no entre en el micrófono
 FOLLOW_UP_SECONDS = 6.0      # cuánto se escucha la respuesta
 
