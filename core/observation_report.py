@@ -201,3 +201,8 @@ def _detail_section(notes, names, labels):
             lines.append(line)
         lines.append("")
     return lines
+
+def report_filename(lesson, day):
+    """Nombre del archivo del reporte: 'clase_04_2026-12-12.txt'."""
+    from core.course import clamp_lesson
+    return f"clase_{clamp_lesson(lesson):02d}_{day}.txt"

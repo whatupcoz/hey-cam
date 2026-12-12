@@ -18,12 +18,18 @@ apagado no hay temporizador: cero carga para la app.
 
 import logging
 import socket
+from datetime import date
 from pathlib import Path
 
 from PySide6.QtCore import QTimer
 
 from core.companion_server import CompanionError, CompanionServer
-from core.observation_store import ObservationStore, ObservationStoreError
+from core.observation_report import build_report, report_filename
+from core.observation_store import (
+    ObservationStore,
+    ObservationStoreError,
+    default_observations_path,
+)
 from core.observations import (
     GENERAL_CODES,
     MODIFIER_LABELS,
@@ -143,6 +149,70 @@ class ObservationsController:
         if self.running:
             self._push_state()   # el celular ve los objetivos nuevos enseguida
         return None
+
+    # ---------- reporte ----------
+
+    def write_report(self, only_if_notes=False, folder=None):
+        """Escribe el reporte .txt de la clase de hoy del grupo activo.
+        Devuelve (ruta, None) si se escribio, o (None, texto) si no. Con
+        only_if_notes=True no escribe nada cuando no hubo notas (para el fin
+        de clase automatico) y devuelve (None, None).
+        """
+        store = self._get_store()
+        if store is None:
+            return None, "Notas: no se pudo abrir el seguimiento."
+        class_id = store.active_class_id()
+        if class_id is None:
+            return None, "Notas: no hay grupo activo."
+        try:
+            notes_store = self._ensure_notes()
+            info = next(c for c in store.classes() if c.id == class_id)
+            lesson = store.reward_lesson(class_id)   # la de hoy si ya se dio
+            notes = notes_store.observations(
+                class_id, period=info.period, lesson=lesson
+            )
+            if not notes and only_if_notes:
+                return None, None
+            today = date.today().isoformat()
+            text = build_report(
+                info.name, lesson, notes,
+                notes_store.objectives(class_id, lesson),
+                [(s.number, s.name) for s in store.students(class_id)],
+                day=today,
+            )
+            if folder is None:
+                folder = default_observations_path().parent / "observaciones"
+            folder = Path(folder)
+            folder.mkdir(parents=True, exist_ok=True)
+            path = folder / report_filename(lesson, today)
+            path.write_text(text, encoding="utf-8")
+        except Exception as error:
+            log.exception("No se pudo escribir el reporte de observaciones")
+            return None, f"Notas: no se pudo escribir el reporte ({error})"
+        return path, None
+
+    def today_count(self):
+        """Cuantas notas tiene la clase de hoy del grupo activo (0 si no se sabe)."""
+        try:
+            store = self._get_store()
+            class_id = store.active_class_id() if store is not None else None
+            if class_id is None:
+                return 0
+            info = next(c for c in store.classes() if c.id == class_id)
+            lesson = store.reward_lesson(class_id)
+            notes = self._ensure_notes().observations(
+                class_id, period=info.period, lesson=lesson
+            )
+            return len(notes)
+        except Exception:
+            log.exception("No se pudieron contar las notas de hoy")
+            return 0
+
+    def class_completed(self):
+        """Fin de una clase completa: guarda el reporte si hubo notas."""
+        path, _ = self.write_report(only_if_notes=True)
+        if path is not None:
+            self._say(f"Reporte guardado: {path.name}")
 
     # ---------- la foto del estado ----------
 

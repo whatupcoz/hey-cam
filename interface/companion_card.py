@@ -41,6 +41,7 @@ class CompanionCard(QFrame):
         super().__init__()
         self.on_toggled = None   # funcion(encendido)
         self.on_plan = None      # funcion()
+        self.on_report = None    # funcion()
         self._has_qr = False
         self.setObjectName("setCard")
         self.setAttribute(Qt.WA_StyledBackground, True)
@@ -123,6 +124,11 @@ class CompanionCard(QFrame):
         plan.setCursor(Qt.PointingHandCursor)
         plan.clicked.connect(self._plan)
         bottom.addWidget(plan)
+        report = QPushButton("Open today's report")
+        report.setObjectName("lbSecondary")
+        report.setCursor(Qt.PointingHandCursor)
+        report.clicked.connect(self._report)
+        bottom.addWidget(report)
         self.status = QLabel("")
         self.status.setObjectName("setText")
         self.status.setWordWrap(True)
@@ -135,6 +141,10 @@ class CompanionCard(QFrame):
         self.switch.setText("On" if checked else "Off")
         if self.on_toggled is not None:
             self.on_toggled(checked)
+
+    def _report(self):
+        if self.on_report is not None:
+            self.on_report()
 
     def _plan(self):
         if self.on_plan is not None:

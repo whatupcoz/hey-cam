@@ -1,6 +1,6 @@
 import unittest
 
-from core.observation_report import build_report
+from core.observation_report import build_report, report_filename
 from core.observations import MODIFIERS, Objective, new_observation
 
 PAST = Objective("PAST", "Past verbs")
@@ -91,6 +91,10 @@ class OtherReportTests(unittest.TestCase):
             lines,
         )
 
+class FilenameTests(unittest.TestCase):
+    def test_report_filename(self):
+        self.assertEqual(report_filename(4, "2026-12-12"), "clase_04_2026-12-12.txt")
+        self.assertEqual(report_filename(40, "2026-12-12"), "clase_18_2026-12-12.txt")
 
 if __name__ == "__main__":
     unittest.main()
