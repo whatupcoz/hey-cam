@@ -1,3 +1,4 @@
+import time
 try:
     import winsound  # solo existe en Windows
 except ImportError:
@@ -14,6 +15,21 @@ SOUND_NAMES = ("wake", "ok", "error", "ticket", "freeze")
 # error  = oyó algo, pero no era un comando válido
 # ticket = se sumaron tickets a un estudiante
 # freeze = se le puso un congelamiento (Spanish freeze) a un estudiante
+
+# Ticket y freeze tienen prioridad: si uno sono hace poco, el "ok" del
+# comando no suena (winsound corta el sonido anterior y lo taparia).
+PRIORITY_SOUNDS = ("ticket", "freeze")
+PRIORITY_HOLD = 1.5   # segundos
+_last_priority = None
+
+
+def should_skip(name, now, last_priority, hold=PRIORITY_HOLD):
+    """True si el sonido 'ok' debe callarse porque ticket o freeze sono hace poco."""
+    return (
+        name == "ok"
+        and last_priority is not None
+        and 0 <= now - last_priority < hold
+    )
 
 KEEPALIVE_RATE = 44100
 _keepalive_stream = None
@@ -39,6 +55,12 @@ def play(name, enabled=True):
     """Reproduce un sonido en segundo plano. Devuelve True si lo inició."""
     if not enabled or winsound is None or name not in SOUND_NAMES:
         return False
+    global _last_priority
+    now = time.monotonic()
+    if should_skip(name, now, _last_priority):
+        return False
+    if name in PRIORITY_SOUNDS:
+        _last_priority = now
     path = sound_path(name)
     if not path.exists():
         return False
