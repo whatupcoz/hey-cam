@@ -1,0 +1,215 @@
+"""Controlador de observaciones: une el servidor del celular, la base del
+seguimiento, Class Flow y observations.db.
+
+EXPLORATORIO. Se crea una vez en el AppController, pero no hace nada hasta
+que se llama start(). Con el servidor apagado no hay temporizador ni
+archivo abierto: cero carga para la app.
+
+- La "foto" que ve el celular (grupo activo, estudiantes, clase de hoy, sus
+  objetivos y la etapa de Class Flow) se arma aqui, en el hilo de la
+  interfaz, y se renueva cada pocos segundos mientras el servidor esta
+  encendido.
+- Las notas que llegan del celular se recogen de la cola del servidor y se
+  guardan aqui, tambien en el hilo de la interfaz (TrackerStore y SQLite lo
+  exigen).
+- Debe cerrarse ANTES que Class Flow y que el seguimiento.
+- Nada de aqui debe tumbar la app: los errores se registran y se avisan.
+"""
+
+import logging
+import socket
+from pathlib import Path
+
+from PySide6.QtCore import QTimer
+
+from core.companion_server import CompanionError, CompanionServer
+from core.observation_store import ObservationStore, ObservationStoreError
+from core.observations import (
+    GENERAL_CODES,
+    MODIFIER_LABELS,
+    MODIFIERS,
+    ObservationError,
+    new_observation,
+    stage_for,
+)
+
+log = logging.getLogger(__name__)
+
+POLL_MS = 300            # cada cuanto se recogen las notas que llegaron
+STATE_EVERY = 7          # cada 7 vueltas (~2 s) se renueva la foto
+PAGE_PATH = Path(__file__).resolve().parent.parent / "assets" / "companion" / "notes.html"
+
+
+def local_ip():
+    """La IP de este PC en la red local (no envia nada por la red)."""
+    probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        probe.connect(("10.254.254.254", 1))
+        return probe.getsockname()[0]
+    except OSError:
+        return "127.0.0.1"
+    finally:
+        probe.close()
+
+
+class ObservationsController:
+    def __init__(self, parent, get_store, classflow):
+        self._get_store = get_store   # funcion() -> TrackerStore o None
+        self._classflow = classflow   # ClassFlowController (para la etapa)
+        self._notes = None            # ObservationStore, se abre al encender
+        self._server = None
+        self._ticks = 0
+        self.on_status = None         # funcion(texto) para avisar al docente
+
+        self._timer = QTimer(parent)
+        self._timer.setInterval(POLL_MS)
+        self._timer.timeout.connect(self._poll)
+
+    @property
+    def running(self):
+        return self._server is not None and self._server.running
+
+    # ---------- encender y apagar ----------
+
+    def start(self):
+        """Enciende el servidor. Devuelve un texto para el docente."""
+        if self.running:
+            return self._address_text()
+        if self._get_store() is None:
+            return "Notas: no se pudo abrir el seguimiento."
+        try:
+            if self._notes is None:
+                self._notes = ObservationStore()
+            page = PAGE_PATH.read_text(encoding="utf-8")
+            self._server = CompanionServer(page)
+            self._server.start()
+        except (ObservationStoreError, CompanionError, OSError) as error:
+            log.exception("No se pudo encender el servidor del celular")
+            self._server = None
+            return f"Notas: {error}"
+        self._push_state()
+        self._ticks = 0
+        self._timer.start()
+        return self._address_text()
+
+    def stop(self):
+        self._timer.stop()
+        if self._server is not None:
+            try:
+                self._server.stop()
+            except Exception:
+                log.exception("No se pudo apagar el servidor del celular")
+            self._server = None
+
+    def close(self):
+        self.stop()
+        if self._notes is not None:
+            self._notes.close()
+            self._notes = None
+
+    def _address_text(self):
+        return f"Notas en el celular: {self._server.address(local_ip())}"
+
+    # ---------- la foto del estado ----------
+
+    def _context(self):
+        """(store, class_id, period, lesson, stage) de ahora, o None."""
+        store = self._get_store()
+        if store is None:
+            return None
+        class_id = store.active_class_id()
+        if class_id is None:
+            return None
+        period = next(
+            (c.period for c in store.classes() if c.id == class_id), 1
+        )
+        lesson = store.reward_lesson(class_id)   # la de hoy si ya empezo
+        session = self._classflow.session
+        stage = None
+        if session is not None:
+            stage = stage_for(
+                session.started,
+                session.finished,
+                session.current_index,
+                [s.name for s in session.plan.stages],
+            )
+        return store, class_id, period, lesson, stage
+
+    def _push_state(self):
+        context = self._context()
+        if context is None:
+            self._server.set_state({"group": "Sin grupo activo"})
+            return
+        store, class_id, _, lesson, stage = context
+        group = next(
+            (c.name for c in store.classes() if c.id == class_id), ""
+        )
+        objectives = self._notes.objectives(class_id, lesson)
+        self._server.set_state({
+            "group": group,
+            "lesson": lesson,
+            "stage": stage,
+            "students": [
+                {"number": s.number, "name": s.name}
+                for s in store.students(class_id)
+            ],
+            "objectives": [
+                {"code": o.code, "label": o.label} for o in objectives
+            ],
+            "codes": [
+                {"code": c, "label": label} for c, label in GENERAL_CODES.items()
+            ],
+            "modifiers": [
+                {"key": k, "symbol": s, "label": MODIFIER_LABELS[k]}
+                for k, s in MODIFIERS.items()
+            ],
+        })
+
+    # ---------- lo que llega del celular ----------
+
+    def _poll(self):
+        try:
+            for item in self._server.pending():
+                self._apply(item)
+            self._ticks += 1
+            if self._ticks >= STATE_EVERY:
+                self._ticks = 0
+                self._push_state()
+        except Exception:
+            # Las notas nunca deben tumbar la app
+            log.exception("Error al procesar las notas del celular")
+
+    def _apply(self, item):
+        context = self._context()
+        if context is None:
+            self._say("Notas: no hay grupo activo; la nota no se guardo.")
+            return
+        _, class_id, period, lesson, stage = context
+        if item.get("kind") == "undo":
+            undone = self._notes.undo_last(class_id)
+            if undone is not None:
+                self._say(f"Nota deshecha: #{undone.number} {undone.code}")
+            return
+        try:
+            note = new_observation(
+                item["number"], item["code"], item["modifier"], lesson,
+                stage=stage,
+                detail=item.get("detail", ""),
+                objectives=self._notes.objectives(class_id, lesson),
+                aspect=item.get("aspect", ""),
+            )
+        except ObservationError as error:
+            self._say(f"Notas: {error}")
+            return
+        self._notes.add(class_id, period, note)
+        label = MODIFIER_LABELS[note.modifier]
+        aspect = f" > {note.aspect}" if note.aspect else ""
+        self._say(f"Nota: #{note.number} {note.code}{aspect} ({label})")
+
+    def _say(self, text):
+        log.info(text)
+        if self.on_status is not None:
+            try:
+                self.on_status(text)
+            except Exception:
+                log.exception("No se pudo mostrar el aviso de notas")

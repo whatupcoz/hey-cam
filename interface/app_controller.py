@@ -1,4 +1,5 @@
 import logging
+import os
 import time
 
 from PySide6.QtCore import QTimer
@@ -18,6 +19,7 @@ from interface.tracker_window import TrackerController
 from interface.vocabulary_controller import VocabularyController
 from interface.class_flow_bar import CORNER_RADIUS
 from interface.class_flow_controller import ClassFlowController
+from interface.observations_controller import ObservationsController
 from interface.microphone_widget import MicrophoneWidget
 from interface.pill_bar import PillBar
 from interface.reward_time_controller import RewardTimeController
@@ -59,6 +61,10 @@ class AppController(QWidget):
             self, lambda: self.tracker._ensure_store()
         )
         self.reward_time.on_tickets_changed = self._refresh_leaderboard
+        # EXPLORATORIO: notas desde el celular (solo con HEYCAM_COMPANION=1)
+        self.observations = ObservationsController(
+            self, lambda: self.tracker._ensure_store(), self.classflow
+        )
         self.rewards_page = None   # se crea al abrir Rewards por primera vez
 
         self.timer_widget = TimerWidget()
@@ -90,7 +96,16 @@ class AppController(QWidget):
         self.restore_settings()
         self.tracker.restore(self.settings.get("tracker"))
         self._build_pill_bar()
+        self.observations.on_status = self.voice_widget.set_status
+        if os.environ.get("HEYCAM_COMPANION") == "1":
+            QTimer.singleShot(1500, self._start_companion)
 
+    def _start_companion(self):
+        """EXPLORATORIO: enciende el servidor de notas del celular."""
+        text = self.observations.start()
+        print(text)   # tambien en la terminal, para copiar la direccion
+        self.voice_widget.set_status(text)
+        
     # ---------- barra de píldoras ----------
 
     def _build_pill_bar(self):
@@ -600,6 +615,7 @@ class AppController(QWidget):
         self.groups_help.close()
         self.badge.close()
         self.settings.set("tracker", self.tracker.state())
+        self.observations.close()
         self.reward_time.close()
         self.classflow.close()
         self.tracker.close()
