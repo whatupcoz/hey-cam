@@ -24,6 +24,7 @@ from pathlib import Path
 from PySide6.QtCore import QTimer
 
 from core.companion_server import CompanionError, CompanionServer
+from interface.slide_keys import press as press_slide_key
 from core.observation_report import build_report, report_filename
 from core.observation_store import (
     ObservationStore,
@@ -66,6 +67,7 @@ class ObservationsController:
         self._server = None
         self._ticks = 0
         self.on_status = None         # funcion(texto) para avisar al docente
+        self._slide_message = ""      # por que no se movio la presentacion
 
         self._timer = QTimer(parent)
         self._timer.setInterval(POLL_MS)
@@ -253,6 +255,7 @@ class ObservationsController:
             "group": group,
             "lesson": lesson,
             "stage": stage,
+            "slide_message": self._slide_message,
             "students": [
                 {"number": s.number, "name": s.name}
                 for s in store.students(class_id)
@@ -284,6 +287,12 @@ class ObservationsController:
             log.exception("Error al procesar las notas del celular")
 
     def _apply(self, item):
+        if item.get("kind") == "slide":
+            sent, text = press_slide_key(item.get("action"))
+            self._slide_message = "" if sent else text
+            self._say(text)
+            self._push_state()   # el celular ve enseguida si no se pudo
+            return
         context = self._context()
         if context is None:
             self._say("Notas: no hay grupo activo; la nota no se guardo.")

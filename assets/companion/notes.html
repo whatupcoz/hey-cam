@@ -16,6 +16,9 @@
            border-bottom: 1px solid var(--line); padding: 10px 14px; }
   .brand { font-weight: 700; color: var(--teal); }
   .info { font-size: 14px; color: var(--muted); margin-top: 2px; }
+  .tabs { display: flex; gap: 8px; margin-top: 10px; }
+  .tab { flex: 1; min-height: 40px; padding: 8px; font-weight: 600; }
+  .tab.active { background: var(--teal); color: #0f1b2d; border-color: var(--teal); }
   main { padding: 20px 14px 120px; }
   h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em;
        color: var(--muted); margin: 18px 0 8px; }
@@ -39,6 +42,19 @@
   .who { font-size: 18px; font-weight: 700; margin-top: 6px; }
   input { width: 100%; font: inherit; padding: 12px; border-radius: 10px;
           border: 1px solid var(--line); background: #0b1524; color: var(--text); }
+  .slideMain { display: grid; grid-template-columns: 1fr 2fr; gap: 10px; }
+  .slideMain button { min-height: 200px; }
+  .slideMain b { font-size: 26px; }
+  .slideMain span { font-size: 15px; color: var(--text); margin-top: 4px; }
+  .slideNext { background: var(--teal); border-color: var(--teal); }
+  .slideNext b, .slideNext span { color: #0f1b2d; }
+  .slideScreens { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+  .slideScreens button { min-height: 70px; }
+  .slideBlack { background: #000; }
+  .slideWhite { background: #f2f2f2; }
+  .slideWhite b { color: #0f1b2d; }
+  .slideMsg { margin-top: 14px; font-size: 14px; color: var(--bad); min-height: 20px; }
+  .slideHint { margin-top: 6px; font-size: 13px; color: var(--muted); }
   #toast { position: fixed; left: 12px; right: 12px; bottom: 12px; z-index: 3;
            display: none; align-items: center; justify-content: space-between; gap: 10px;
            background: var(--panel); border: 1px solid var(--teal); border-radius: 14px;
@@ -51,41 +67,60 @@
 </head>
 <body>
 <header>
-  <div class="brand">Hey Cam · Notas</div>
+  <div class="brand">Hey Cam</div>
   <div class="info" id="info">Conectando…</div>
+  <div class="tabs">
+    <button class="tab active" id="tabNotes" onclick="setTab('notes')">Notas</button>
+    <button class="tab" id="tabSlides" onclick="setTab('slides')">Slides</button>
+  </div>
 </header>
 <main>
-  <section id="stepStudent">
-    <h2>1 · Estudiante</h2>
-    <div class="grid" id="students"></div>
-    <h2>Últimas notas</h2>
-    <div id="recent"></div>
-  </section>
+  <div id="notesArea">
+    <section id="stepStudent">
+      <h2>1 · Estudiante</h2>
+      <div class="grid" id="students"></div>
+      <h2>Últimas notas</h2>
+      <div id="recent"></div>
+    </section>
 
-  <section id="stepCode" class="hidden">
-    <button class="back" onclick="showStudents()">‹ Cambiar estudiante</button>
-    <div class="who" id="who"></div>
-    <h2 id="objTitle">Objetivos de hoy</h2>
-    <div class="grid" id="objectives"></div>
-    <h2>Códigos generales</h2>
-    <div class="grid" id="codes"></div>
-  </section>
+    <section id="stepCode" class="hidden">
+      <button class="back" onclick="showStudents()">‹ Cambiar estudiante</button>
+      <div class="who" id="who"></div>
+      <h2 id="objTitle">Objetivos de hoy</h2>
+      <div class="grid" id="objectives"></div>
+      <h2>Códigos generales</h2>
+      <div class="grid" id="codes"></div>
+    </section>
 
-  <section id="stepMod" class="hidden">
-    <button class="back" onclick="showCodes()">‹ Cambiar código</button>
-    <div class="who" id="who2"></div>
-    <div id="relatedBox" class="hidden">
-      <h2>Relacionado con (opcional)</h2>
-      <div class="grid" id="related"></div>
+    <section id="stepMod" class="hidden">
+      <button class="back" onclick="showCodes()">‹ Cambiar código</button>
+      <div class="who" id="who2"></div>
+      <div id="relatedBox" class="hidden">
+        <h2>Relacionado con (opcional)</h2>
+        <div class="grid" id="related"></div>
+      </div>
+      <div id="aspectBox" class="hidden">
+        <h2>Aspecto (opcional)</h2>
+        <div class="grid" id="aspects"></div>
+      </div>
+      <h2>Detalle (opcional)</h2>
+      <input id="detail" maxlength="120" placeholder="Ej.: said “I am agree”">
+      <h2>2 · ¿Cómo fue?</h2>
+      <div class="grid mods" id="mods"></div>
+    </section>
+  </div>
+
+  <section id="slidesArea" class="hidden">
+    <div class="slideMain">
+      <button onclick="slide('previous')"><b>◀</b><span>Anterior</span></button>
+      <button class="slideNext" onclick="slide('next')"><b>▶</b><span>Siguiente</span></button>
     </div>
-    <div id="aspectBox" class="hidden">
-      <h2>Aspecto (opcional)</h2>
-      <div class="grid" id="aspects"></div>
+    <div class="slideScreens">
+      <button class="slideBlack" onclick="slide('black')"><b>■</b><span>Pantalla negra</span></button>
+      <button class="slideWhite" onclick="slide('white')"><b>□</b><span>Pantalla blanca</span></button>
     </div>
-    <h2>Detalle (opcional)</h2>
-    <input id="detail" maxlength="120" placeholder="Ej.: said “I am agree”">
-    <h2>2 · ¿Cómo fue?</h2>
-    <div class="grid mods" id="mods"></div>
+    <div class="slideMsg" id="slideMsg"></div>
+    <div class="slideHint">La presentación debe estar en modo presentación (F5) y al frente en el computador.</div>
   </section>
 </main>
 
@@ -130,10 +165,43 @@
     });
   }
 
+  // ---------- pestañas ----------
+
+  function setTab(name) {
+    const slides = name === "slides";
+    $("notesArea").classList.toggle("hidden", slides);
+    $("slidesArea").classList.toggle("hidden", !slides);
+    $("tabNotes").classList.toggle("active", !slides);
+    $("tabSlides").classList.toggle("active", slides);
+    window.scrollTo(0, 0);
+  }
+
+  // ---------- slides ----------
+
+  async function slide(action) {
+    if (navigator.vibrate) navigator.vibrate(30);
+    try {
+      const r = await fetch(api("/api/slide"), {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: action }) });
+      if (!r.ok) {
+        const data = await r.json();
+        throw new Error(data.error || "Error");
+      }
+      setTimeout(refresh, 400);   // trae el aviso si la presentacion no estaba al frente
+    } catch (e) {
+      $("slideMsg").textContent =
+        e instanceof TypeError ? "Sin conexión con Hey Cam" : e.message;
+    }
+  }
+
+  // ---------- notas ----------
+
   function render() {
     const parts = [state.group, state.lesson ? "Clase " + state.lesson : "",
                    state.stage || "Sin Class Flow"].filter(Boolean);
     $("info").textContent = parts.join(" · ");
+    $("slideMsg").textContent = state.slide_message || "";
     const s = $("students"); s.replaceChildren();
     state.students.forEach(st =>
       s.appendChild(makeButton("student", st.number, st.name, () => chooseStudent(st))));

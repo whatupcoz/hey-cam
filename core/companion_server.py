@@ -30,6 +30,7 @@ from core.observations import (
 DEFAULT_PORT = 8765
 PORT_TRIES = 10       # si 8765 esta ocupado, prueba 8766, 8767...
 MAX_BODY = 4096       # bytes; una nota es mucho mas pequena
+SLIDE_ACTIONS = ("next", "previous", "black", "white")
 
 
 class CompanionError(Exception):
@@ -211,6 +212,12 @@ class CompanionServer:
                     except ObservationError as error:
                         return self._json(400, {"error": str(error)})
                     return self._json(202, {"queued": True, "note": item})
+                if url.path == "/api/slide":
+                    action = data.get("action")
+                    if action not in SLIDE_ACTIONS:
+                        return self._json(400, {"error": "Orden de slides no valida."})
+                    server._queue.put({"kind": "slide", "action": action})
+                    return self._json(202, {"queued": True})
                 if url.path == "/api/undo":
                     server._queue.put({"kind": "undo"})
                     return self._json(202, {"queued": True})

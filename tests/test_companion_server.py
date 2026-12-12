@@ -96,6 +96,16 @@ class CompanionServerTests(unittest.TestCase):
         self.assertEqual(status, 202)
         self.assertEqual(self.server.pending(), [{"kind": "undo"}])
 
+    def test_slide_action_is_queued(self):
+        status, _ = self.call("/api/slide", {"action": "next"})
+        self.assertEqual(status, 202)
+        self.assertEqual(self.server.pending(), [{"kind": "slide", "action": "next"}])
+
+    def test_unknown_slide_action_is_rejected(self):
+        status, _ = self.call("/api/slide", {"action": "delete"})
+        self.assertEqual(status, 400)
+        self.assertEqual(self.server.pending(), [])
+
     def test_bad_json_is_rejected(self):
         status, _ = self.call("/api/note", raw=b"not json")
         self.assertEqual(status, 400)
