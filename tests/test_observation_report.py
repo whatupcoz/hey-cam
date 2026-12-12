@@ -6,11 +6,13 @@ from core.observations import MODIFIERS, Objective, new_observation
 PAST = Objective("PAST", "Past verbs")
 STUDENTS = [(1, "Ana"), (2, "Luis"), (3, "Sofia"), (4, "Mateo")]
 MINUS = MODIFIERS["minus"]
+B = "\u2022"
+D = " \u00b7 "
 
 
-def note(number, code, modifier, time, stage=None, detail=""):
+def note(number, code, modifier, time, stage=None, detail="", aspect=""):
     return new_observation(
-        number, code, modifier, 4, stage=stage, detail=detail,
+        number, code, modifier, 4, stage=stage, detail=detail, aspect=aspect,
         objectives=[PAST], created_at=f"2026-12-12T{time}:00",
     )
 
@@ -21,6 +23,8 @@ NOTES = [
     note(1, "PAST", "plus", "10:40", stage="Free Practice"),
     note(2, "SP", "minus", "10:45"),
     note(2, "P", "unclear", "10:50"),
+    note(3, "SP", "mixed", "10:55"),
+    note(1, "P", "plus", "11:00"),
 ]
 
 
@@ -31,51 +35,61 @@ class ReportTests(unittest.TestCase):
         ).splitlines()
 
     def test_header(self):
-        self.assertEqual(self.lines[0], "OBSERVACIONES \u2014 Grupo A2 \u00b7 Clase 4")
-        self.assertEqual(
-            self.lines[1],
-            "Fecha: 2026-12-12 \u00b7 5 notas \u00b7 solo para el docente",
-        )
+        self.assertEqual(self.lines[0], f"OBSERVACIONES \u2014 Grupo A2{D}Clase 4")
+        self.assertEqual(self.lines[1], f"Fecha: 2026-12-12{D}7 notas{D}solo para el docente")
+
+    def test_whole_class_theme(self):
+        self.assertIn(f"    {B} SP Uses Spanish: 2 Luis \u00d72, 3 Sofia", self.lines)
+
+    def test_individual_follow_up(self):
+        self.assertIn(f"    {B} 2 Luis: SP Uses Spanish \u00d72", self.lines)
+        self.assertNotIn(f"    {B} 1 Ana: PAST Past verbs", self.lines)   # solo 1 nota
+
+    def test_to_confirm(self):
+        self.assertIn(f"    {B} 2 Luis: P Participation", self.lines)
+
+    def test_not_observed(self):
+        position = self.lines.index("  Sin observar hoy:")
+        self.assertEqual(self.lines[position + 1], "    4 Mateo")
+
+    def test_strengths(self):
+        position = self.lines.index("FORTALEZAS")
+        self.assertEqual(self.lines[position + 1], f"  {B} PAST Past verbs: 1 Ana")
+        self.assertEqual(self.lines[position + 2], f"  {B} P Participation: 1 Ana")
 
     def test_objective_uses_the_latest_note(self):
         self.assertIn("PAST (Past verbs)", self.lines)
         self.assertIn("  + Bien: 1 Ana", self.lines)
-        self.assertIn(f"  {MINUS} A mejorar: \u2014", self.lines)
         self.assertIn("  Sin observar: 2 Luis, 3 Sofia, 4 Mateo", self.lines)
 
-    def test_each_note_with_time_stage_and_detail(self):
+    def test_detail_with_full_names(self):
         self.assertIn(
-            f"  10:30 \u00b7 Free Practice \u00b7 PAST{MINUS} (A mejorar)", self.lines
-        )
-        self.assertIn(
-            f'  10:35 \u00b7 Sin etapa \u00b7 SP{MINUS} (A mejorar)  "said I listening"',
+            f'  10:35{D}Sin etapa{D}SP Uses Spanish{D}{MINUS} A mejorar  "said I listening"',
             self.lines,
         )
-
-    def test_repeated_notes_are_counted(self):
-        self.assertIn(f"  Se repite: SP{MINUS} \u00d72", self.lines)
 
     def test_private_notes_are_marked(self):
         self.assertIn(
-            "  10:50 \u00b7 Sin etapa \u00b7 P? (Observar m\u00e1s)  [privada]",
+            f"  10:50{D}Sin etapa{D}P Participation{D}? Observar m\u00e1s  [privada]",
             self.lines,
         )
 
-    def test_students_without_notes(self):
-        position = self.lines.index("SIN NOTAS HOY")
-        self.assertEqual(self.lines[position + 1], "  3 Sofia, 4 Mateo")
 
-
-class EmptyReportTests(unittest.TestCase):
-    def test_no_objectives_and_no_notes(self):
-        lines = build_report("Grupo A2", 4, [], [], STUDENTS).splitlines()
+class OtherReportTests(unittest.TestCase):
+    def test_nothing_pending_and_no_notes(self):
+        lines = build_report("G", 4, [], [], STUDENTS).splitlines()
+        self.assertEqual(lines[1], f"0 notas{D}solo para el docente")
+        self.assertIn("  Nada pendiente en esta clase.", lines)
+        self.assertIn("    1 Ana, 2 Luis, 3 Sofia, 4 Mateo", lines)
         self.assertNotIn("OBJETIVOS DE LA CLASE", lines)
-        self.assertEqual(lines[1], "0 notas \u00b7 solo para el docente")
-        self.assertIn("  1 Ana, 2 Luis, 3 Sofia, 4 Mateo", lines)
 
-    def test_one_note_is_singular(self):
-        lines = build_report("G", 1, NOTES[:1], [PAST], STUDENTS).splitlines()
-        self.assertTrue(lines[1].startswith("1 nota \u00b7"))
+    def test_objective_with_aspect_shows_both_names(self):
+        notes = [note(1, "PAST", "minus", "10:00", aspect="PR")]
+        lines = build_report("G", 4, notes, [PAST], STUDENTS).splitlines()
+        self.assertIn(
+            f"  10:00{D}Sin etapa{D}PAST Past verbs > PR Pronunciation{D}{MINUS} A mejorar",
+            lines,
+        )
 
 
 if __name__ == "__main__":
