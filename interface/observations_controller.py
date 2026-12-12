@@ -42,8 +42,8 @@ from core.observations import (
 
 log = logging.getLogger(__name__)
 
-POLL_MS = 300            # cada cuanto se recogen las notas que llegaron
-STATE_EVERY = 7          # cada 7 vueltas (~2 s) se renueva la foto
+POLL_MS = 50             # cada cuanto se recoge lo que llego (slides al instante)
+STATE_EVERY = 40         # cada 40 vueltas (~2 s) se renueva la foto
 PAGE_PATH = Path(__file__).resolve().parent.parent / "assets" / "companion" / "notes.html"
 
 

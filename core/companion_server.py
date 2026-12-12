@@ -157,6 +157,10 @@ class CompanionServer:
         server = self
 
         class Handler(BaseHTTPRequestHandler):
+            # Conexion abierta entre toques (mas rapido con el hotspot);
+            # una conexion sin uso se cierra sola a los 30 s
+            protocol_version = "HTTP/1.1"
+            timeout = 30
             def log_message(self, fmt, *args):
                 pass   # sin ruido en la consola
 
