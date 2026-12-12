@@ -1,5 +1,4 @@
 import logging
-import os
 import time
 
 from PySide6.QtCore import QTimer
@@ -20,6 +19,7 @@ from interface.vocabulary_controller import VocabularyController
 from interface.class_flow_bar import CORNER_RADIUS
 from interface.class_flow_controller import ClassFlowController
 from interface.observations_controller import ObservationsController
+from interface.companion_card import CompanionCard
 from interface.microphone_widget import MicrophoneWidget
 from interface.pill_bar import PillBar
 from interface.reward_time_controller import RewardTimeController
@@ -96,16 +96,29 @@ class AppController(QWidget):
         self.restore_settings()
         self.tracker.restore(self.settings.get("tracker"))
         self._build_pill_bar()
-        self.observations.on_status = self.voice_widget.set_status
-        if os.environ.get("HEYCAM_COMPANION") == "1":
-            QTimer.singleShot(1500, self._start_companion)
+        # EXPLORATORIO: tarjeta "Phone Notes" en Settings
+        self.companion_card = CompanionCard()
+        self.companion_card.on_toggled = self._set_companion
+        self.companion_card.on_plan = self._plan_objectives
+        self.observations.on_status = self.companion_card.set_status
+        self.teacher_panel.host_settings_card(self.companion_card)
 
-    def _start_companion(self):
-        """EXPLORATORIO: enciende el servidor de notas del celular."""
-        text = self.observations.start()
-        print(text)   # tambien en la terminal, para copiar la direccion
-        self.voice_widget.set_status(text)
-        
+    def _set_companion(self, on):
+        """Enciende o apaga las notas desde el celular (tarjeta Phone Notes)."""
+        if on:
+            text = self.observations.start()
+        else:
+            self.observations.stop()
+            text = "Notas apagadas."
+        self.companion_card.set_running(self.observations.address)
+        self.companion_card.set_status("" if self.observations.running else text)
+
+    def _plan_objectives(self):
+        """Abre la ventana para planear objetivos del grupo activo."""
+        text = self.observations.open_objectives(self.teacher_panel)
+        if text:
+            self.companion_card.set_status(text)
+
     # ---------- barra de píldoras ----------
 
     def _build_pill_bar(self):

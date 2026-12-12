@@ -481,6 +481,10 @@ class TeacherPanel(QWidget):
         screen_row.addWidget(screen_button)
         self.settings_card_layout.addLayout(screen_row)
         column.addWidget(voice_card)
+        # Espacio para tarjetas que se agregan desde afuera (Phone Notes)
+        self.extra_settings = QVBoxLayout()
+        self.extra_settings.setSpacing(14)
+        column.addLayout(self.extra_settings)
 
         display_card = self._settings_card(
             "monitor", "Display Settings",
@@ -774,6 +778,10 @@ class TeacherPanel(QWidget):
         """Aloja los controles de voz y micrófono en la página Settings."""
         self.settings_card_layout.insertWidget(1, voice_widget)
         self.settings_card_layout.insertWidget(2, microphone_widget)
+
+    def host_settings_card(self, card):
+        """Agrega una tarjeta a Settings, debajo de Voice & Audio."""
+        self.extra_settings.addWidget(card)
 
     def set_display_options(self, values):
         """Pone los interruptores de Display Settings sin avisar al exterior."""

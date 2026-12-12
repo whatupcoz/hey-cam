@@ -2,8 +2,8 @@
 seguimiento, Class Flow y observations.db.
 
 EXPLORATORIO. Se crea una vez en el AppController, pero no hace nada hasta
-que se llama start(). Con el servidor apagado no hay temporizador ni
-archivo abierto: cero carga para la app.
+que se llama start() (la tarjeta "Phone Notes" de Settings). Con el servidor
+apagado no hay temporizador: cero carga para la app.
 
 - La "foto" que ve el celular (grupo activo, estudiantes, clase de hoy, sus
   objetivos y la etapa de Class Flow) se arma aqui, en el hilo de la
@@ -56,7 +56,7 @@ class ObservationsController:
     def __init__(self, parent, get_store, classflow):
         self._get_store = get_store   # funcion() -> TrackerStore o None
         self._classflow = classflow   # ClassFlowController (para la etapa)
-        self._notes = None            # ObservationStore, se abre al encender
+        self._notes = None            # ObservationStore, se abre cuando hace falta
         self._server = None
         self._ticks = 0
         self.on_status = None         # funcion(texto) para avisar al docente
@@ -69,7 +69,18 @@ class ObservationsController:
     def running(self):
         return self._server is not None and self._server.running
 
+    @property
+    def address(self):
+        """La direccion para el celular, o None si el servidor esta apagado."""
+        return self._server.address(local_ip()) if self.running else None
+
     # ---------- encender y apagar ----------
+
+    def _ensure_notes(self):
+        """Abre observations.db la primera vez. Lanza ObservationStoreError."""
+        if self._notes is None:
+            self._notes = ObservationStore()
+        return self._notes
 
     def start(self):
         """Enciende el servidor. Devuelve un texto para el docente."""
@@ -78,8 +89,7 @@ class ObservationsController:
         if self._get_store() is None:
             return "Notas: no se pudo abrir el seguimiento."
         try:
-            if self._notes is None:
-                self._notes = ObservationStore()
+            self._ensure_notes()
             page = PAGE_PATH.read_text(encoding="utf-8")
             self._server = CompanionServer(page)
             self._server.start()
@@ -108,7 +118,31 @@ class ObservationsController:
             self._notes = None
 
     def _address_text(self):
-        return f"Notas en el celular: {self._server.address(local_ip())}"
+        return f"Notas en el celular: {self.address}"
+
+    # ---------- objetivos ----------
+
+    def open_objectives(self, parent=None):
+        """Abre la ventana para planear objetivos del grupo activo.
+        Devuelve None si se abrio, o un texto si no se pudo."""
+        from interface.objectives_dialog import ObjectivesDialog
+
+        store = self._get_store()
+        if store is None:
+            return "Notas: no se pudo abrir el seguimiento."
+        class_id = store.active_class_id()
+        if class_id is None:
+            return "Notas: no hay grupo activo."
+        try:
+            notes = self._ensure_notes()
+        except ObservationStoreError as error:
+            return f"Notas: {error}"
+        name = next((c.name for c in store.classes() if c.id == class_id), "")
+        dialog = ObjectivesDialog(notes, class_id, name, store.lesson(class_id), parent)
+        dialog.exec()
+        if self.running:
+            self._push_state()   # el celular ve los objetivos nuevos enseguida
+        return None
 
     # ---------- la foto del estado ----------
 
