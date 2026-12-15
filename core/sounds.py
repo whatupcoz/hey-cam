@@ -9,12 +9,13 @@ from core.paths import app_dir
 # Los sonidos son archivos .wav en assets/sounds. Los tres primeros (pitidos)
 # los crea make_sounds.py; "ticket" y "freeze" son grabaciones (ver CREDITS.txt
 # en esa carpeta).
-SOUND_NAMES = ("wake", "ok", "error", "ticket", "freeze")
+SOUND_NAMES = ("wake", "ok", "error", "ticket", "freeze", "hand")
 # wake   = oyó la frase de activación
 # ok     = entendió el comando
 # error  = oyó algo, pero no era un comando válido
 # ticket = se sumaron tickets a un estudiante
 # freeze = se le puso un congelamiento (Spanish freeze) a un estudiante
+# hand   = la camara vio la primera mano levantada (Hands Up)
 
 # Ticket y freeze tienen prioridad: si uno sono hace poco, el "ok" del
 # comando no suena (winsound corta el sonido anterior y lo taparia).

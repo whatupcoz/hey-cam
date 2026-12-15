@@ -75,7 +75,8 @@ class AppController(QWidget):
         )
         self.rewards_page = None   # se crea al abrir Rewards por primera vez
         self.hands_up = HandsUpController(
-            lambda: self.tracker._ensure_store(), self.settings
+            lambda: self.tracker._ensure_store(), self.settings,
+            lambda: self.timer_widget.sound_enabled,
         )
 
         self.timer_widget = TimerWidget()

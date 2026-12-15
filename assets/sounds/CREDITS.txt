@@ -11,5 +11,9 @@ freeze.wav
   Basado en "iced-magic-1" de Yodguard (Pixabay).
   Primeros 3 segundos, convertido a mono, con salida suave al final.
 
+hand.wav
+  Basado en "New Notification 3" de Dragon-Studio (Pixabay).
+  Convertido a mono, volumen al 80 % y salida suave al final.
+
 Antes de distribuir la app, confirmar la licencia de cada archivo en su
 página de Pixabay (Pixabay Content License).

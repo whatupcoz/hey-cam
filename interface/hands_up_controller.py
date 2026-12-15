@@ -14,6 +14,7 @@ import time
 
 from core.hand_tracker import HandTracker
 from core.raise_queue import RaiseQueue
+from core.sounds import play
 from interface.hands_up_card import HandsUpCard
 from interface.hands_up_widget import HandsUpWidget
 
@@ -26,8 +27,9 @@ CAMERA_NOTE = (
 
 
 class HandsUpController:
-    def __init__(self, get_store, settings):
+    def __init__(self, get_store, settings, sound_enabled=lambda: True):
         self._get_store = get_store
+        self._sound_enabled = sound_enabled
         self._settings = settings
         self.queue = RaiseQueue()
         self.cards = HandTracker()   # que tarjetas cuentan como mano levantada
@@ -107,8 +109,11 @@ class HandsUpController:
         if number not in valid:
             return f"Estudiante {number} no esta en el grupo"
         name = self._label(number)
+        was_empty = not self.queue.numbers()
         if not self.queue.add(number):
             return f"{name} ya esta en la cola"
+        if source == "camera" and was_empty:
+            play("hand", self._sound_enabled())   # aviso corto solo a la primera
         self._log(number, "raised", source)
         self._changed()
         return f"{name} levanto la mano"

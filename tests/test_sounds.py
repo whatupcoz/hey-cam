@@ -33,6 +33,7 @@ class NewSoundsTests(unittest.TestCase):
     def test_ticket_and_freeze_are_registered(self):
         self.assertIn("ticket", sounds.SOUND_NAMES)
         self.assertIn("freeze", sounds.SOUND_NAMES)
+        self.assertIn("hand", sounds.SOUND_NAMES)
 
     def test_their_lengths_are_reasonable(self):
         limits = {"ticket": 2.0, "freeze": 3.2}
