@@ -25,6 +25,7 @@ from PySide6.QtCore import QTimer
 
 from core.companion_server import CompanionError, CompanionServer
 from interface.slide_keys import press as press_slide_key
+from core.observation_pdf import build_html, pdf_filename
 from core.observation_report import build_report, report_filename
 from core.observation_store import (
     ObservationStore,
@@ -175,10 +176,13 @@ class ObservationsController:
     # ---------- reporte ----------
 
     def write_report(self, only_if_notes=False, folder=None):
-        """Escribe el reporte .txt de la clase de hoy del grupo activo.
-        Devuelve (ruta, None) si se escribio, o (None, texto) si no. Con
-        only_if_notes=True no escribe nada cuando no hubo notas (para el fin
-        de clase automatico) y devuelve (None, None).
+        """Escribe el reporte de la clase de hoy del grupo activo: un PDF
+        (visual, con el bloque para la IA al final) en 'folder' y, de
+        respaldo, el .txt en la carpeta de observaciones. Devuelve
+        (ruta del PDF, None); si el PDF no se pudo crear, (ruta del .txt,
+        None). Si no se escribio nada, (None, texto). Con only_if_notes=True
+        no escribe nada cuando no hubo notas (para el fin de clase
+        automatico) y devuelve (None, None).
         """
         store = self._get_store()
         if store is None:
@@ -196,22 +200,32 @@ class ObservationsController:
             if not notes and only_if_notes:
                 return None, None
             today = date.today().isoformat()
+            objectives = notes_store.objectives(class_id, lesson)
+            students = [(s.number, s.name) for s in store.students(class_id)]
             text = build_report(
-                info.name, lesson, notes,
-                notes_store.objectives(class_id, lesson),
-                [(s.number, s.name) for s in store.students(class_id)],
-                day=today,
+                info.name, lesson, notes, objectives, students, day=today,
             )
-            if folder is None:
-                folder = default_observations_path().parent / "observaciones"
-            folder = Path(folder)
-            folder.mkdir(parents=True, exist_ok=True)
-            path = folder / report_filename(lesson, today)
-            path.write_text(text, encoding="utf-8")
+            backup = default_observations_path().parent / "observaciones"
+            backup.mkdir(parents=True, exist_ok=True)
+            txt_path = backup / report_filename(lesson, today)
+            txt_path.write_text(text, encoding="utf-8")
         except Exception as error:
             log.exception("No se pudo escribir el reporte de observaciones")
             return None, f"Notas: no se pudo escribir el reporte ({error})"
-        return path, None
+
+        try:
+            from interface.vocab_summary import write_pdf   # solo cuando hace falta
+            target = Path(folder) if folder is not None else backup
+            target.mkdir(parents=True, exist_ok=True)
+            pdf_path = target / pdf_filename(info.name, lesson, today)
+            write_pdf(
+                build_html(info.name, lesson, notes, objectives, students, day=today),
+                pdf_path,
+            )
+            return pdf_path, None
+        except Exception:
+            log.exception("No se pudo crear el PDF de observaciones")
+            return txt_path, None
 
     def today_count(self):
         """Cuantas notas tiene la clase de hoy del grupo activo (0 si no se sabe)."""

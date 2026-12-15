@@ -229,7 +229,7 @@ class AppController(QWidget):
             self._select_group(class_id)
 
     def _open_report(self):
-        """Crea o actualiza el reporte de hoy y lo abre en el Bloc de notas."""
+        """Crea o actualiza el reporte de hoy y lo abre."""
         path, text = self.observations.write_report()
         if path is None:
             self.companion_card.set_status(text or "")

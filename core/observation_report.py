@@ -92,8 +92,15 @@ def build_report(group, lesson, notes, objectives, students, day=""):
     return "\n".join(lines) + "\n"
 
 
-def _action_section(notes, numbers, names, labels):
-    lines = ["PARA ACTUAR"]
+def action_data(notes, numbers):
+    """Lo que conviene atender, ya calculado (lo usan el texto y el PDF).
+
+    Devuelve (temas, seguimiento, por_confirmar, sin_observar):
+    - temas: [((codigo, aspecto), {numero: veces})] con THEME_MIN_STUDENTS o mas
+    - seguimiento: [(numero, {(codigo, aspecto): veces})] con FOLLOW_UP_MIN_NOTES o mas
+    - por_confirmar: las notas "Observar mas"
+    - sin_observar: numeros de estudiantes sin ninguna nota
+    """
     by_topic = {}     # (codigo, aspecto) -> {numero: veces}
     by_student = {}   # numero -> {(codigo, aspecto): veces}
     for note in notes:
@@ -103,6 +110,19 @@ def _action_section(notes, numbers, names, labels):
             _add(by_student, note.number, topic)
 
     themes = [(t, who) for t, who in by_topic.items() if len(who) >= THEME_MIN_STUDENTS]
+    follow = [
+        (number, topics) for number, topics in sorted(by_student.items())
+        if sum(topics.values()) >= FOLLOW_UP_MIN_NOTES
+    ]
+    unclear = [n for n in notes if n.modifier == "unclear"]
+    observed = {note.number for note in notes}
+    without = [n for n in numbers if n not in observed]
+    return themes, follow, unclear, without
+
+
+def _action_section(notes, numbers, names, labels):
+    lines = ["PARA ACTUAR"]
+    themes, follow, unclear, without = action_data(notes, numbers)
     if themes:
         lines.append(
             f"  Para repasar con toda la clase ({THEME_MIN_STUDENTS} o m\u00e1s estudiantes):"
@@ -110,10 +130,6 @@ def _action_section(notes, numbers, names, labels):
         for topic, who in themes:
             lines.append(f"    {BULLET} {topic_text(*topic, labels)}: {_people(who, names)}")
 
-    follow = [
-        (number, topics) for number, topics in sorted(by_student.items())
-        if sum(topics.values()) >= FOLLOW_UP_MIN_NOTES
-    ]
     if follow:
         lines.append(
             f"  Seguimiento individual ({FOLLOW_UP_MIN_NOTES} o m\u00e1s notas por mejorar):"
@@ -124,7 +140,6 @@ def _action_section(notes, numbers, names, labels):
             )
             lines.append(f"    {BULLET} {_who(number, names)}: {items}")
 
-    unclear = [n for n in notes if n.modifier == "unclear"]
     if unclear:
         lines.append("  Por confirmar (Observar m\u00e1s):")
         for note in unclear:
@@ -136,8 +151,6 @@ def _action_section(notes, numbers, names, labels):
     if not (themes or follow or unclear):
         lines.append("  Nada pendiente en esta clase.")
 
-    observed = {note.number for note in notes}
-    without = [n for n in numbers if n not in observed]
     if without:
         lines.append("  Sin observar hoy:")
         lines.append("    " + _list(without, names))
