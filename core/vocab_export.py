@@ -28,12 +28,22 @@ def clean_email(text):
     return text if EMAIL_PATTERN.fullmatch(text) else ""
 
 
-def file_stem(moment=None):
-    """El nombre base de los archivos: 'Vocabulary 2026-12-11 1123' (fecha y
-    hora, para que cada resumen del dia sea un archivo aparte y nunca se
-    reemplace uno que esta abierto o que ya enviaste)."""
+FORBIDDEN_IN_NAMES = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+
+
+def safe_name(text):
+    """El texto sin los caracteres que Windows no deja en un nombre de archivo."""
+    return re.sub(r"\s+", " ", FORBIDDEN_IN_NAMES.sub("-", str(text or ""))).strip(" .-")
+
+
+def file_stem(moment=None, group=""):
+    """El nombre base de los archivos: 'Vocabulary TA2.1 9-00 AM 2026-12-11 1123'
+    (grupo, fecha y hora, para que cada resumen sea un archivo aparte y nunca
+    se reemplace uno que esta abierto o que ya enviaste)."""
     moment = moment or datetime.now()
-    return f"Vocabulary {moment:%Y-%m-%d %H%M}"
+    label = safe_name(group)
+    middle = f" {label}" if label else ""
+    return f"Vocabulary{middle} {moment:%Y-%m-%d %H%M}"
 
 
 def default_folder():
@@ -63,18 +73,20 @@ def _entry_text(entry):
     return "\n".join(lines)
 
 
-def heading_text(day=None):
-    return f"Vocabulary - {(day or date.today()):%d/%m/%Y}"
+def heading_text(day=None, group=""):
+    group = str(group or "").strip()
+    label = f" - {group}" if group else ""
+    return f"Vocabulary{label} - {(day or date.today()):%d/%m/%Y}"
 
 
-def build_text(entries, day=None):
+def build_text(entries, day=None, group=""):
     """Todo el resumen como texto simple (para pegar en Q10)."""
-    parts = [heading_text(day)]
+    parts = [heading_text(day, group)]
     parts.extend(_entry_text(e) for e in entries)
     return "\n\n".join(parts) + "\n"
 
 
-def build_body(entries, day=None, limit=MAX_BODY_CHARS):
+def build_body(entries, day=None, limit=MAX_BODY_CHARS, group=""):
     """El cuerpo del correo: la lista en texto, recortada para que el enlace no
     sea enorme; si no cabe todo, avisa que el resto esta en el PDF."""
     chosen, size = [], 0
@@ -85,7 +97,7 @@ def build_body(entries, day=None, limit=MAX_BODY_CHARS):
             break
         chosen.append(block)
         size += len(block) + 2
-    return "\n\n".join([heading_text(day)] + chosen) + "\n"
+    return "\n\n".join([heading_text(day, group)] + chosen) + "\n"
 
 
 IMAGE_WIDTH = 130   # ancho de la miniatura en el PDF (px del documento)
@@ -108,7 +120,7 @@ def _html_block(entry):
     return "".join(out)
 
 
-def build_html(entries, day=None, images=None):
+def build_html(entries, day=None, images=None, group=""):
     """El resumen como HTML sencillo, que Qt convierte a PDF.
 
     images: {posicion de la palabra: nombre del recurso de imagen}. Las palabras
@@ -118,7 +130,7 @@ def build_html(entries, day=None, images=None):
     out = [
         "<html><body style=\"font-family:'Segoe UI',Arial,sans-serif; "
         "color:#12263A; font-size:11pt;\">",
-        f"<h1 style=\"font-size:20pt; margin-bottom:2px;\">{esc(heading_text(day))}</h1>",
+        f"<h1 style=\"font-size:20pt; margin-bottom:2px;\">{esc(heading_text(day, group))}</h1>",
         f"<p style=\"color:#5C6B7A;\">{len(entries)} words from today's class</p>",
         "<hr/>",
     ]

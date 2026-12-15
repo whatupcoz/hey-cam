@@ -38,6 +38,7 @@ from core.observations import (
 )
 from interface import icons, theme
 from interface.dark_widgets import Stepper
+from interface.fit_label import FitLabel
 from interface.leaderboard_page import LEADERBOARD_STYLE
 
 STYLE = LEADERBOARD_STYLE + f"""
@@ -78,8 +79,9 @@ class ObjectivesCard(QFrame):
     expanded_changed = Signal(bool)
 
     def __init__(self, embedded=False):
-        """embedded=True: sin encabezado ni selector de clase, siempre abierta
-        (la usa la preparacion de la clase, que pone la clase con set_lesson)."""
+        """embedded=True: sin encabezado y siempre abierta (la usa la
+        preparacion de la clase). Empieza en la clase de hoy del grupo, pero el
+        docente puede elegir cualquiera de las 18 para planear por adelantado."""
         super().__init__()
         self._embedded = bool(embedded)
         self.on_groups = None
@@ -138,7 +140,7 @@ class ObjectivesCard(QFrame):
         body.setContentsMargins(0, 0, 0, 0)
         body.setSpacing(10)
 
-        self.heading = QLabel("")
+        self.heading = FitLabel("", 18, 13)
         self.heading.setObjectName("objHeading")
         self.heading.setVisible(self._embedded)
         body.addWidget(self.heading)
@@ -150,9 +152,6 @@ class ObjectivesCard(QFrame):
         self.lesson = Stepper(1, TOTAL_LESSONS, 1)
         self.lesson.valueChanged.connect(self._load)
         top.addWidget(self.lesson)
-        if self._embedded:   # la clase la pone la preparacion
-            self.class_label.setVisible(False)
-            self.lesson.setVisible(False)
         top.addSpacing(10)
         self.planned = QComboBox()
         self.planned.setMinimumWidth(220)
@@ -259,7 +258,7 @@ class ObjectivesCard(QFrame):
             self._group = ""
             self._seen = None
             self.summary.setText("No active group")
-            self.heading.setText("No active group")
+            self.heading.set_full_text("No active group")
             return
         self._groups = {gid: (name, lesson) for gid, name, lesson in groups}
         if active not in self._groups:
@@ -313,7 +312,7 @@ class ObjectivesCard(QFrame):
             summary_text(self._group, lesson, self._objectives(lesson))
         )
         name = self._group or "No active group"
-        self.heading.setText(f"{name}  \u00b7  Class {lesson} objectives")
+        self.heading.set_full_text(f"{name}  \u00b7  Class {lesson} objectives")
 
     def _refresh_planned(self):
         plan = {}

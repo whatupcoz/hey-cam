@@ -14,7 +14,14 @@ import io
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QPixmap
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout
+from PySide6.QtWidgets import (
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
 
 from interface import icons, theme
 from interface.dark_widgets import Switch
@@ -51,7 +58,9 @@ class CompanionCard(QFrame):
         layout.setSpacing(10)
 
         # Encabezado, igual que las otras tarjetas de Settings
-        head = QHBoxLayout()
+        self.head_box = QWidget()
+        head = QHBoxLayout(self.head_box)
+        head.setContentsMargins(0, 0, 0, 0)
         head.setSpacing(12)
         icon = QLabel()
         icon.setPixmap(icons.icon("notebook-text", theme.TEAL_BRIGHT, 28).pixmap(28, 28))
@@ -70,7 +79,13 @@ class CompanionCard(QFrame):
         sub.setWordWrap(True)
         texts.addWidget(sub)
         head.addLayout(texts, 1)
-        layout.addLayout(head)
+        layout.addWidget(self.head_box)
+
+        # A que grupo van las notas y el reporte (el activo)
+        self.group_label = QLabel("")
+        self.group_label.setObjectName("setRowTitle")
+        self.group_label.setTextFormat(Qt.PlainText)
+        layout.addWidget(self.group_label)
 
         # Fila con el interruptor
         row = QFrame()
@@ -83,7 +98,10 @@ class CompanionCard(QFrame):
         labels.setSpacing(0)
         name = QLabel("Notes from your phone")
         name.setObjectName("setRowTitle")
-        detail = QLabel("Turn on, then scan the QR code with your phone camera.")
+        detail = QLabel(
+            "Turn on, then scan the QR code with your phone camera. Phone and "
+            "computer must be on the same Wi-Fi (or your phone's hotspot)."
+        )
         detail.setObjectName("setText")
         detail.setWordWrap(True)
         labels.addWidget(name)
@@ -142,6 +160,14 @@ class CompanionCard(QFrame):
             self.on_report()
 
     # ---------- uso desde afuera ----------
+
+    def set_header_visible(self, visible):
+        """Oculta el titulo de la tarjeta cuando la pagina ya lo trae."""
+        self.head_box.setVisible(bool(visible))
+
+    def set_group(self, name):
+        """El grupo activo: a el van las notas del celular y el reporte."""
+        self.group_label.setText(f"Notes and report for: {name}" if name else "")
 
     def set_running(self, address):
         """Muestra el estado real: con direccion = encendido; None = apagado."""

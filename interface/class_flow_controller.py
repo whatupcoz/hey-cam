@@ -52,8 +52,11 @@ class ClassFlowController:
         self.show_setup = None  # funcion(): muestra la preparacion en el panel
         self.on_select_group = None  # funcion(id): elegir otro grupo (tarjetas)
         self.on_new_group = None     # funcion(): crear un grupo nuevo
+        self.on_edit_group = None    # funcion(id): editar un grupo y sus estudiantes
         self.on_objectives = None    # funcion(id, clase) -> [(codigo, descripcion)]
         self.wire_objectives = None  # funcion(tarjeta): le conecta sus datos
+        self.on_phone = None         # funcion(): abrir el QR de Phone Notes
+        self.phone_status = None     # funcion() -> 'off' | 'waiting' | 'connected'
 
         self._timer = QTimer(parent)
         self._timer.setInterval(REFRESH_MS)
@@ -87,6 +90,9 @@ class ClassFlowController:
             self.setup.on_start = self.start_class
             self.setup.on_select_group = self.select_group
             self.setup.on_new_group = self.new_group
+            self.setup.on_edit_group = self.edit_group
+            self.setup.on_phone = self.open_phone
+            self.setup.phone_status = self.phone_state
             self.setup.objectives_for = self.objectives_for
             if self.wire_objectives is not None:
                 self.wire_objectives(self.setup.objectives_editor)
@@ -106,6 +112,24 @@ class ClassFlowController:
         if self.active or self.on_new_group is None:
             return
         self.on_new_group()
+
+    def open_phone(self):
+        if self.on_phone is not None:
+            self.on_phone()
+
+    def phone_state(self):
+        return self.phone_status() if self.phone_status is not None else "off"
+
+    def edit_group(self, class_id):
+        if self.active or self.on_edit_group is None:
+            return
+        self.on_edit_group(class_id)
+
+    def refresh_setup(self):
+        """Vuelve a leer la preparacion (cambio algo del grupo: nombre,
+        estudiantes). Con una clase en marcha no se toca."""
+        if self.setup is not None and not self.active:
+            self.setup.load(keep_step=True)
 
     def objectives_for(self, class_id, lesson):
         if self.on_objectives is None:

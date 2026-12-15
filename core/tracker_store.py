@@ -195,6 +195,12 @@ class TrackerStore:
         columns = [r["name"] for r in self._db.execute("PRAGMA table_info(rewards)")]
         if "quantity" not in columns:
             self._db.execute("ALTER TABLE rewards ADD COLUMN quantity INTEGER")
+        # Grupos eliminados: se esconden, su historial se conserva
+        class_columns = [r["name"] for r in self._db.execute("PRAGMA table_info(classes)")]
+        if "archived" not in class_columns:
+            self._db.execute(
+                "ALTER TABLE classes ADD COLUMN archived INTEGER NOT NULL DEFAULT 0"
+            )
         self._db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
     def close(self):
@@ -220,9 +226,30 @@ class TrackerStore:
 
     def classes(self):
         rows = self._db.execute(
-            "SELECT id, name, period FROM classes ORDER BY id"
+            "SELECT id, name, period FROM classes WHERE archived = 0 ORDER BY id"
         ).fetchall()
         return [ClassInfo(r["id"], r["name"], r["period"]) for r in rows]
+
+    def rename_class(self, class_id, new_name):
+        self._class(class_id)
+        name = _clean(new_name)
+        if not name:
+            raise TrackerError("The group name cannot be empty.")
+        with self._db:
+            self._db.execute(
+                "UPDATE classes SET name = ? WHERE id = ?", (name, class_id)
+            )
+
+    def delete_class(self, class_id):
+        """Quita el grupo de la lista. Su historial queda guardado en el
+        archivo, pero ya no se ve. El ultimo grupo no se puede quitar."""
+        self._class(class_id)
+        if len(self.classes()) <= 1:
+            raise TrackerError("You need at least one group.")
+        with self._db:
+            self._db.execute(
+                "UPDATE classes SET archived = 1 WHERE id = ?", (class_id,)
+            )
 
     def _class(self, class_id):
         row = self._db.execute(

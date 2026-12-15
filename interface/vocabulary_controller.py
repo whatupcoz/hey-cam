@@ -82,6 +82,7 @@ class VocabularyController:
         self._choice = None      # opciones de palabras parecidas esperando respuesta
         self._choice_timer = None
         self._choice_categories = {}  # frase -> tipo, de las opciones a la vista
+        self.get_group = lambda: ""   # funcion() -> nombre del grupo (lo pone AppController)
 
     # ---------- piezas que se crean cuando se necesitan ----------
 
@@ -161,6 +162,7 @@ class VocabularyController:
             self._settings,
             lambda: list(self.display.session.entries),
             self._report,
+            lambda: self.get_group(),
         )
         self.panel = VocabularyPanel(
             self.library,

@@ -77,6 +77,12 @@ class ObservationsController:
     def running(self):
         return self._server is not None and self._server.running
 
+    def phone_state(self):
+        """'off' (apagado), 'waiting' (encendido, sin celular) o 'connected'."""
+        if not self.running:
+            return "off"
+        return "connected" if self._server.phone_connected() else "waiting"
+
     @property
     def address(self):
         """La direccion para el celular, o None si el servidor esta apagado."""
@@ -254,6 +260,14 @@ class ObservationsController:
                 [s.name for s in session.plan.stages],
             )
         return store, class_id, period, lesson, stage
+
+    def group_changed(self):
+        """Cambio el grupo activo: el celular ve el grupo nuevo al instante."""
+        if self.running:
+            try:
+                self._push_state()
+            except Exception:   # las notas nunca deben tumbar la app
+                log.exception("No se pudo actualizar el celular")
 
     def _push_state(self):
         context = self._context()

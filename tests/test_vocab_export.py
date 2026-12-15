@@ -174,5 +174,31 @@ class SettingsTests(unittest.TestCase):
             self.assertFalse(settings.get("summary_images"))
 
 
+class GroupLabelTests(unittest.TestCase):
+    def test_file_stem_without_group_is_unchanged(self):
+        self.assertEqual(
+            ve.file_stem(datetime(2026, 12, 11, 11, 23)), "Vocabulary 2026-12-11 1123"
+        )
+
+    def test_file_stem_with_group_is_a_valid_file_name(self):
+        stem = ve.file_stem(datetime(2026, 12, 11, 11, 23), "TA2.1 9:00 AM")
+        self.assertEqual(stem, "Vocabulary TA2.1 9-00 AM 2026-12-11 1123")
+        self.assertFalse(set(':\\/*?"<>|') & set(stem))
+
+    def test_heading_carries_the_group(self):
+        self.assertEqual(ve.heading_text(DAY), "Vocabulary - 11/12/2026")
+        self.assertEqual(
+            ve.heading_text(DAY, "Grupo 1"), "Vocabulary - Grupo 1 - 11/12/2026"
+        )
+
+    def test_group_reaches_text_body_and_html(self):
+        self.assertIn("Grupo 1", ve.build_text(WORDS, DAY, "Grupo 1"))
+        self.assertIn("Grupo 1", ve.build_body(WORDS, DAY, group="Grupo 1"))
+        self.assertIn("Grupo 1", ve.build_html(WORDS, DAY, None, "Grupo 1"))
+
+    def test_html_escapes_the_group(self):
+        self.assertIn("&lt;b&gt;x&lt;/b&gt;", ve.build_html(WORDS, DAY, None, "<b>x</b>"))
+
+
 if __name__ == "__main__":
     unittest.main()

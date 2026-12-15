@@ -6,13 +6,14 @@ de tipo "window" abren su ventana de siempre mediante `on_open(clave)`.
 El panel no contiene lógica de las herramientas: solo las presenta.
 """
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtWidgets import (
     QButtonGroup,
     QFrame,
     QGridLayout,
     QHBoxLayout,
     QLabel,
+    QMenu,
     QPushButton,
     QScrollArea,
     QSizePolicy,
@@ -25,6 +26,7 @@ from core.layout import panel_rect, strip_band
 from interface import icons, theme
 from interface.class_flow_page import ClassFlowPage
 from interface.dark_widgets import Switch
+from interface.fit_label import fit_text
 from interface.help_page import HelpPage
 from interface.leaderboard_page import LEADERBOARD_STYLE
 from interface.screens import classroom_scale, has_private_screen, private_screen
@@ -36,6 +38,7 @@ TOOLS = (
     ("leaderboard", "Leaderboard", "trophy", "page"),
     ("grouping", "Smart Grouping", "users", "page"),
     ("vocabulary", "Vocabulary Flow", "book-open", "page"),
+    ("phonenotes", "Phone Notes", "notebook-text", "page"),
 )
 
 # Rewards no tiene su propio botón en la lista: va como subsección de Leaderboard
@@ -104,6 +107,35 @@ QPushButton#nav:checked, QPushButton#subnav:checked {{
     font-weight: bold;
 }}
 QPushButton#collapse {{ padding: 8px; }}
+QFrame#sideLine {{ background-color: {theme.PANEL_LINE}; border: none; }}
+QLabel#groupCaption {{
+    color: {theme.MUTED}; font-size: 12px; padding-left: 4px; background: transparent;
+}}
+QPushButton#groupChip {{
+    background-color: rgba(31, 138, 138, 70); color: {theme.CREAM};
+    border: 2px solid {theme.TEAL}; border-radius: 12px;
+    padding: 8px 40px 8px 12px; font-size: 15px; font-weight: bold; text-align: left;
+}}
+QPushButton#groupChip:hover {{ border-color: {theme.TEAL_BRIGHT}; }}
+QPushButton#chipPencil {{
+    background-color: transparent; border: none; border-radius: 9px;
+    margin-right: 6px;
+}}
+QPushButton#chipPencil:hover {{ background-color: {theme.NAVY_HOVER}; }}
+QPushButton#groupChip:disabled {{
+    background-color: transparent; border-color: {theme.PANEL_LINE};
+    color: {theme.MUTED};
+}}
+QPushButton#groupChip[collapsed="true"] {{
+    text-align: center; padding-left: 0px; padding-right: 0px;
+}}
+QMenu {{
+    background-color: {theme.PANEL_CARD}; color: {theme.CREAM};
+    border: 2px solid {theme.PANEL_LINE}; border-radius: 10px; padding: 6px;
+}}
+QMenu::item {{ padding: 8px 22px 8px 14px; border-radius: 8px; font-size: 14px; }}
+QMenu::item:selected {{ background-color: {theme.TEAL}; }}
+QMenu::separator {{ height: 1px; background: {theme.PANEL_LINE}; margin: 4px 8px; }}
 QPushButton#nav[collapsed="true"], QPushButton#subnav[collapsed="true"],
 QPushButton#footer[collapsed="true"] {{
     text-align: center;
@@ -280,6 +312,13 @@ class TeacherPanel(QWidget):
         self.on_display_changed = None  # funcion(clave, valor)
         self.on_classflow_action = None  # funcion(pause, skip, end, setup)
         self.on_page_shown = None  # funcion(clave): se eligio una pagina
+        self.on_groups_needed = None  # funcion() -> ([(id, nombre)], activo, bloqueado)
+        self.on_group_chosen = None   # funcion(id): se eligio otro grupo
+        self.on_new_group = None      # funcion(): crear un grupo nuevo
+        self.on_edit_group = None     # funcion(): editar el grupo activo
+        self._chip_name = ""
+        self._chip_names = {}
+        self.phone_card = None
         self.on_reset_positions = None  # funcion(): restablecer posiciones
         self._grouping_hosted = False
         self._vocabulary_hosted = False
@@ -345,6 +384,33 @@ class TeacherPanel(QWidget):
         column.addStretch(1)
         timer_page.setWidget(timer_body)
         self._page_index["timer"] = self.pages.addWidget(timer_page)
+
+        # Phone Notes: la tarjeta (interruptor, QR, reporte) la pone AppController
+        phone_page = QScrollArea()
+        phone_page.setWidgetResizable(True)
+        phone_page.setFrameShape(QFrame.NoFrame)
+        phone_page.setStyleSheet(
+            "QScrollArea { background: transparent; border: none; }"
+            "QScrollArea > QWidget > QWidget { background: transparent; }"
+        )
+        phone_body = QWidget()
+        phone_body.setObjectName("settingsBody")
+        phone_body.setStyleSheet(SETTINGS_STYLE)   # las tarjetas usan el estilo de Settings
+        column = QVBoxLayout(phone_body)
+        column.setContentsMargins(36, 32, 36, 32)
+        column.setSpacing(14)
+        column.addLayout(
+            self._page_header(
+                "notebook-text", "Phone Notes",
+                "Take observation notes from your phone.",
+            )
+        )
+        self.phone_host = QVBoxLayout()
+        self.phone_host.setSpacing(14)
+        column.addLayout(self.phone_host)
+        column.addStretch(1)
+        phone_page.setWidget(phone_body)
+        self._page_index["phonenotes"] = self.pages.addWidget(phone_page)
 
         # Help: el selector de funciones y sus comandos de voz
         help_page = QWidget()
@@ -659,7 +725,39 @@ class TeacherPanel(QWidget):
         self.collapse_button.setFixedSize(44, 40)
         self.collapse_button.clicked.connect(self.toggle_collapsed)
         column.addWidget(self.collapse_button, 0, Qt.AlignRight)
-        column.addSpacing(8)
+
+        # El grupo con el que se trabaja: se ve desde cualquier pagina
+        self.group_caption = QLabel("Group selection")
+        self.group_caption.setObjectName("groupCaption")
+        column.addWidget(self.group_caption)
+        self.group_chip = QPushButton()
+        self.group_chip.clicked.connect(self._open_group_menu)
+        self.group_chip.setObjectName("groupChip")
+        self.group_chip.setCursor(Qt.PointingHandCursor)
+        self.group_chip.setFocusPolicy(Qt.NoFocus)
+        self.group_chip.setIcon(icons.icon("users", theme.CREAM, ICON_PX))
+        self.group_chip.setIconSize(QSize(ICON_PX, ICON_PX))
+        # El lapiz va dentro del boton, a la derecha: edita el grupo activo
+        self.chip_pencil = QPushButton()
+        self.chip_pencil.setObjectName("chipPencil")
+        self.chip_pencil.setFixedSize(30, 30)
+        self.chip_pencil.setCursor(Qt.PointingHandCursor)
+        self.chip_pencil.setFocusPolicy(Qt.NoFocus)
+        self.chip_pencil.setIcon(icons.icon("pencil", theme.CREAM, 15))
+        self.chip_pencil.setToolTip("Edit this group and its students")
+        self.chip_pencil.clicked.connect(self._edit_active_group)
+        chip_holder = QWidget()
+        chip_grid = QGridLayout(chip_holder)
+        chip_grid.setContentsMargins(0, 0, 0, 0)
+        chip_grid.addWidget(self.group_chip, 0, 0)
+        chip_grid.addWidget(
+            self.chip_pencil, 0, 0, Qt.AlignRight | Qt.AlignVCenter
+        )
+        chip_grid.setColumnMinimumWidth(0, 0)
+        column.addWidget(chip_holder)
+        column.addSpacing(4)
+        column.addWidget(self._divider())
+        column.addSpacing(4)
 
         # Herramientas
         self._group = QButtonGroup(self)
@@ -686,6 +784,8 @@ class TeacherPanel(QWidget):
         self._group.idClicked.connect(self._on_page_chosen)
 
         column.addStretch(1)
+        column.addWidget(self._divider())
+        column.addSpacing(4)
 
         # Ajustes, ayuda y minimizar
         for key, label, icon_name in FOOTER:
@@ -702,6 +802,14 @@ class TeacherPanel(QWidget):
                 )
             column.addWidget(button)
         return sidebar
+
+    def _divider(self):
+        """Una linea fina que separa el grupo, las herramientas y los ajustes."""
+        line = QFrame()
+        line.setObjectName("sideLine")
+        line.setAttribute(Qt.WA_StyledBackground, True)
+        line.setFixedHeight(2)
+        return line
 
     def _with_chevron(self, key, button):
         """El botón de una herramienta con una flecha encima, a la derecha, que
@@ -779,6 +887,13 @@ class TeacherPanel(QWidget):
         self.settings_card_layout.insertWidget(1, voice_widget)
         self.settings_card_layout.insertWidget(2, microphone_widget)
 
+    def host_phone_notes(self, card):
+        """Aloja la tarjeta de Phone Notes en su pagina (una sola vez)."""
+        self.phone_card = card
+        card.set_header_visible(False)   # el titulo ya esta en la pagina
+        self.phone_host.addWidget(card)
+        self.refresh_group_chip()
+
     def host_settings_card(self, card):
         """Agrega una tarjeta a Settings, debajo de Voice & Audio."""
         self.extra_settings.addWidget(card)
@@ -803,7 +918,96 @@ class TeacherPanel(QWidget):
         if entry is not None and not self._collapsed:
             self._toggle_group(entry[0], True)
 
+    # ---------- grupo activo ----------
+
+    def refresh_group_chip(self):
+        """Pone en el boton el grupo activo (y lo bloquea con una clase en
+        marcha: esa clase es de su grupo)."""
+        data = self.on_groups_needed() if self.on_groups_needed is not None else None
+        groups, active, locked = data if data else ([], None, False)
+        names = dict(groups)
+        self._chip_names = names
+        self._set_chip_name(names.get(active, "No group"))
+        if self.phone_card is not None:
+            self.phone_card.set_group(names.get(active, ""))
+        self.group_chip.setProperty("collapsed", self._collapsed)
+        self.group_chip.style().unpolish(self.group_chip)
+        self.group_chip.style().polish(self.group_chip)
+        self.group_chip.setEnabled(not locked)
+        self.chip_pencil.setEnabled(not locked)
+        self.chip_pencil.setVisible(not self._collapsed)
+        self.group_caption.setVisible(not self._collapsed)
+        if locked:
+            self.group_chip.setToolTip(
+                f"{self._chip_name}: a class is running. End it to switch groups."
+            )
+        else:
+            self.group_chip.setToolTip(f"Working group: {self._chip_name}")
+        return groups, active, locked
+
+    def _set_chip_name(self, name):
+        """Pone el nombre en el boton; si es largo, achica la letra para que
+        quepa completo (y corta con ... solo si ni asi cabe)."""
+        self._chip_name = name
+        if self._collapsed:
+            self.group_chip.setText("")
+            return
+        room = max(self.group_chip.width() - 22 - 8 - 56, 90)
+        size, shown = fit_text(self.group_chip.font(), name, room, 15, 11, bold=True)
+        self.group_chip.setStyleSheet(f"font-size: {size}px;")
+        self.group_chip.setText(shown)
+
+    def _open_group_menu(self):
+        groups, active, locked = self.refresh_group_chip()
+        if locked:
+            return
+        menu = QMenu(self)
+        for class_id, name in groups:
+            action = menu.addAction(name)
+            action.setCheckable(True)
+            action.setChecked(class_id == active)
+            action.triggered.connect(
+                lambda checked=False, i=class_id: self._choose_group(i)
+            )
+        if groups:
+            menu.addSeparator()
+        new = menu.addAction("+ New group")
+        new.triggered.connect(lambda checked=False: self._new_group())
+        edit = menu.addAction("Edit this group\u2026")
+        edit.triggered.connect(lambda checked=False: self._edit_active_group())
+        menu.exec(self.group_chip.mapToGlobal(self.group_chip.rect().bottomLeft()))
+
+    def _edit_active_group(self):
+        if self.on_edit_group is not None:
+            self.on_edit_group()
+        self.refresh_group_chip()
+
+    def _choose_group(self, class_id):
+        # El boton cambia al instante; el resto de la app se pone al dia justo despues
+        name = self._chip_names.get(class_id)
+        if name is not None:
+            self._set_chip_name(name)
+        QTimer.singleShot(0, lambda: self._apply_group(class_id))
+
+    def _apply_group(self, class_id):
+        if self.on_group_chosen is not None:
+            self.on_group_chosen(class_id)
+        self.refresh_group_chip()
+        # Elegir grupo es el primer paso de la clase: se sigue en Class Flow
+        self.show_page("classflow")
+
+    def _new_group(self):
+        created = self.on_new_group() if self.on_new_group is not None else False
+        self.refresh_group_chip()
+        if created:
+            self.show_page("classflow")
+
+    def current_page_key(self):
+        index = self.pages.currentIndex()
+        return next((k for k, i in self._page_index.items() if i == index), None)
+
     def _on_page_chosen(self, index):
+        self.refresh_group_chip()
         key = next((k for k, i in self._page_index.items() if i == index), None)
         if key is not None:
             self._reveal(key)
@@ -898,6 +1102,7 @@ class TeacherPanel(QWidget):
     def present(self):
         """Muestra el panel, centrado en una pantalla que no sea la del aula
         si hay otra."""
+        self.refresh_group_chip()
         if not self.isVisible():
             # Se ajusta a la pantalla donde aparece: sin tapar la barra de tareas
             area = private_screen().availableGeometry()
@@ -931,6 +1136,7 @@ class TeacherPanel(QWidget):
         self._collapsed = not self._collapsed
         self.sidebar.setFixedWidth(COLLAPSED_W if self._collapsed else EXPANDED_W)
         self.brand_text.setVisible(not self._collapsed)
+        self.refresh_group_chip()
         self.brand_icon.setAlignment(
             Qt.AlignHCenter if self._collapsed else Qt.AlignLeft
         )

@@ -80,8 +80,9 @@ def write_pdf(html_text, path, pictures=None):
 class VocabularySummary(QWidget):
     """Los controles del resumen y la logica de crearlo y enviarlo."""
 
-    def __init__(self, settings, get_entries, say=None):
+    def __init__(self, settings, get_entries, say=None, get_group=None):
         super().__init__()
+        self._get_group = get_group or (lambda: "")   # el grupo de la clase
         self._settings = settings
         self._get_entries = get_entries   # funcion() -> palabras de la clase de hoy
         self._forward = say or (lambda text, error=False: None)
@@ -226,16 +227,17 @@ class VocabularySummary(QWidget):
         moment = datetime.now()
         day = day or moment.date()
         folder = self.folder()
-        stem = ve.file_stem(moment)
+        group = self._group()
+        stem = ve.file_stem(moment, group)
         try:
             folder.mkdir(parents=True, exist_ok=True)
             pdf = folder / f"{stem}.pdf"
             names, pictures = ({}, {})
             if self._settings.get("summary_images"):
                 names, pictures = load_images(entries)
-            write_pdf(ve.build_html(entries, day, names), pdf, pictures)
+            write_pdf(ve.build_html(entries, day, names, group), pdf, pictures)
             (folder / f"{stem}.txt").write_text(
-                ve.build_text(entries, day), encoding="utf-8"
+                ve.build_text(entries, day, group), encoding="utf-8"
             )
             if not pdf.is_file() or pdf.stat().st_size == 0:
                 raise OSError("el PDF quedó vacío")
@@ -247,6 +249,12 @@ class VocabularySummary(QWidget):
         extra = f", with {len(pictures)} images" if pictures else ""
         self._say(f"PDF saved: {pdf.name} ({len(entries)} words{extra})")
         return pdf
+
+    def _group(self):
+        try:
+            return str(self._get_group() or "")
+        except Exception:
+            return ""
 
     def word_count(self):
         """Cuantas palabras tiene la clase de hoy (0 si no se puede saber)."""
@@ -276,6 +284,11 @@ class VocabularySummary(QWidget):
             pass
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
 
+    def _subject(self):
+        group = self._group()
+        label = f" - {group}" if group else ""
+        return f"Hey Cam vocabulary{label} - {date.today():%d/%m/%Y}"
+
     def send_email(self, open_folder=True, subject=None):
         to = ve.clean_email(self.email_edit.text())
         if not to:
@@ -288,8 +301,8 @@ class VocabularySummary(QWidget):
         entries = list(self._get_entries())
         url = ve.compose_url(
             self.provider_combo.currentData(), to,
-            subject or f"Hey Cam vocabulary - {date.today():%d/%m/%Y}",
-            ve.build_body(entries),
+            subject or self._subject(),
+            ve.build_body(entries, group=self._group()),
         )
         QDesktopServices.openUrl(QUrl(url))
         if open_folder:

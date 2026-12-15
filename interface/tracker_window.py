@@ -238,6 +238,7 @@ class TrackerWindow(QWidget):
         super().__init__()
         self.store = store
         self.class_id = None
+        self.on_group_changed = None  # funcion(): el grupo activo cambio
         self.expanded = False
         self._placed = False
         self._scale = 1.0       # escala de la pantalla del aula (core/scale.py)
@@ -616,6 +617,7 @@ class TrackerWindow(QWidget):
         self.class_id = class_id
         self._dismiss_card()
         self.refresh()
+        self._notify_group_changed()
 
     # ---------- marcador grande ----------
 
@@ -762,7 +764,12 @@ class TrackerWindow(QWidget):
         self.class_id = class_id
         self._dismiss_card()
         self.refresh()
+        self._notify_group_changed()
         return True
+
+    def _notify_group_changed(self):
+        if self.on_group_changed is not None:
+            self.on_group_changed()
 
     def remove_student_dialog(self, number):
         names = {s.number: s.name for s in self.store.students(self.class_id)}
@@ -932,6 +939,7 @@ class TrackerController:
         self.window = None
         self.groups_panel = None
         self.on_groups_attention = None  # funcion(): llevar al profesor al panel de grupos
+        self.on_group_changed = None     # funcion(): el grupo activo cambio
         self._state = {"visible": False, "expanded": False, "x": None, "y": None}
         self._seen_on_clear = None  # lo que estaba visible al despejar la pantalla
 
@@ -944,6 +952,10 @@ class TrackerController:
                 QMessageBox.warning(self._parent, "Hey Cam", str(error))
                 return None
         return self.store
+
+    def _group_changed(self):
+        if self.on_group_changed is not None:
+            self.on_group_changed()
 
     def _sound_enabled(self):
         """True si el botón de sonido del timer está activado."""
@@ -1031,6 +1043,7 @@ class TrackerController:
                 return None
             self.window = TrackerWindow(self.store)
             self.window.sound_enabled = self._sound_enabled
+            self.window.on_group_changed = self._group_changed
             self.window.apply_state(self._state)
         return self.window
 

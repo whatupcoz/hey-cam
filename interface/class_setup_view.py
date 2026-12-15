@@ -47,6 +47,7 @@ from core.stage_icons import difference_text, stage_icon
 from core.tracker_store import TrackerError
 from interface import icons, theme
 from interface.dark_widgets import CheckBox, Stepper
+from interface.fit_label import FitLabel
 from interface.group_tiles import GroupTiles
 from interface.objectives_card import ObjectivesCard
 from interface.leaderboard_page import LEADERBOARD_STYLE
@@ -172,12 +173,18 @@ class ClassSetupView(QWidget):
         self.on_cancel = None  # funcion() al pulsar "Cancel"
         self.on_select_group = None  # funcion(id): se eligio otro grupo
         self.on_new_group = None     # funcion(): crear un grupo nuevo
+        self.on_edit_group = None    # funcion(id): editar un grupo y sus estudiantes
+        self.on_phone = None         # funcion(): abrir el QR de Phone Notes
+        self.phone_status = None     # funcion() -> 'off' | 'waiting' | 'connected'
         self.objectives_for = None   # funcion(id, clase) -> [(codigo, descripcion)]
         self._present = {}     # numero -> casilla de presente
         self._rows = []        # una entrada por etapa, con sus controles
         self._attendance_open = False  # lista completa a la vista
         self._adjusting = False        # "Adjust plan" abierto
         self._step = STEP_DETAILS
+        self._phone_timer = QTimer(self)   # el punto de estado de Phone Notes
+        self._phone_timer.setInterval(1500)
+        self._phone_timer.timeout.connect(self._refresh_phone)
 
         self.setObjectName("classSetup")
         self.setAttribute(Qt.WA_StyledBackground, True)
@@ -255,9 +262,11 @@ class ClassSetupView(QWidget):
         self.group_tiles = GroupTiles()
         self.group_tiles.chosen.connect(self._on_group_chosen)
         self.group_tiles.new_requested.connect(self._on_new_group)
+        self.group_tiles.edit_requested.connect(self._on_edit_group)
         layout.addWidget(self.group_tiles)
 
-        self.title_label = _label("", "title")
+        self.title_label = FitLabel("", 18, 13)
+        self.title_label.setObjectName("title")
         layout.addWidget(self.title_label)
 
         # Numero de clase del curso: por defecto ya viene la que sigue
@@ -278,11 +287,17 @@ class ClassSetupView(QWidget):
         summary_row.setSpacing(12)
         self.attendance_summary = _label("", "header")
         summary_row.addWidget(self.attendance_summary)
+        self.add_students_button = _button("Add students", "plus")
+        self.add_students_button.clicked.connect(
+            lambda checked=False: self._on_edit_group(self.class_id)
+        )
+        self.add_students_button.hide()
         self.attendance_toggle = _button("Change")
         self.attendance_toggle.clicked.connect(
             lambda checked=False: self._toggle_attendance()
         )
         summary_row.addWidget(self.attendance_toggle)
+        summary_row.addWidget(self.add_students_button)
         summary_row.addStretch()
         layout.addLayout(summary_row)
 
@@ -322,8 +337,8 @@ class ClassSetupView(QWidget):
         self.objectives_editor = ObjectivesCard(embedded=True)
         layout.addWidget(self.objectives_editor)
         layout.addWidget(
-            _label("Optional. Phone Notes uses these objectives; you can skip "
-                   "this step.", "hint", wrap=True)
+            _label("Optional. Pick any class from 1 to 18 to plan ahead. Phone "
+                   "Notes uses the objectives of the class you teach.", "hint", wrap=True)
         )
         layout.addStretch(1)
         scroll.setWidget(body)
@@ -470,6 +485,9 @@ class ClassSetupView(QWidget):
         )
         buttons.addWidget(self.next_button)
         buttons.addStretch()
+        self.phone_button = _button("Phone Notes", "notebook-text")
+        self.phone_button.clicked.connect(lambda checked=False: self._open_phone())
+        buttons.addWidget(self.phone_button)
         self.start_button = _button("Start class", "play", "lbPrimary")
         self.start_button.setMinimumWidth(190)
         self.start_button.clicked.connect(lambda checked=False: self._start())
@@ -485,6 +503,12 @@ class ClassSetupView(QWidget):
         self.stages_view.setVisible(step == STEP_STAGES)
         self.adjust_button.setVisible(step == STEP_STAGES)
         self.start_button.setVisible(step == STEP_STAGES)
+        self.phone_button.setVisible(step == STEP_STAGES)
+        if step == STEP_STAGES:
+            self._refresh_phone()
+            self._phone_timer.start()
+        else:
+            self._phone_timer.stop()
         self.back_button.setVisible(step != STEP_DETAILS)
         self.next_button.setVisible(step != STEP_STAGES)
         if step != STEP_STAGES:
@@ -497,10 +521,35 @@ class ClassSetupView(QWidget):
                 widget.setProperty("current", current)
                 _repolish(widget)
 
+    def _open_phone(self):
+        if self.on_phone is not None:
+            self.on_phone()
+        self._refresh_phone()
+
+    def _refresh_phone(self):
+        """El icono de Phone Notes cambia de color segun el estado: apagado
+        (gris), esperando el celular (amarillo) o conectado (verde). Nunca
+        bloquea nada: Start class siempre esta disponible."""
+        try:
+            state = self.phone_status() if self.phone_status is not None else "off"
+        except Exception:
+            state = "off"
+        color = {"connected": theme.GREEN, "waiting": theme.GOLD}.get(state, theme.MUTED)
+        text = {"connected": "Phone connected", "waiting": "Waiting for phone"}.get(
+            state, "Phone Notes"
+        )
+        self.phone_button.setIcon(icons.icon("notebook-text", color, 16))
+        self.phone_button.setText(text)
+        self.phone_button.setToolTip(
+            "Scan the QR code to take notes from your phone (optional)"
+            if state != "connected" else "Your phone is connected"
+        )
+
     def _sync_objectives(self):
         """Los objetivos son de la clase del curso que marca el paso 1."""
+        # Salta a la clase de hoy solo si cambio el grupo o su clase; si el
+        # docente estaba planeando otra clase, se queda en ella
         self.objectives_editor.refresh()
-        self.objectives_editor.set_lesson(self.lesson_spin.value())
 
     # ---------- cargar ----------
 
@@ -514,7 +563,7 @@ class ClassSetupView(QWidget):
         name = next(
             (c.name for c in self.store.classes() if c.id == self.class_id), ""
         )
-        self.title_label.setText(
+        self.title_label.set_full_text(
             f"{name}  ·  today {today}" if name else f"Class setup  ·  today {today}"
         )
         self.status_label.setText("")
@@ -523,7 +572,8 @@ class ClassSetupView(QWidget):
         self._adjusting = False
         self._rebuild_groups()
         self._rebuild_attendance()
-        self._rebuild_rows()
+        if not keep_step:
+            self._rebuild_rows()   # el plan no cambia al cambiar de grupo
         self._refresh_summary()
         if keep_step:
             self._show_step(self._step)
@@ -547,8 +597,16 @@ class ClassSetupView(QWidget):
         return self.objectives_for(class_id, lesson)
 
     def _on_group_chosen(self, class_id):
-        if class_id != self.class_id and self.on_select_group is not None:
-            self.on_select_group(class_id)
+        if class_id == self.class_id or self.on_select_group is None:
+            return
+        # Primero se ve el cambio (la tarjeta se marca), luego se pone al dia
+        # el resto: asi el clic se siente inmediato
+        self.group_tiles.mark_active(class_id)
+        QTimer.singleShot(0, lambda: self.on_select_group(class_id))
+
+    def _on_edit_group(self, class_id):
+        if class_id is not None and self.on_edit_group is not None:
+            self.on_edit_group(class_id)
 
     def _on_new_group(self):
         if self.on_new_group is not None:
@@ -613,11 +671,13 @@ class ClassSetupView(QWidget):
             students = self.store.students(self.class_id)
         if not students:
             self.attendance_summary.setText(
-                "No students in the active group: you can start without taking attendance."
+                "No students in this group yet. You can add them now or start without them."
             )
             self.attendance_toggle.hide()
             self.attendance_detail.hide()
+            self.add_students_button.setVisible(self.class_id is not None)
             return
+        self.add_students_button.hide()
         self.attendance_toggle.show()
         self.attendance_hint.setText(
             "Uncheck anyone who is missing. Absent students are left out of today's groups."
@@ -673,6 +733,13 @@ class ClassSetupView(QWidget):
             self._say(f"⚠ {error}")
             return
         self._rebuild_attendance()
+        # Todos presentes: la lista ya no hace falta, se cierra y se vuelve arriba
+        self._attendance_open = False
+        self._show_attendance()
+        QTimer.singleShot(30, self._scroll_to_top)
+
+    def _scroll_to_top(self):
+        self.details_view.verticalScrollBar().setValue(0)
 
     # ---------- etapas ----------
 

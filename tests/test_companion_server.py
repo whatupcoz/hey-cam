@@ -53,6 +53,20 @@ class CompanionServerTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn(b"Hey Cam", body)
 
+    def test_phone_is_not_connected_until_it_talks(self):
+        self.assertFalse(self.server.phone_connected())
+        self.call("/api/state")
+        self.assertTrue(self.server.phone_connected())
+
+    def test_wrong_token_does_not_count_as_connected(self):
+        self.call("/api/state", token=False)
+        self.assertFalse(self.server.phone_connected())
+
+    def test_phone_stops_being_connected_after_a_while(self):
+        self.call("/api/state")
+        later = __import__("time").monotonic() + 60
+        self.assertFalse(self.server.phone_connected(now=later))
+
     def test_state_is_served(self):
         status, body = self.call("/api/state")
         self.assertEqual(status, 200)

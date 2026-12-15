@@ -21,6 +21,41 @@ class TrackerStoreTests(unittest.TestCase):
         row = next(s for s in rows if s.number == number)
         return row.tickets, row.freezes
 
+    # ----- grupos -----
+
+    def test_rename_class(self):
+        self.store.rename_class(self.class_id, "  Mi   grupo ")
+        self.assertEqual(self.store.classes()[0].name, "Mi grupo")
+
+    def test_rename_class_rejects_empty_name(self):
+        with self.assertRaises(TrackerError):
+            self.store.rename_class(self.class_id, "   ")
+
+    def test_delete_class_hides_it_and_keeps_the_rest(self):
+        other = self.store.add_class("Otro")
+        self.store.set_active_class(other)
+        self.store.delete_class(other)
+        self.assertEqual([c.id for c in self.store.classes()], [self.class_id])
+        self.assertEqual(self.store.active_class_id(), self.class_id)
+        self.assertEqual(len(self.store.students(self.class_id)), 3)
+
+    def test_the_last_class_cannot_be_deleted(self):
+        with self.assertRaises(TrackerError):
+            self.store.delete_class(self.class_id)
+        self.assertEqual(len(self.store.classes()), 1)
+
+    def test_deleted_class_stays_deleted_after_reopening(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "t.db"
+            store = TrackerStore(path)
+            first = store.add_class("A")
+            second = store.add_class("B")
+            store.delete_class(first)
+            store.close()
+            store = TrackerStore(path)
+            self.assertEqual([c.id for c in store.classes()], [second])
+            store.close()
+
     # ----- estudiantes -----
 
     def test_students_get_consecutive_numbers(self):

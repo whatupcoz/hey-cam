@@ -17,6 +17,7 @@ import json
 import queue
 import secrets
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
@@ -31,6 +32,7 @@ DEFAULT_PORT = 8765
 PORT_TRIES = 10       # si 8765 esta ocupado, prueba 8766, 8767...
 MAX_BODY = 4096       # bytes; una nota es mucho mas pequena
 SLIDE_ACTIONS = ("next", "previous", "black", "white")
+CONNECTED_SECONDS = 12   # el celular consulta cada 5 s: si pasan 12, ya no esta
 
 
 class CompanionError(Exception):
@@ -49,6 +51,7 @@ class CompanionServer:
         self._queue = queue.Queue()
         self._httpd = None
         self._thread = None
+        self._last_seen = None   # ultima vez que el celular hablo con el servidor
 
     # ---------- encender y apagar ----------
 
@@ -110,6 +113,19 @@ class CompanionServer:
         with self._lock:
             self._state = state
             self._state_json = data
+
+    def phone_connected(self, now=None, window=CONNECTED_SECONDS):
+        """True si el celular hablo con el servidor hace poco."""
+        with self._lock:
+            seen = self._last_seen
+        if seen is None:
+            return False
+        now = time.monotonic() if now is None else now
+        return now - seen <= window
+
+    def _touch(self):
+        with self._lock:
+            self._last_seen = time.monotonic()
 
     def pending(self):
         """Saca de la cola todo lo que mando el celular, en orden."""
@@ -186,6 +202,7 @@ class CompanionServer:
                 url = urlparse(self.path)
                 if not self._authorized(url):
                     return self._json(403, {"error": "Codigo de sesion incorrecto."})
+                server._touch()   # el celular (con el codigo correcto) esta aqui
                 if url.path == "/":
                     return self._send(200, server._page, "text/html")
                 if url.path == "/api/state":

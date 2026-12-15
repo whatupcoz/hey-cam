@@ -6,7 +6,7 @@ clase) y un boton para crear otro. Al pulsar una tarjeta se avisa con
 ya listos en GroupCard (core/group_cards.py).
 """
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 
 from core.group_cards import detail_text, objectives_line
 from interface import icons, theme
+from interface.fit_label import FitLabel
 
 TILE_W = 220
 TILE_H = 92
@@ -38,6 +39,11 @@ QLabel#tileName {{ color: {theme.CREAM}; font-size: 16px; font-weight: bold; }}
 QLabel#tileText {{ color: {theme.MUTED}; font-size: 13px; }}
 QLabel#tileCodes {{ color: {theme.TEAL_BRIGHT}; font-size: 13px; font-weight: bold; }}
 QLabel#tileCodes[empty="true"] {{ color: {theme.PANEL_OFF}; font-weight: normal; }}
+QPushButton#tilePencil {{
+    background-color: transparent; border: 2px solid {theme.PANEL_LINE};
+    border-radius: 13px;
+}}
+QPushButton#tilePencil:hover {{ border-color: {theme.TEAL_BRIGHT}; }}
 QLabel#tileActive {{
     color: {theme.NAVY}; background-color: {theme.TEAL_BRIGHT};
     border-radius: 9px; padding: 1px 8px; font-size: 11px; font-weight: bold;
@@ -80,10 +86,12 @@ class _HScroll(QScrollArea):
 
 class _Tile(QFrame):
     clicked = Signal(int)
+    edit_clicked = Signal(int)
 
     def __init__(self, card, active):
         super().__init__()
         self._id = card.id
+        self.card_id = card.id
         self.setObjectName("groupTile")
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.setFixedSize(TILE_W, TILE_H)
@@ -95,19 +103,24 @@ class _Tile(QFrame):
         layout.setSpacing(2)
         top = QHBoxLayout()
         top.setSpacing(6)
-        name = QLabel(card.name)
+        name = FitLabel(card.name, 16, 11)
         name.setObjectName("tileName")
         name.setTextFormat(Qt.PlainText)
         top.addWidget(name, 1)
-        if active:
-            pill = QLabel("Active")
-            pill.setObjectName("tileActive")
-            top.addWidget(pill, 0, Qt.AlignVCenter)
+        pencil = QPushButton()
+        pencil.setObjectName("tilePencil")
+        pencil.setFixedSize(26, 26)
+        pencil.setCursor(Qt.PointingHandCursor)
+        pencil.setFocusPolicy(Qt.NoFocus)
+        pencil.setIcon(icons.icon("pencil", theme.CREAM, 14))
+        pencil.setToolTip("Edit group and students")
+        pencil.clicked.connect(lambda checked=False: self.edit_clicked.emit(self._id))
+        top.addWidget(pencil, 0, Qt.AlignVCenter)
         layout.addLayout(top)
         detail = QLabel(detail_text(card))
         detail.setObjectName("tileText")
         layout.addWidget(detail)
-        codes = QLabel(objectives_line(card))
+        codes = FitLabel(objectives_line(card), 13, 10, bold=True)
         codes.setObjectName("tileCodes")
         codes.setProperty("empty", not card.objectives)
         codes.setTextFormat(Qt.PlainText)
@@ -124,6 +137,7 @@ class _Tile(QFrame):
 
 class GroupTiles(QWidget):
     chosen = Signal(int)
+    edit_requested = Signal(int)
     new_requested = Signal()
 
     def __init__(self):
@@ -183,8 +197,21 @@ class GroupTiles(QWidget):
         self.left_arrow.setEnabled(bar.value() > bar.minimum())
         self.right_arrow.setEnabled(bar.value() < bar.maximum())
 
+    def mark_active(self, class_id):
+        """Marca una tarjeta como activa al instante (antes de que el resto de
+        la app termine de ponerse al dia)."""
+        for index in range(self.row.count()):
+            tile = self.row.itemAt(index).widget()
+            if isinstance(tile, _Tile):
+                tile.setProperty("active", tile.card_id == class_id)
+                _repolish(tile)
+
     def set_groups(self, cards, active_id):
-        """Pone las tarjetas (GroupCard) y marca la del grupo activo."""
+        """Pone las tarjetas (GroupCard) y marca la del grupo activo. La fila
+        se queda donde estaba y solo se mueve si la tarjeta activa no se ve
+        completa."""
+        kept = self.scroll.horizontalScrollBar().value()
+        self._active_tile = None
         while self.row.count():
             item = self.row.takeAt(0)
             widget = item.widget()
@@ -194,7 +221,10 @@ class GroupTiles(QWidget):
                 widget.deleteLater()
         for card in cards:
             tile = _Tile(card, card.id == active_id)
+            if card.id == active_id:
+                self._active_tile = tile
             tile.clicked.connect(self.chosen.emit)
+            tile.edit_clicked.connect(self.edit_requested.emit)
             self.row.addWidget(tile, 0, Qt.AlignTop)
         new = QPushButton("New group")
         new.setObjectName("tileNew")
@@ -204,3 +234,14 @@ class GroupTiles(QWidget):
         new.clicked.connect(lambda checked=False: self.new_requested.emit())
         self.row.addWidget(new, 0, Qt.AlignTop)
         self.row.addStretch(1)
+        QTimer.singleShot(30, lambda: self._show_active(kept))
+
+    def _show_active(self, kept):
+        bar = self.scroll.horizontalScrollBar()
+        bar.setValue(kept)
+        tile = self._active_tile
+        if tile is not None:
+            try:
+                self.scroll.ensureWidgetVisible(tile, 12, 0)
+            except RuntimeError:   # la tarjeta ya se reemplazo
+                pass

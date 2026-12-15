@@ -12,6 +12,8 @@ from interface.command_actions import execute_timer_command
 from core.help_content import build_categories
 from interface.help_dialog import HelpDialog
 from interface.hey_cam_badge import CARD_H, CARD_W, MARGIN, HeyCamBadge
+from interface.group_editor import GroupEditor
+from interface.phone_popup import PhoneNotesPopup
 from interface.groups_help import GroupsHelpAnchor
 from interface.neon import NeonHalo
 from interface.vocabulary_help import VocabularyHelpAnchor
@@ -101,17 +103,21 @@ class AppController(QWidget):
         self.restore_settings()
         self.tracker.restore(self.settings.get("tracker"))
         self._build_pill_bar()
-        # EXPLORATORIO: tarjeta "Phone Notes" en Settings
+        # EXPLORATORIO: tarjeta "Phone Notes" en su propia pagina
         self.companion_card = CompanionCard()
         self.companion_card.on_toggled = self._set_companion
         self._wire_objectives(self.teacher_panel.class_page.objectives_card)
         self.classflow.wire_objectives = self._wire_objectives
+        self.vocabulary.get_group = self._active_group_name
         self.classflow.on_select_group = self._select_group
         self.classflow.on_new_group = self._new_group
+        self.classflow.on_edit_group = self._edit_group
+        self.classflow.on_phone = self._open_phone_popup
+        self.classflow.phone_status = self.observations.phone_state
         self.classflow.on_objectives = self.observations.objectives_for
         self.companion_card.on_report = self._open_report
         self.observations.on_status = self.companion_card.set_status
-        self.teacher_panel.host_settings_card(self.companion_card)
+        self.teacher_panel.host_phone_notes(self.companion_card)
 
     def _set_companion(self, on):
         """Enciende o apaga las notas desde el celular (tarjeta Phone Notes)."""
@@ -122,6 +128,13 @@ class AppController(QWidget):
             text = "Notas apagadas."
         self.companion_card.set_running(self.observations.address)
         self.companion_card.set_status("" if self.observations.running else text)
+
+    def _active_group_name(self):
+        store = self.tracker._ensure_store()
+        if store is None:
+            return ""
+        active = store.active_class_id()
+        return next((c.name for c in store.classes() if c.id == active), "")
 
     def _wire_objectives(self, card):
         """Conecta una tarjeta de objetivos (la de la clase en marcha y la de
@@ -140,16 +153,80 @@ class AppController(QWidget):
         window.select_class(class_id)
         self._group_changed()
 
+    def _open_phone_popup(self):
+        """El QR de Phone Notes antes de empezar la clase: enciende las notas
+        si hacia falta y espera (sin bloquear nada) a que el celular se conecte."""
+        if not self.observations.running:
+            self._set_companion(True)
+        address = self.observations.address
+        if address is None:
+            return   # no se pudo encender: el motivo ya salio en la tarjeta
+        dialog = PhoneNotesPopup(address, self.observations.phone_state, self.teacher_panel)
+        dialog.exec()
+
+    def _edit_active_group(self):
+        store = self.tracker._ensure_store()
+        if store is None or self.classflow.active:
+            return
+        class_id = store.active_class_id()
+        if class_id is not None:
+            self._edit_group(class_id)
+
+    def _edit_group(self, class_id):
+        """Abre la ventana del grupo (nombre, estudiantes, eliminar) y, al
+        cerrarla, pone al dia todo lo que depende del grupo."""
+        window = self.tracker.ensure_window()
+        store = self.tracker._ensure_store()
+        if window is None or store is None:
+            return
+        dialog = GroupEditor(store, class_id, self.teacher_panel)
+        dialog.exec()
+        if not dialog.changed:
+            return
+        # Si se elimino el grupo activo, el activo pasa al primero que queda
+        window.select_class(store.active_class_id())
+        window.refresh()
+        self.classflow.refresh_setup()
+        self._group_changed()
+
     def _new_group(self):
         window = self.tracker.ensure_window()
         if window is None:
-            return
+            return False
         if window.new_class_dialog():
             self._group_changed()
+            return True
+        return False
+
+    def _group_changed_elsewhere(self):
+        """Se cambio de grupo en el Leaderboard: el menu lateral, Class Flow y
+        la tarjeta de objetivos lo siguen."""
+        self.classflow.group_changed()
+        self.teacher_panel.class_page.objectives_card.refresh()
+        self.teacher_panel.refresh_group_chip()
+        self.observations.group_changed()
 
     def _group_changed(self):
         self.classflow.group_changed()
         self.teacher_panel.class_page.objectives_card.refresh()
+        self.teacher_panel.refresh_group_chip()
+        self.observations.group_changed()
+        # La pagina que esta a la vista lee de nuevo con el grupo nuevo
+        key = self.teacher_panel.current_page_key()
+        if key not in (None, "leaderboard", "classflow"):
+            self._on_page_shown(key)   # el Leaderboard ya se actualizo solo
+
+    def _groups_for_chip(self):
+        """Para el selector del menu lateral: ([(id, nombre)], activo, bloqueado)."""
+        store = self.tracker._ensure_store()
+        if store is None:
+            return None
+        groups = [(info.id, info.name) for info in store.classes()]
+        return groups, store.active_class_id(), self.classflow.active
+
+    def _chip_group_chosen(self, class_id):
+        if not self.classflow.active:
+            self._select_group(class_id)
 
     def _open_report(self):
         """Crea o actualiza el reporte de hoy y lo abre en el Bloc de notas."""
@@ -182,6 +259,11 @@ class AppController(QWidget):
         self.teacher_panel.on_open = self._on_panel_open
         self.teacher_panel.on_classflow_action = self._on_classflow_action
         self.teacher_panel.on_page_shown = self._on_page_shown
+        self.tracker.on_group_changed = self._group_changed_elsewhere
+        self.teacher_panel.on_groups_needed = self._groups_for_chip
+        self.teacher_panel.on_group_chosen = self._chip_group_chosen
+        self.teacher_panel.on_new_group = self._new_group
+        self.teacher_panel.on_edit_group = self._edit_active_group
         self.teacher_panel.set_help_categories(build_categories(WAKE_PHRASE))
         self.classflow.on_view = self.teacher_panel.set_class_flow
         self.classflow.host_setup = self.teacher_panel.host_class_setup
