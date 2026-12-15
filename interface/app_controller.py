@@ -104,7 +104,11 @@ class AppController(QWidget):
         # EXPLORATORIO: tarjeta "Phone Notes" en Settings
         self.companion_card = CompanionCard()
         self.companion_card.on_toggled = self._set_companion
-        self.companion_card.on_plan = self._plan_objectives
+        self._wire_objectives(self.teacher_panel.class_page.objectives_card)
+        self.classflow.wire_objectives = self._wire_objectives
+        self.classflow.on_select_group = self._select_group
+        self.classflow.on_new_group = self._new_group
+        self.classflow.on_objectives = self.observations.objectives_for
         self.companion_card.on_report = self._open_report
         self.observations.on_status = self.companion_card.set_status
         self.teacher_panel.host_settings_card(self.companion_card)
@@ -119,6 +123,34 @@ class AppController(QWidget):
         self.companion_card.set_running(self.observations.address)
         self.companion_card.set_status("" if self.observations.running else text)
 
+    def _wire_objectives(self, card):
+        """Conecta una tarjeta de objetivos (la de la clase en marcha y la de
+        la preparacion) con los datos de Phone Notes."""
+        card.on_groups = self.observations.objectives_groups
+        card.on_objectives = self.observations.objectives_for
+        card.on_planned = self.observations.planned_objectives
+        card.on_save = self.observations.save_objectives
+
+    def _select_group(self, class_id):
+        """Se eligio un grupo en las tarjetas de Class Flow: pasa a ser el
+        grupo activo en todo Hey Cam (Leaderboard, tickets, Class Flow)."""
+        window = self.tracker.ensure_window()
+        if window is None:
+            return
+        window.select_class(class_id)
+        self._group_changed()
+
+    def _new_group(self):
+        window = self.tracker.ensure_window()
+        if window is None:
+            return
+        if window.new_class_dialog():
+            self._group_changed()
+
+    def _group_changed(self):
+        self.classflow.group_changed()
+        self.teacher_panel.class_page.objectives_card.refresh()
+
     def _open_report(self):
         """Crea o actualiza el reporte de hoy y lo abre en el Bloc de notas."""
         path, text = self.observations.write_report()
@@ -130,12 +162,6 @@ class AppController(QWidget):
             os.startfile(path)
         except OSError:
             log.exception("No se pudo abrir el reporte")
-
-    def _plan_objectives(self):
-        """Abre la ventana para planear objetivos del grupo activo."""
-        text = self.observations.open_objectives(self.teacher_panel)
-        if text:
-            self.companion_card.set_status(text)
 
     # ---------- barra de píldoras ----------
 

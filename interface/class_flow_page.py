@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 
 from core.class_plan import TARGET_MINUTES
 from interface import icons, theme
+from interface.objectives_card import ObjectivesCard
 
 MARKERS = {"done": "\u2713", "current": "\u25b6", "pending": "\u25cb",
            "skipped": "\u2013"}
@@ -31,6 +32,7 @@ class ClassFlowPage(QWidget):
         self.on_show_toggle = None  # funcion(): cambiar "mostrar a estudiantes"
         self._last = None
         self._setup_open = False  # la preparacion de la clase esta a la vista
+        self._objectives_open = False  # la tarjeta de objetivos esta abierta
         self.setup_view = None
 
         column = QVBoxLayout(self)
@@ -48,6 +50,13 @@ class ClassFlowPage(QWidget):
         self.show_button.clicked.connect(self._on_show_clicked)
         column.addWidget(self.show_button, 0, Qt.AlignLeft)
         self.set_shown(False)
+
+        # Objetivos de clase: siempre a mano, con o sin clase en marcha. Abierta
+        # toma toda la pagina (lo demas se esconde) para que nada se desborde.
+        self.objectives_card = ObjectivesCard()
+        self.objectives_card.expanded_changed.connect(self._on_objectives_toggled)
+        column.addWidget(self.objectives_card)
+        self.objectives_card.setVisible(False)   # solo con una clase en marcha
 
         # Sin clase en marcha
         self.idle_box = QWidget()
@@ -171,13 +180,35 @@ class ClassFlowPage(QWidget):
         self._setup_open = bool(show)
         self._update_boxes()
 
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._open_setup_if_idle()
+
+    def _open_setup_if_idle(self):
+        """Sin clase en marcha, la pagina abre directo la preparacion (grupos,
+        objetivos y etapas): no hace falta pulsar nada primero."""
+        running = self._last is not None and self._last[0] is not None
+        if not running and not self._setup_open:
+            self._emit("setup")
+
+    def _on_objectives_toggled(self, expanded):
+        self._objectives_open = bool(expanded)
+        self._update_boxes()
+
     def _update_boxes(self):
         running = self._last is not None and self._last[0] is not None
+        free = not self._objectives_open   # con los objetivos abiertos, solo ellos
+        # La tarjeta plegable es para la clase en marcha; antes de empezar, los
+        # objetivos son un paso de la preparacion
+        self.objectives_card.setVisible(running)
         setup_visible = (
             self._setup_open and not running and self.setup_view is not None
+            and free
         )
-        self.idle_box.setVisible(not running and not setup_visible)
-        self.active_box.setVisible(running)
+        self.idle_box.setVisible(
+            not running and not setup_visible and free
+        )
+        self.active_box.setVisible(running and free)
         if self.setup_view is not None:
             self.setup_view.setVisible(setup_visible)
         # La preparacion ocupa todo el alto que sobra, con sus botones abajo
@@ -194,6 +225,8 @@ class ClassFlowPage(QWidget):
             self._setup_open = False  # la clase empezo: la preparacion ya cumplio
         self._update_boxes()
         if not running:
+            if self.isVisible():   # la clase termino: otra vez a la preparacion
+                self._open_setup_if_idle()
             return
 
         self.stage_label.setText(view.title)

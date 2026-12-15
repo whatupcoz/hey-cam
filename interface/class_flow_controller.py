@@ -50,6 +50,10 @@ class ClassFlowController:
         self.on_completed = None  # funcion() cuando una clase termina completa
         self.host_setup = None  # funcion(vista): la pagina del panel la aloja
         self.show_setup = None  # funcion(): muestra la preparacion en el panel
+        self.on_select_group = None  # funcion(id): elegir otro grupo (tarjetas)
+        self.on_new_group = None     # funcion(): crear un grupo nuevo
+        self.on_objectives = None    # funcion(id, clase) -> [(codigo, descripcion)]
+        self.wire_objectives = None  # funcion(tarjeta): le conecta sus datos
 
         self._timer = QTimer(parent)
         self._timer.setInterval(REFRESH_MS)
@@ -81,12 +85,44 @@ class ClassFlowController:
         if self.setup is None:
             self.setup = ClassSetupView(store)
             self.setup.on_start = self.start_class
+            self.setup.on_select_group = self.select_group
+            self.setup.on_new_group = self.new_group
+            self.setup.objectives_for = self.objectives_for
+            if self.wire_objectives is not None:
+                self.wire_objectives(self.setup.objectives_editor)
             if self.host_setup is not None:
                 self.host_setup(self.setup)
         self.setup.load()
         if self.show_setup is not None:
             self.show_setup()
         return True
+
+    def select_group(self, class_id):
+        if self.active or self.on_select_group is None:
+            return  # con una clase en marcha el grupo no se cambia
+        self.on_select_group(class_id)
+
+    def new_group(self):
+        if self.active or self.on_new_group is None:
+            return
+        self.on_new_group()
+
+    def objectives_for(self, class_id, lesson):
+        if self.on_objectives is None:
+            return []
+        return self.on_objectives(class_id, lesson)
+
+    def group_changed(self):
+        """Pone al dia la preparacion (si ya existe) cuando el grupo activo
+        cambio por fuera (Leaderboard, tarjetas de grupo): lee de nuevo los
+        estudiantes y la clase del grupo nuevo. Con una clase en marcha no se
+        toca (esa clase sigue siendo de su grupo) y si ya esta al dia tampoco
+        (asi no se pierde lo que el docente iba cambiando)."""
+        store = self._get_store()
+        if self.setup is None or self.active or store is None:
+            return
+        if self.setup.class_id != store.active_class_id():
+            self.setup.load(keep_step=True)
 
     # ---------- la clase ----------
 

@@ -130,27 +130,41 @@ class ObservationsController:
 
     # ---------- objetivos ----------
 
-    def open_objectives(self, parent=None):
-        """Abre la ventana para planear objetivos del grupo activo.
-        Devuelve None si se abrio, o un texto si no se pudo."""
-        from interface.objectives_dialog import ObjectivesDialog
-
+    def objectives_groups(self):
+        """([(id, nombre, clase de hoy)] de todos los grupos, id del activo) o
+        None si no hay grupos. Lo usa la tarjeta "Class objectives"."""
         store = self._get_store()
         if store is None:
-            return "Notas: no se pudo abrir el seguimiento."
-        class_id = store.active_class_id()
-        if class_id is None:
-            return "Notas: no hay grupo activo."
-        try:
-            notes = self._ensure_notes()
-        except ObservationStoreError as error:
-            return f"Notas: {error}"
-        name = next((c.name for c in store.classes() if c.id == class_id), "")
-        dialog = ObjectivesDialog(notes, class_id, name, store.lesson(class_id), parent)
-        dialog.exec()
+            return None
+        classes = store.classes()
+        if not classes:
+            return None
+        groups = [(c.id, c.name, store.lesson(c.id)) for c in classes]
+        return groups, store.active_class_id()
+
+    def objectives_for(self, class_id, lesson):
+        """[(codigo, descripcion)] de esa clase de ese grupo."""
+        notes = self._ensure_notes()
+        return [(o.code, o.label) for o in notes.objectives(class_id, lesson)]
+
+    def planned_objectives(self, class_id):
+        """{clase: [(codigo, descripcion)]} de ese grupo."""
+        notes = self._ensure_notes()
+        plan = notes.planned_lessons(class_id)
+        return {
+            lesson: [(o.code, o.label) for o in objectives]
+            for lesson, objectives in plan.items()
+        }
+
+    def save_objectives(self, class_id, lesson, items):
+        """Guarda los objetivos de esa clase de ese grupo y devuelve los
+        guardados. Puede lanzar ObservationError (reglas) o
+        ObservationStoreError (archivo)."""
+        notes = self._ensure_notes()
+        saved = notes.set_objectives(class_id, lesson, items)
         if self.running:
             self._push_state()   # el celular ve los objetivos nuevos enseguida
-        return None
+        return [(o.code, o.label) for o in saved]
 
     # ---------- reporte ----------
 

@@ -10,7 +10,7 @@ La logica de edicion vive en core.plan_editor; aqui solo hay pantalla.
 
 from datetime import date
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QFrame,
     QGridLayout,
@@ -42,13 +42,17 @@ from core.plan_editor import (
     slack_minutes,
 )
 from core.course import MAX_REWARD_EVERY, TOTAL_LESSONS, lesson_text
+from core.group_cards import build_cards
 from core.stage_icons import difference_text, stage_icon
 from core.tracker_store import TrackerError
 from interface import icons, theme
 from interface.dark_widgets import CheckBox, Stepper
+from interface.group_tiles import GroupTiles
+from interface.objectives_card import ObjectivesCard
 from interface.leaderboard_page import LEADERBOARD_STYLE
 
-STEP_DETAILS, STEP_STAGES = 0, 1
+STEP_DETAILS, STEP_OBJECTIVES, STEP_STAGES = 0, 1, 2
+STEP_NAMES = {STEP_DETAILS: "Group", STEP_OBJECTIVES: "Objectives", STEP_STAGES: "Stages"}
 
 STYLE = LEADERBOARD_STYLE + f"""
 QWidget#classSetup {{ background: transparent; }}
@@ -122,6 +126,21 @@ def _label(text, name=None, wrap=False):
     return label
 
 
+class _ClickLabel(QLabel):
+    """Etiqueta que se puede pulsar (los numeros de los pasos)."""
+
+    clicked = Signal()
+
+    def __init__(self, text, name):
+        super().__init__(text)
+        self.setObjectName(name)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            self.clicked.emit()
+        super().mousePressEvent(event)
+
+
 def _icon_label(name, color, size):
     label = QLabel()
     label.setPixmap(icons.icon(name, color, size).pixmap(size, size))
@@ -151,11 +170,14 @@ class ClassSetupView(QWidget):
         self.plan = default_plan()
         self.on_start = None   # funcion(plan) al pulsar "Start class"
         self.on_cancel = None  # funcion() al pulsar "Cancel"
+        self.on_select_group = None  # funcion(id): se eligio otro grupo
+        self.on_new_group = None     # funcion(): crear un grupo nuevo
+        self.objectives_for = None   # funcion(id, clase) -> [(codigo, descripcion)]
         self._present = {}     # numero -> casilla de presente
         self._rows = []        # una entrada por etapa, con sus controles
         self._attendance_open = False  # lista completa a la vista
         self._adjusting = False        # "Adjust plan" abierto
-        self._step = STEP_STAGES
+        self._step = STEP_DETAILS
 
         self.setObjectName("classSetup")
         self.setAttribute(Qt.WA_StyledBackground, True)
@@ -173,15 +195,17 @@ class ClassSetupView(QWidget):
         card_layout.setSpacing(12)
         card_layout.addLayout(self._build_steps())
         self.details_view = self._build_details()
+        self.objectives_view = self._build_objectives()
         self.stages_view = self._build_stages()
         card_layout.addWidget(self.details_view, 1)
+        card_layout.addWidget(self.objectives_view, 1)
         card_layout.addWidget(self.stages_view, 1)
         outer.addWidget(card, 1)
 
         self.status_label = _label("", "hint", wrap=True)
         outer.addWidget(self.status_label)
         outer.addLayout(self._build_buttons())
-        self._show_step(STEP_STAGES)
+        self._show_step(STEP_DETAILS)
 
     # ---------- construccion ----------
 
@@ -191,13 +215,16 @@ class ClassSetupView(QWidget):
         row.addStretch(1)
         self._step_numbers = []
         self._step_texts = []
-        for index, text in ((STEP_DETAILS, "Class details"), (STEP_STAGES, "Class stages")):
-            if index == STEP_STAGES:
+        for index in (STEP_DETAILS, STEP_OBJECTIVES, STEP_STAGES):
+            text = STEP_NAMES[index]
+            if index != STEP_DETAILS:
                 line = QFrame()
                 line.setObjectName("stepLine")
                 line.setFixedWidth(70)
                 row.addWidget(line, 0, Qt.AlignVCenter)
-            number = _label(str(index + 1), "stepNo")
+            number = _ClickLabel(str(index + 1), "stepNo")
+            number.setCursor(Qt.PointingHandCursor)
+            number.clicked.connect(lambda i=index: self._show_step(i))
             number.setFixedSize(32, 32)
             number.setAlignment(Qt.AlignCenter)
             button = QPushButton(text)
@@ -222,6 +249,13 @@ class ClassSetupView(QWidget):
         layout = QVBoxLayout(body)
         layout.setContentsMargins(0, 0, 8, 0)
         layout.setSpacing(12)
+
+        # Los grupos que hay en Hey Cam: se elige con quien se va a dar la clase
+        layout.addWidget(_label("Your groups", "section"))
+        self.group_tiles = GroupTiles()
+        self.group_tiles.chosen.connect(self._on_group_chosen)
+        self.group_tiles.new_requested.connect(self._on_new_group)
+        layout.addWidget(self.group_tiles)
 
         self.title_label = _label("", "title")
         layout.addWidget(self.title_label)
@@ -270,6 +304,27 @@ class ClassSetupView(QWidget):
         detail.addWidget(self.all_present_button, 0, Qt.AlignLeft)
         self.attendance_detail.hide()
         layout.addWidget(self.attendance_detail)
+        layout.addStretch(1)
+        scroll.setWidget(body)
+        return scroll
+
+    def _build_objectives(self):
+        """Paso 2: los objetivos de la clase del curso elegida en el paso 1."""
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        body = QWidget()
+        body.setObjectName("setupBody")
+        layout = QVBoxLayout(body)
+        layout.setContentsMargins(0, 0, 8, 0)
+        layout.setSpacing(10)
+        self.objectives_editor = ObjectivesCard(embedded=True)
+        layout.addWidget(self.objectives_editor)
+        layout.addWidget(
+            _label("Optional. Phone Notes uses these objectives; you can skip "
+                   "this step.", "hint", wrap=True)
+        )
         layout.addStretch(1)
         scroll.setWidget(body)
         return scroll
@@ -397,18 +452,22 @@ class ClassSetupView(QWidget):
     def _build_buttons(self):
         buttons = QHBoxLayout()
         buttons.setSpacing(10)
-        self.cancel_button = _button("Cancel", None, "lbQuiet")
-        self.cancel_button.clicked.connect(lambda checked=False: self._cancel())
-        buttons.addWidget(self.cancel_button)
+        self.back_button = _button("Back", "arrow-left", "lbQuiet")
+        self.back_button.clicked.connect(
+            lambda checked=False: self._show_step(self._step - 1)
+        )
+        buttons.addWidget(self.back_button)
         self.adjust_button = _button("Adjust plan", "chevron-down")
         self.adjust_button.setLayoutDirection(Qt.RightToLeft)  # la flecha a la derecha
         self.adjust_button.clicked.connect(
             lambda checked=False: self._toggle_adjust()
         )
         buttons.addWidget(self.adjust_button)
-        self.next_button = _button("Next: class stages", "arrow-right")
+        self.next_button = _button("Next", "arrow-right")
         self.next_button.setLayoutDirection(Qt.RightToLeft)
-        self.next_button.clicked.connect(lambda checked=False: self._show_step(STEP_STAGES))
+        self.next_button.clicked.connect(
+            lambda checked=False: self._show_step(self._step + 1)
+        )
         buttons.addWidget(self.next_button)
         buttons.addStretch()
         self.start_button = _button("Start class", "play", "lbPrimary")
@@ -419,21 +478,36 @@ class ClassSetupView(QWidget):
 
     def _show_step(self, step):
         """Marca el paso a la vista. Es solo una guia: se puede ir y venir."""
+        step = max(STEP_DETAILS, min(STEP_STAGES, step))
         self._step = step
         self.details_view.setVisible(step == STEP_DETAILS)
+        self.objectives_view.setVisible(step == STEP_OBJECTIVES)
         self.stages_view.setVisible(step == STEP_STAGES)
         self.adjust_button.setVisible(step == STEP_STAGES)
-        self.next_button.setVisible(step == STEP_DETAILS)
-        for index in (STEP_DETAILS, STEP_STAGES):
+        self.start_button.setVisible(step == STEP_STAGES)
+        self.back_button.setVisible(step != STEP_DETAILS)
+        self.next_button.setVisible(step != STEP_STAGES)
+        if step != STEP_STAGES:
+            self.next_button.setText(f"Next: {STEP_NAMES[step + 1].lower()}")
+        if step == STEP_OBJECTIVES:
+            self._sync_objectives()
+        for index in (STEP_DETAILS, STEP_OBJECTIVES, STEP_STAGES):
             current = index == step
             for widget in (self._step_numbers[index], self._step_texts[index]):
                 widget.setProperty("current", current)
                 _repolish(widget)
 
+    def _sync_objectives(self):
+        """Los objetivos son de la clase del curso que marca el paso 1."""
+        self.objectives_editor.refresh()
+        self.objectives_editor.set_lesson(self.lesson_spin.value())
+
     # ---------- cargar ----------
 
-    def load(self):
-        """Lee otra vez el grupo activo, la asistencia y el plan guardado."""
+    def load(self, keep_step=False):
+        """Lee otra vez el grupo activo, la asistencia y el plan guardado.
+        Con keep_step=True se queda en el paso que estaba a la vista (al
+        cambiar de grupo no se salta de pantalla)."""
         self.class_id = self.store.active_class_id()
         self.plan = load_plan(self.store.load_class_plan())
         today = f"{date.today():%d/%m/%Y}"
@@ -447,12 +521,38 @@ class ClassSetupView(QWidget):
         self._load_course()
         self._attendance_open = False
         self._adjusting = False
+        self._rebuild_groups()
         self._rebuild_attendance()
         self._rebuild_rows()
         self._refresh_summary()
-        # Con estudiantes se empieza por los datos (la asistencia); sin ellos,
-        # directo a las etapas
-        self._show_step(STEP_DETAILS if self._present else STEP_STAGES)
+        if keep_step:
+            self._show_step(self._step)
+            return
+        self._show_step(STEP_DETAILS)   # se empieza por elegir el grupo
+
+    # ---------- grupos ----------
+
+    def _rebuild_groups(self):
+        cards = build_cards(
+            self.store.classes(),
+            student_count=lambda class_id: len(self.store.students(class_id)),
+            lesson_of=self.store.lesson,
+            objectives_of=self._objectives_of,
+        )
+        self.group_tiles.set_groups(cards, self.class_id)
+
+    def _objectives_of(self, class_id, lesson):
+        if self.objectives_for is None:
+            return []
+        return self.objectives_for(class_id, lesson)
+
+    def _on_group_chosen(self, class_id):
+        if class_id != self.class_id and self.on_select_group is not None:
+            self.on_select_group(class_id)
+
+    def _on_new_group(self):
+        if self.on_new_group is not None:
+            self.on_new_group()
 
     # ---------- numero de clase del curso ----------
 
@@ -542,6 +642,13 @@ class ClassSetupView(QWidget):
     def _toggle_attendance(self):
         self._attendance_open = not self._attendance_open
         self._show_attendance()
+        if self._attendance_open:
+            # La lista queda a la vista sin que el docente tenga que bajar
+            QTimer.singleShot(30, self._scroll_to_bottom)
+
+    def _scroll_to_bottom(self):
+        bar = self.details_view.verticalScrollBar()
+        bar.setValue(bar.maximum())
 
     def _show_attendance(self):
         has_students = bool(self._present)

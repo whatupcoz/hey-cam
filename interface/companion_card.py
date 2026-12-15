@@ -1,9 +1,10 @@
 """Tarjeta "Phone Notes" de la pagina Settings (EXPLORATORIO).
 
 Solo presenta: un interruptor para encender las notas desde el celular, el
-codigo QR con la direccion, un boton para planear objetivos y una linea de
+codigo QR con la direccion, un boton para abrir el reporte y una linea de
 estado. La logica vive en ObservationsController; esta tarjeta avisa con
-on_toggled(encendido) y on_plan().
+on_toggled(encendido) y on_report(). Los objetivos de cada clase se planean
+en la pagina Class Flow (interface/objectives_card.py).
 
 Usa los mismos nombres de estilo que las tarjetas de Settings (setCard,
 setRow, setText, lbSecondary), asi que se ve igual que ellas.
@@ -40,7 +41,6 @@ class CompanionCard(QFrame):
     def __init__(self):
         super().__init__()
         self.on_toggled = None   # funcion(encendido)
-        self.on_plan = None      # funcion()
         self.on_report = None    # funcion()
         self._has_qr = False
         self.setObjectName("setCard")
@@ -119,11 +119,6 @@ class CompanionCard(QFrame):
         self.qr_button.clicked.connect(self._flip_qr)
         self.qr_button.setVisible(False)
         bottom.addWidget(self.qr_button)
-        plan = QPushButton("Plan objectives...")
-        plan.setObjectName("lbSecondary")
-        plan.setCursor(Qt.PointingHandCursor)
-        plan.clicked.connect(self._plan)
-        bottom.addWidget(plan)
         report = QPushButton("Open today's report")
         report.setObjectName("lbSecondary")
         report.setCursor(Qt.PointingHandCursor)
@@ -145,10 +140,6 @@ class CompanionCard(QFrame):
     def _report(self):
         if self.on_report is not None:
             self.on_report()
-
-    def _plan(self):
-        if self.on_plan is not None:
-            self.on_plan()
 
     # ---------- uso desde afuera ----------
 

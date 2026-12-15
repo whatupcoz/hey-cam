@@ -607,6 +607,11 @@ class TrackerWindow(QWidget):
         class_id = self.class_combo.itemData(index)
         if class_id is None:
             return
+        self.select_class(class_id)
+
+    def select_class(self, class_id):
+        """Pone ese grupo como el activo (igual que elegirlo en la lista del
+        Leaderboard): los tickets por voz y la lista pasan a ese grupo."""
         self.store.set_active_class(class_id)
         self.class_id = class_id
         self._dismiss_card()
@@ -747,16 +752,17 @@ class TrackerWindow(QWidget):
         dialog.setCancelButtonText("Cancel")
         dialog.setStyleSheet(DIALOG_STYLE)
         if dialog.exec() != QDialog.DialogCode.Accepted:
-            return
+            return False
         try:
             class_id = self.store.add_class(dialog.textValue())
             self.store.set_active_class(class_id)
         except TrackerError as error:
             self._say(str(error), error=True)
-            return
+            return False
         self.class_id = class_id
         self._dismiss_card()
         self.refresh()
+        return True
 
     def remove_student_dialog(self, number):
         names = {s.number: s.name for s in self.store.students(self.class_id)}
