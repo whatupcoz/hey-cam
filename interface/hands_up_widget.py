@@ -272,7 +272,9 @@ class HandsUpWidget(QWidget):
         pixmap = self._pixmaps.get(key)
         if pixmap is None:
             art = renderer(palette)
-            pixmap = QPixmap(int(width * ratio), int(height * ratio))
+            pixmap = QPixmap(max(1, int(width * ratio)), max(1, int(height * ratio)))
+            if pixmap.isNull():
+                return pixmap
             pixmap.fill(Qt.transparent)
             painter = QPainter(pixmap)
             painter.setRenderHint(QPainter.Antialiasing)

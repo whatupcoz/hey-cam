@@ -174,10 +174,11 @@ class ObservationStore:
             )
         return cursor.lastrowid
 
-    def observations(self, class_id, period=None, lesson=None):
+    def observations(self, class_id, period=None, lesson=None, since=None):
         """Notas vigentes del grupo, en el orden en que se tomaron.
 
-        Con `period` y/o `lesson` se filtran por periodo y por clase.
+        Con `period` y/o `lesson` se filtran por periodo y por clase; con
+        `since` (fecha-hora) solo las tomadas desde ese momento.
         """
         sql = f"SELECT {_COLUMNS} FROM observations WHERE class_id = ? AND undone = 0"
         params = [class_id]
@@ -187,6 +188,9 @@ class ObservationStore:
         if lesson is not None:
             sql += " AND lesson = ?"
             params.append(clamp_lesson(lesson))
+        if since is not None:
+            sql += " AND created_at >= ?"
+            params.append(since)
         sql += " ORDER BY id"
         rows = self._db.execute(sql, params).fetchall()
         return [self._observation(r) for r in rows]

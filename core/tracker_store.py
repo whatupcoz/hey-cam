@@ -157,7 +157,13 @@ class TrackerStore:
                 class_id INTEGER NOT NULL REFERENCES classes(id),
                 student_id INTEGER NOT NULL REFERENCES students(id),
                 kind TEXT NOT NULL,
-                created_at TEXT NOT NULL
+                created_at TEXT NOT NULL,
+                source TEXT NOT NULL DEFAULT 'manual'
+            );
+            CREATE TABLE IF NOT EXISTS class_starts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                class_id INTEGER NOT NULL REFERENCES classes(id),
+                started_at TEXT NOT NULL
             );
             CREATE TABLE IF NOT EXISTS levels (
                 student_id INTEGER PRIMARY KEY REFERENCES students(id),
@@ -208,30 +214,74 @@ class TrackerStore:
             self._db.execute(
                 "ALTER TABLE classes ADD COLUMN archived INTEGER NOT NULL DEFAULT 0"
             )
+        # Hands Up: de donde vino cada mano ('camera' o 'manual')
+        hand_columns = [r["name"] for r in self._db.execute("PRAGMA table_info(hand_events)")]
+        if "source" not in hand_columns:
+            self._db.execute(
+                "ALTER TABLE hand_events ADD COLUMN source TEXT NOT NULL DEFAULT 'manual'"
+            )
         self._db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
     # ---------- Hands Up: quien levanto la mano y a quien se atendio ----------
 
     HAND_KINDS = ("raised", "attended")
 
-    def log_hand_event(self, class_id, number, kind):
+    def log_hand_event(self, class_id, number, kind, source="manual"):
         """Guarda que un estudiante levanto la mano ('raised') o que se le dio
-        la palabra ('attended'). Solo hechos; nada de esto cambia tickets."""
+        la palabra ('attended'), y si la mano vino de la 'camera' o fue
+        'manual'. Solo hechos; nada de esto cambia tickets."""
         if kind not in self.HAND_KINDS:
             raise TrackerError(f"Unknown hand event: {kind}")
+        if source not in ("camera", "manual"):
+            raise TrackerError(f"Unknown hand source: {source}")
         student = self._student(class_id, number)
         with self._db:
             self._db.execute(
-                "INSERT INTO hand_events (class_id, student_id, kind, created_at) "
-                "VALUES (?, ?, ?, ?)",
-                (class_id, student["id"], kind, _now()),
+                "INSERT INTO hand_events (class_id, student_id, kind, created_at, source) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (class_id, student["id"], kind, _now(), source),
             )
 
-    def hand_event_counts(self, class_id, day=None):
-        """{numero: {'raised': n, 'attended': n}} de un grupo; con `day`
+    def undo_hand_raise(self, class_id, number):
+        """Borra la ultima mano levantada de un estudiante (por ejemplo, el
+        profesor lo quito de la cola porque fue un error). True si borro una."""
+        student = self._student(class_id, number)
+        with self._db:
+            row = self._db.execute(
+                "SELECT id FROM hand_events WHERE class_id = ? AND student_id = ? "
+                "AND kind = 'raised' ORDER BY id DESC LIMIT 1",
+                (class_id, student["id"]),
+            ).fetchone()
+            if row is None:
+                return False
+            self._db.execute("DELETE FROM hand_events WHERE id = ?", (row["id"],))
+            return True
+
+    def mark_class_start(self, class_id):
+        """Anota el momento en que empezo una clase (Class Flow) del grupo."""
+        with self._db:
+            self._db.execute(
+                "INSERT INTO class_starts (class_id, started_at) VALUES (?, ?)",
+                (class_id, _now()),
+            )
+
+    def last_class_start(self, class_id, day=None):
+        """Cuando empezo la ultima clase del grupo (opcional: de ese dia), o None."""
+        query = "SELECT MAX(started_at) AS t FROM class_starts WHERE class_id = ?"
+        args = [class_id]
+        if day is not None:
+            query += " AND substr(started_at, 1, 10) = ?"
+            args.append(day)
+        row = self._db.execute(query, args).fetchone()
+        return row["t"] if row else None
+
+    def hand_event_counts(self, class_id, day=None, since=None):
+        """{numero: {'raised': n, 'attended': n, 'camera': n}} de un grupo
+        ('camera' = cuantas de las manos vinieron de la camara); con `day`
         (AAAA-MM-DD) solo los de ese dia."""
         query = (
-            "SELECT s.number AS number, h.kind AS kind, COUNT(*) AS total "
+            "SELECT s.number AS number, h.kind AS kind, COUNT(*) AS total, "
+            "SUM(CASE WHEN h.source = 'camera' THEN 1 ELSE 0 END) AS camera "
             "FROM hand_events h JOIN students s ON s.id = h.student_id "
             "WHERE h.class_id = ?"
         )
@@ -239,11 +289,18 @@ class TrackerStore:
         if day is not None:
             query += " AND substr(h.created_at, 1, 10) = ?"
             args.append(day)
+        if since is not None:
+            query += " AND h.created_at >= ?"
+            args.append(since)
         query += " GROUP BY s.number, h.kind"
         counts = {}
         for row in self._db.execute(query, args):
-            entry = counts.setdefault(row["number"], {"raised": 0, "attended": 0})
+            entry = counts.setdefault(
+                row["number"], {"raised": 0, "attended": 0, "camera": 0}
+            )
             entry[row["kind"]] = row["total"]
+            if row["kind"] == "raised":
+                entry["camera"] = row["camera"] or 0
         return counts
 
     def close(self):

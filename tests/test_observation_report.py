@@ -96,5 +96,18 @@ class FilenameTests(unittest.TestCase):
         self.assertEqual(report_filename(4, "2026-12-12"), "clase_04_2026-12-12.txt")
         self.assertEqual(report_filename(40, "2026-12-12"), "clase_18_2026-12-12.txt")
 
+
+
+class HandsUpTextTests(unittest.TestCase):
+    def test_section_appears_only_with_hands_data(self):
+        plain = build_report("G", 4, [], [], STUDENTS)
+        self.assertNotIn("PARTICIPACION", plain)
+        hands = {1: {"raised": 3, "attended": 1, "camera": 0}}
+        text = build_report("G", 4, [], [], STUDENTS, hands=hands)
+        self.assertIn("PARTICIPACION (Hands Up)", text)
+        self.assertIn("Participan poco", text)
+        self.assertIn("no se les dio la palabra", text)
+
+
 if __name__ == "__main__":
     unittest.main()

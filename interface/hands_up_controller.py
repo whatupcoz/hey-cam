@@ -92,20 +92,33 @@ class HandsUpController:
 
     # ---------- cambios de la cola ----------
 
-    def add(self, number):
+    def class_started(self):
+        """Empezo una clase (Class Flow): desde aqui cuentan las manos del reporte."""
+        try:
+            store = self._get_store()
+            class_id = store.active_class_id() if store is not None else None
+            if class_id is not None:
+                store.mark_class_start(class_id)
+        except Exception:
+            log.exception("Hands Up: no se pudo anotar el inicio de la clase")
+
+    def add(self, number, source="manual"):
         valid = {n for n, _ in self.students()}
         if number not in valid:
             return f"Estudiante {number} no esta en el grupo"
         name = self._label(number)
         if not self.queue.add(number):
             return f"{name} ya esta en la cola"
-        self._log(number, "raised")
+        self._log(number, "raised", source)
         self._changed()
         return f"{name} levanto la mano"
 
     def remove(self, number):
+        """Quitar a alguien de la cola con la X = fue un error: la mano que se
+        habia contado tambien se borra del registro."""
         if self.queue.remove(number):
             self.cards.release(number)
+            self._undo(number)
             self._changed()
 
     def next_student(self):
@@ -138,14 +151,23 @@ class HandsUpController:
         self.widget.set_full(full)
         self.card.set_full(full)
 
-    def _log(self, number, kind):
+    def _undo(self, number):
+        try:
+            store = self._get_store()
+            class_id = store.active_class_id() if store is not None else None
+            if class_id is not None:
+                store.undo_hand_raise(class_id, number)
+        except Exception:
+            log.exception("Hands Up: no se pudo deshacer la mano")
+
+    def _log(self, number, kind, source="manual"):
         """Guarda el hecho (levanto la mano / fue atendido). Si falla, la
         clase sigue: es un dato de apoyo, no algo que deba interrumpirla."""
         try:
             store = self._get_store()
             class_id = store.active_class_id() if store is not None else None
             if class_id is not None:
-                store.log_hand_event(class_id, number, kind)
+                store.log_hand_event(class_id, number, kind, source)
         except Exception:
             log.exception("Hands Up: no se pudo guardar el evento")
 
@@ -193,7 +215,7 @@ class HandsUpController:
 
     def _on_seen(self, numbers):
         for number in self.cards.update(numbers, time.monotonic()):
-            self.add(number)
+            self.add(number, source="camera")
 
     def _changed(self):
         entries = self.entries()

@@ -73,6 +73,15 @@ class ObservationStoreTests(unittest.TestCase):
         self.assertEqual(first.stage, "Free Practice")
         self.assertTrue(first.created_at)   # la hora se pone sola
 
+    def test_notes_since_a_moment_leave_out_the_earlier_ones(self):
+        early = new_observation(1, "P", "plus", 4, created_at="2026-12-15T13:35:00")
+        late = new_observation(2, "P", "plus", 4, created_at="2026-12-15T14:30:00")
+        self.store.add(1, 1, early)
+        self.store.add(1, 1, late)
+        since = self.store.observations(1, since="2026-12-15T14:00:00")
+        self.assertEqual([n.number for n in since], [2])
+        self.assertEqual(len(self.store.observations(1)), 2)
+
     def test_note_without_stage_stays_without_stage(self):
         self.store.add(1, 1, note(2))
         self.assertIsNone(self.store.observations(1)[0].stage)

@@ -96,7 +96,7 @@ class AppController(QWidget):
         self.vocabulary.attach_voice(self.voice_widget)
         self.classflow.attach_voice(self.voice_widget)
         # Una clase nueva empieza con la lista de palabras de hoy en cero
-        self.classflow.on_start = self.vocabulary.new_class
+        self.classflow.on_start = self._on_class_start
         self.classflow.on_completed = self._on_class_completed
         self.voice_widget.loader.loaded.connect(self.on_voice_model_loaded)
 
@@ -571,6 +571,10 @@ class AppController(QWidget):
             self._show_rewards()
         elif key == "handsup":
             self.hands_up.show_page()
+
+    def _on_class_start(self):
+        self.vocabulary.new_class()
+        self.hands_up.class_started()
 
     def _on_class_completed(self):
         """Una clase terminó completa: se prepara el resumen del vocabulario y,

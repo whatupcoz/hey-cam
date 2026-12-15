@@ -9,6 +9,7 @@ observo; luego las fortalezas, los objetivos y el detalle. Son conteos de lo
 observado, no juicios: el docente decide que hacer.
 """
 
+from core.hands_report import LOW_HANDS, NOT_CALLED_MIN, hands_summary
 from core.observations import (
     GENERAL_CODES,
     MODIFIER_LABELS,
@@ -66,7 +67,7 @@ def _people(who, names):
     return ", ".join(_times(_who(n, names), c) for n, c in sorted(who.items()))
 
 
-def build_report(group, lesson, notes, objectives, students, day=""):
+def build_report(group, lesson, notes, objectives, students, day="", hands=None):
     """Texto del reporte de una clase.
 
     - notes: Observation de esa clase, en el orden en que se tomaron.
@@ -85,6 +86,7 @@ def build_report(group, lesson, notes, objectives, students, day=""):
     lines.append("")
 
     lines.extend(_action_section(notes, numbers, names, labels))
+    lines.extend(_hands_section_text(hands, students, names))
     lines.extend(_strengths_section(notes, names, labels))
     if objectives:
         lines.extend(_objectives_section(notes, objectives, numbers, names))
@@ -154,6 +156,33 @@ def _action_section(notes, numbers, names, labels):
     if without:
         lines.append("  Sin observar hoy:")
         lines.append("    " + _list(without, names))
+    lines.append("")
+    return lines
+
+
+def _hands_section_text(hands, students, names):
+    """PARTICIPACION (Hands Up), solo si hoy se uso Hands Up."""
+    summary = hands_summary(hands, students)
+    if summary is None:
+        return []
+    lines = [
+        "PARTICIPACION (Hands Up)",
+        f"  {summary['raised']} manos levantadas{DOT}{summary['attended']} atendidas"
+        f"{DOT}{summary['with_hand']} de {summary['class_size']} estudiantes levantaron la mano",
+    ]
+    low = ", ".join(f"{_who(n, names)} ({r})" for n, r in summary["low"]) or DASH
+    lines.append(f"  Participan poco ({LOW_HANDS} mano o menos): {low}")
+    if summary["not_called"]:
+        items = ", ".join(
+            f"{_who(n, names)} ({r} manos, {a} atendidas)"
+            for n, r, a in summary["not_called"]
+        )
+        lines.append(
+            f"  Levantaron la mano y no se les dio la palabra ({NOT_CALLED_MIN} o mas): {items}"
+        )
+    lines.append(
+        "  Mide iniciativa, no calidad: cero manos no significa que no haya participado."
+    )
     lines.append("")
     return lines
 

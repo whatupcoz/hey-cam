@@ -194,16 +194,24 @@ class ObservationsController:
             notes_store = self._ensure_notes()
             info = next(c for c in store.classes() if c.id == class_id)
             lesson = store.reward_lesson(class_id)   # la de hoy si ya se dio
-            notes = notes_store.observations(
-                class_id, period=info.period, lesson=lesson
-            )
-            if not notes and only_if_notes:
-                return None, None
             today = date.today().isoformat()
+            # El reporte es de ESTA clase: desde que empezo el ultimo Class Flow
+            # de hoy (notas y manos levantadas). Sin Class Flow, como antes.
+            start = store.last_class_start(class_id, today)
+            notes = notes_store.observations(
+                class_id, period=info.period, lesson=lesson, since=start
+            )
+            hands = (
+                store.hand_event_counts(class_id, today, since=start)
+                if start else {}
+            )
+            if not notes and not hands and only_if_notes:
+                return None, None
             objectives = notes_store.objectives(class_id, lesson)
             students = [(s.number, s.name) for s in store.students(class_id)]
             text = build_report(
                 info.name, lesson, notes, objectives, students, day=today,
+                hands=hands,
             )
             backup = default_observations_path().parent / "observaciones"
             backup.mkdir(parents=True, exist_ok=True)
@@ -219,7 +227,10 @@ class ObservationsController:
             target.mkdir(parents=True, exist_ok=True)
             pdf_path = target / pdf_filename(info.name, lesson, today)
             write_pdf(
-                build_html(info.name, lesson, notes, objectives, students, day=today),
+                build_html(
+                    info.name, lesson, notes, objectives, students,
+                    day=today, hands=hands,
+                ),
                 pdf_path,
             )
             return pdf_path, None

@@ -30,8 +30,8 @@ class TrackerStoreTests(unittest.TestCase):
         self.store.log_hand_event(self.class_id, 1, "attended")
         self.store.log_hand_event(self.class_id, 3, "raised")
         counts = self.store.hand_event_counts(self.class_id)
-        self.assertEqual(counts[1], {"raised": 2, "attended": 1})
-        self.assertEqual(counts[3], {"raised": 1, "attended": 0})
+        self.assertEqual(counts[1], {"raised": 2, "attended": 1, "camera": 0})
+        self.assertEqual(counts[3], {"raised": 1, "attended": 0, "camera": 0})
         self.assertNotIn(2, counts)
 
     def test_hand_events_can_be_filtered_by_day(self):
@@ -45,6 +45,60 @@ class TrackerStoreTests(unittest.TestCase):
             self.store.log_hand_event(self.class_id, 1, "waved")
         with self.assertRaises(TrackerError):
             self.store.log_hand_event(self.class_id, 99, "raised")
+
+    def test_hand_events_remember_what_came_from_the_camera(self):
+        self.store.log_hand_event(self.class_id, 1, "raised", "camera")
+        self.store.log_hand_event(self.class_id, 1, "raised", "manual")
+        self.store.log_hand_event(self.class_id, 1, "attended")
+        counts = self.store.hand_event_counts(self.class_id)
+        self.assertEqual(counts[1], {"raised": 2, "attended": 1, "camera": 1})
+        with self.assertRaises(TrackerError):
+            self.store.log_hand_event(self.class_id, 1, "raised", "telepathy")
+
+    def test_hands_are_counted_only_since_the_class_started(self):
+        self.assertIsNone(self.store.last_class_start(self.class_id))
+        self.store.log_hand_event(self.class_id, 1, "raised")   # prueba antes de la clase
+        self.store._db.execute("UPDATE hand_events SET created_at = '2000-01-01T00:00:00'")
+        self.store.mark_class_start(self.class_id)
+        start = self.store.last_class_start(self.class_id)
+        self.assertIsNotNone(start)
+        self.store.log_hand_event(self.class_id, 2, "raised")
+        counts = self.store.hand_event_counts(self.class_id, since=start)
+        self.assertNotIn(1, counts)
+        self.assertEqual(counts[2]["raised"], 1)
+        # sin 'since' se ven todas
+        self.assertIn(1, self.store.hand_event_counts(self.class_id))
+
+    def test_undo_removes_only_the_last_raise_of_that_student(self):
+        self.store.log_hand_event(self.class_id, 2, "raised")
+        self.store.log_hand_event(self.class_id, 2, "raised")
+        self.store.log_hand_event(self.class_id, 3, "raised")
+        self.assertTrue(self.store.undo_hand_raise(self.class_id, 2))
+        counts = self.store.hand_event_counts(self.class_id)
+        self.assertEqual(counts[2]["raised"], 1)
+        self.assertEqual(counts[3]["raised"], 1)
+        self.assertTrue(self.store.undo_hand_raise(self.class_id, 2))
+        self.assertFalse(self.store.undo_hand_raise(self.class_id, 2))
+        self.assertNotIn(2, self.store.hand_event_counts(self.class_id))
+
+    def test_old_files_without_the_source_column_are_upgraded(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "old.db"
+            store = TrackerStore(path)
+            class_id = store.add_class("G")
+            store.add_students(class_id, ["A"])
+            store._db.execute("DROP TABLE hand_events")
+            store._db.execute(
+                "CREATE TABLE hand_events (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                "class_id INTEGER NOT NULL, student_id INTEGER NOT NULL, "
+                "kind TEXT NOT NULL, created_at TEXT NOT NULL)"
+            )
+            store._db.commit()
+            store.close()
+            store = TrackerStore(path)
+            store.log_hand_event(class_id, 1, "raised", "camera")
+            self.assertEqual(store.hand_event_counts(class_id)[1]["camera"], 1)
+            store.close()
 
     def test_hand_events_do_not_touch_tickets(self):
         self.store.log_hand_event(self.class_id, 1, "attended")

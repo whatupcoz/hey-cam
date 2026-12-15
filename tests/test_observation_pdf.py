@@ -59,6 +59,14 @@ class AiTextTests(unittest.TestCase):
     def test_starts_with_instructions(self):
         self.assertTrue(ai_text().startswith(AI_INSTRUCTIONS))
 
+    def test_instructions_follow_the_sandwich_technique(self):
+        for text in ("sándwich", "tercera persona", "español", "puntos buenos",
+                     "plan de acción", "calificaciones", "no inventes"):
+            self.assertIn(text, AI_INSTRUCTIONS)
+
+    def test_instructions_keep_their_line_breaks_in_the_pdf(self):
+        self.assertIn("<br/>2. En el medio", page_html())
+
     def test_names_are_used(self):
         text = ai_text()
         self.assertIn("Ana (n.º 1)", text)
@@ -93,6 +101,59 @@ class AiTextTests(unittest.TestCase):
     def test_no_notes_lists_everyone_as_not_observed(self):
         text = build_ai_text("TA2.1", 4, [], [], STUDENTS)
         self.assertIn("Ana, Luis, Sofia, Mateo", text)
+
+
+HANDS = {
+    1: {"raised": 4, "attended": 1, "camera": 3},
+    2: {"raised": 1, "attended": 1, "camera": 0},
+}
+
+
+class HandsUpTests(unittest.TestCase):
+    def html(self, hands=HANDS):
+        return build_html("TA2.1", 4, NOTES, [PAST], STUDENTS, day="2026-12-12", hands=hands)
+
+    def test_no_hands_data_means_no_section_and_no_lines(self):
+        self.assertNotIn("Participación (Hands Up)", page_html())
+        self.assertNotIn("Hands Up:", ai_text())
+        self.assertNotIn("Participación (Hands Up)", self.html({}))
+
+    def test_teacher_part_lists_who_participates_little(self):
+        html = self.html()
+        self.assertIn("Participación (Hands Up)", html)
+        self.assertIn("Participan poco", html)
+        # Sofia y Mateo no levantaron la mano; Luis solo una vez
+        self.assertIn("Sofia (0), Mateo (0), Luis (1)", html)
+
+    def test_teacher_part_lists_raised_but_not_called(self):
+        html = self.html()
+        self.assertIn("no se les dio la palabra", html)
+        self.assertIn("Ana (4 manos, 1 atendidas)", html)
+
+    def test_camera_note_only_when_the_camera_was_used(self):
+        self.assertIn("la cámara no cubre toda el aula", self.html())
+        manual = {1: {"raised": 2, "attended": 1, "camera": 0}}
+        self.assertNotIn("la cámara no cubre toda el aula", self.html(manual))
+
+    def test_ai_gets_a_line_only_for_students_with_hands(self):
+        text = build_ai_text("TA2.1", 4, NOTES, [PAST], STUDENTS, hands=HANDS)
+        self.assertIn("Hands Up: levantó la mano 4 veces; se le dio la palabra 1 vez", text)
+        self.assertIn("Hands Up: levantó la mano 1 vez; se le dio la palabra 1 vez", text)
+        # a Sofia y a Mateo no se les escribe nada de manos, ni un "0"
+        self.assertEqual(text.count("Hands Up:"), 2)
+        self.assertNotIn("levantó la mano 0", text)
+
+    def test_student_with_hands_but_no_notes_gets_a_block(self):
+        text = build_ai_text(
+            "TA2.1", 4, [], [], STUDENTS,
+            hands={4: {"raised": 2, "attended": 2, "camera": 0}},
+        )
+        self.assertIn("Mateo (n.º 4)", text)
+        self.assertIn("Sin observaciones de hoy\nAna, Luis, Sofia", text)
+
+    def test_instructions_say_how_to_use_the_data(self):
+        self.assertIn("Hands Up", AI_INSTRUCTIONS)
+        self.assertIn("no compares estudiantes", AI_INSTRUCTIONS)
 
 
 class HtmlTests(unittest.TestCase):

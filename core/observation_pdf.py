@@ -24,6 +24,7 @@ from core.observations import (
     is_private,
     objective_summary,
 )
+from core.hands_report import LOW_HANDS, NOT_CALLED_MIN, ai_line, hands_summary
 from core.vocab_export import safe_name
 
 NAVY = "#12263A"
@@ -58,12 +59,21 @@ CODE_NAMES_ES = {
 
 AI_INSTRUCTIONS = (
     "Eres mi asistente de docente de inglés. Con las observaciones de abajo, "
-    "escribe un comentario breve y constructivo para cada estudiante: primero "
-    "una fortaleza y luego una sugerencia concreta para mejorar. Usa solo lo "
-    "que está escrito; no inventes ni supongas nada. Si hay poca información "
-    "de un estudiante, dilo en una frase y no rellenes. Habla de lo que la "
-    "persona hizo en clase, sin juicios sobre cómo es. Escribe en el idioma "
-    "que te pida después."
+    "escribe un comentario para cada estudiante usando la técnica del "
+    "sándwich, en un solo párrafo:\n"
+    "1. Empieza mencionando los puntos buenos y las fortalezas de su desempeño.\n"
+    "2. En el medio, menciona los aspectos que necesita reforzar en su "
+    "proceso, con lenguaje asertivo y sin comentarios que suenen personales.\n"
+    "3. Cierra con consejos de mejora sobre su desempeño en clase y un plan "
+    "de acción claro que el estudiante pueda seguir de forma autónoma.\n"
+    "Reglas: escribe en español y en tercera persona (por ejemplo, \u201cDaniel "
+    "ha demostrado\u2026\u201d). Usa solo lo que está escrito en las "
+    "observaciones: no inventes nada, ni enlaces. Los comentarios deben ser "
+    "coherentes con las calificaciones: si te las doy, ajusta el tono a ellas; "
+    "si no, no las supongas. Si hay poca información de un estudiante, dilo "
+    "en una frase y no rellenes. Si aparece una línea de Hands Up (manos "
+    "levantadas), úsala solo como apoyo: para reconocer su iniciativa o para "
+    "sugerir cómo invitarlo a participar; no compares estudiantes con ese dato."
 )
 AI_LEGEND = (
     "Bien = lo hace bien. A mejorar = necesita mejorar. A veces = lo hace de "
@@ -125,7 +135,7 @@ def _plural(count, one, many):
 
 # ---------- bloque para la IA ----------
 
-def ai_sections(group, lesson, notes, objectives, students, day=""):
+def ai_sections(group, lesson, notes, objectives, students, day="", hands=None):
     """El bloque para la IA como estructura: (encabezado, [lineas], [estudiantes]).
 
     estudiantes: [(titulo, [lineas])]. Sin notas privadas.
@@ -147,9 +157,11 @@ def ai_sections(group, lesson, notes, objectives, students, day=""):
         by_student.setdefault(note.number, []).append(note)
 
     blocks = []
-    for number in sorted(by_student):
+    # Quien tiene datos de Hands Up pero ninguna nota tambien tiene su bloque
+    with_hands = {n for n, _ in students if ai_line(hands, n)}
+    for number in sorted(set(by_student) | with_hands):
         grouped = {}   # (codigo, aspecto, modificador) -> [notas]
-        for note in by_student[number]:
+        for note in by_student.get(number, []):
             grouped.setdefault((note.code, note.aspect, note.modifier), []).append(note)
         lines = []
         for (code, aspect, modifier), items in grouped.items():
@@ -164,19 +176,25 @@ def ai_sections(group, lesson, notes, objectives, students, day=""):
             if examples:
                 line += ". Ejemplos: " + "; ".join(f"“{e}”" for e in examples)
             lines.append(line)
+        hands_line = ai_line(hands, number)
+        if hands_line:
+            lines.append(f"- {hands_line}")
         blocks.append((f"{_who(number, names)} (n.º {number})", lines))
 
     without = [
-        _who(number, names) for number, _ in students if number not in by_student
+        _who(number, names) for number, _ in students
+        if number not in by_student and number not in with_hands
     ]
     if without:
         blocks.append(("Sin observaciones de hoy", [", ".join(without)]))
     return head, blocks
 
 
-def build_ai_text(group, lesson, notes, objectives, students, day=""):
+def build_ai_text(group, lesson, notes, objectives, students, day="", hands=None):
     """El mismo bloque, como texto simple (para guardarlo o pegarlo)."""
-    head, blocks = ai_sections(group, lesson, notes, objectives, students, day)
+    head, blocks = ai_sections(
+        group, lesson, notes, objectives, students, day, hands
+    )
     lines = [AI_INSTRUCTIONS, ""] + head + [""]
     for title, items in blocks:
         lines.append(title)
@@ -380,15 +398,17 @@ def _totals(notes):
     )
 
 
-def _ai_page(group, lesson, notes, objectives, students, day):
-    head, blocks = ai_sections(group, lesson, notes, objectives, students, day)
+def _ai_page(group, lesson, notes, objectives, students, day, hands=None):
+    head, blocks = ai_sections(
+        group, lesson, notes, objectives, students, day, hands
+    )
     out = [
         '<div style="page-break-before:always; font-size:16pt; font-weight:bold;">'
         "Para usar con una IA</div>",
         f'<div style="color:{MUTED}; font-size:9pt;">Sube este PDF a la IA o copia '
         "esta página. No incluye las notas privadas.</div>",
         f'<table width="100%" cellspacing="0" cellpadding="8" style="margin-top:8px;">'
-        f'<tr><td bgcolor="{AI_BG}">{_esc(AI_INSTRUCTIONS)}</td></tr></table>',
+        f'<tr><td bgcolor="{AI_BG}">{_esc(AI_INSTRUCTIONS).replace(chr(10), "<br/>")}</td></tr></table>',
     ]
     for line in head:
         out.append(f'<div style="margin-top:4px;">{_esc(line)}</div>')
@@ -401,7 +421,38 @@ def _ai_page(group, lesson, notes, objectives, students, day):
     return "".join(out)
 
 
-def build_html(group, lesson, notes, objectives, students, day=""):
+def _hands_section(summary, names):
+    """Participacion (Hands Up): quien participa poco y a quien no se le dio la
+    palabra. Solo para el docente; mide iniciativa, no calidad."""
+    out = [_title("Participación (Hands Up)")]
+    out.append(
+        f'<div style="margin-top:4px;">{summary["raised"]} manos levantadas'
+        f'{DOT}{summary["attended"]} atendidas{DOT}'
+        f'{summary["with_hand"]} de {summary["class_size"]} estudiantes levantaron la mano</div>'
+    )
+    low = ", ".join(f"{_who(n, names)} ({r})" for n, r in summary["low"]) or "nadie"
+    out.append(_subhead(f"Participan poco ({LOW_HANDS} mano o menos hoy)"))
+    out.append(f'<div style="margin-top:3px;">{_esc(low)}</div>')
+    if summary["not_called"]:
+        out.append(_subhead(
+            f"Levantaron la mano y no se les dio la palabra ({NOT_CALLED_MIN} o más sin atender)"
+        ))
+        out.append(f'<div style="margin-top:3px;">{_esc(", ".join(f"{_who(n, names)} ({r} manos, {a} atendidas)" for n, r, a in summary["not_called"]))}</div>')
+    everyone = DOT.join(f"{_who(n, names)} {r}/{a}" for n, r, a in summary["everyone"])
+    out.append(
+        f'<div style="margin-top:8px; color:{MUTED}; font-size:8.5pt;">'
+        f"Manos / atendidas: {_esc(everyone)}</div>"
+    )
+    note = "Mide iniciativa para participar, no la calidad. Cero manos no significa que no haya participado."
+    if summary["camera_used"]:
+        note += " Si la cámara no cubre toda el aula, los estudiantes del fondo pueden aparecer con menos manos."
+    out.append(
+        f'<div style="margin-top:4px; color:{MUTED}; font-size:8.5pt;">{_esc(note)}</div>'
+    )
+    return "".join(out)
+
+
+def build_html(group, lesson, notes, objectives, students, day="", hands=None):
     """El reporte completo como HTML sencillo, que Qt convierte a PDF."""
     names = dict(students)
     numbers = [number for number, _ in students]
@@ -413,10 +464,13 @@ def build_html(group, lesson, notes, objectives, students, day=""):
         _header(group, lesson, day, len(notes)),
         _cards(notes, numbers, names, labels),
     ]
+    summary = hands_summary(hands, students)
+    if summary is not None:
+        body.append(_hands_section(summary, names))
     if objectives:
         body.append(_objectives_strip(notes, objectives, numbers))
     body.append(_detail_table(notes, names, labels))
     body.append(_totals(notes))
-    body.append(_ai_page(group, lesson, notes, objectives, students, day))
+    body.append(_ai_page(group, lesson, notes, objectives, students, day, hands))
     body.append("</body></html>")
     return "".join(body)
