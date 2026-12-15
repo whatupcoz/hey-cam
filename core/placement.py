@@ -23,6 +23,13 @@ def top_center(area, width, margin=SCREEN_MARGIN):
     return left + (area_width - width) // 2, top + margin
 
 
+def bottom_left(area, height, margin=SCREEN_MARGIN):
+    """(x, y) de una ventana de alto `height` pegada a la esquina de abajo a
+    la izquierda."""
+    left, top, _width, area_height = area
+    return left + margin, top + area_height - height - margin
+
+
 def clamp(x, y, width, height, area, margin=SCREEN_MARGIN):
     """El (x, y) más cercano con el que la ventana queda ENTERA dentro del área
     y a `margin` del borde. Si la ventana es más grande que el área, se pega a

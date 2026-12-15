@@ -38,11 +38,15 @@ TOOLS = (
     ("leaderboard", "Leaderboard", "trophy", "page"),
     ("grouping", "Smart Grouping", "users", "page"),
     ("vocabulary", "Vocabulary Flow", "book-open", "page"),
-    ("phonenotes", "Phone Notes", "notebook-text", "page"),
+    ("handsup", "Hands Up", "hand", "page"),
 )
 
-# Rewards no tiene su propio botón en la lista: va como subsección de Leaderboard
-SUB_TOOLS = (("leaderboard", "rewards", "Rewards", "gift"),)
+# Subsecciones del menú lateral (hoy ninguna): Rewards ya no es una fila propia,
+# es una pestaña de Leaderboard (ver _page_tabs).
+SUB_TOOLS = ()
+
+# Paginas que viven dentro de otra: el menu lateral marca a la de arriba
+PARENT_PAGE = {"rewards": "leaderboard"}
 
 FOOTER = (
     ("settings", "Settings", "settings"),
@@ -410,7 +414,34 @@ class TeacherPanel(QWidget):
         column.addLayout(self.phone_host)
         column.addStretch(1)
         phone_page.setWidget(phone_body)
-        self._page_index["phonenotes"] = self.pages.addWidget(phone_page)
+        self.phone_page = phone_page   # va como pestana dentro de Class Flow
+
+        # Hands Up: la tarjeta (estudiantes, cola, lista) la pone AppController
+        hands_page = QScrollArea()
+        hands_page.setWidgetResizable(True)
+        hands_page.setFrameShape(QFrame.NoFrame)
+        hands_page.setStyleSheet(
+            "QScrollArea { background: transparent; border: none; }"
+            "QScrollArea > QWidget > QWidget { background: transparent; }"
+        )
+        hands_body = QWidget()
+        hands_body.setObjectName("settingsBody")
+        hands_body.setStyleSheet(SETTINGS_STYLE)
+        column = QVBoxLayout(hands_body)
+        column.setContentsMargins(36, 32, 36, 32)
+        column.setSpacing(14)
+        column.addLayout(
+            self._page_header(
+                "hand", "Hands Up",
+                "See who raised a hand, in order.",
+            )
+        )
+        self.hands_host = QVBoxLayout()
+        self.hands_host.setSpacing(14)
+        column.addLayout(self.hands_host)
+        column.addStretch(1)
+        hands_page.setWidget(hands_body)
+        self._page_index["handsup"] = self.pages.addWidget(hands_page)
 
         # Help: el selector de funciones y sus comandos de voz
         help_page = QWidget()
@@ -468,6 +499,7 @@ class TeacherPanel(QWidget):
         column = QVBoxLayout(leaderboard_page)
         column.setContentsMargins(36, 28, 36, 32)
         column.setSpacing(18)
+        column.addLayout(self._page_tabs("leaderboard"))
         column.addLayout(
             self._page_header(
                 "trophy", "Leaderboard", "Track participation and manage your class."
@@ -488,6 +520,7 @@ class TeacherPanel(QWidget):
         column = QVBoxLayout(rewards_page)
         column.setContentsMargins(36, 24, 36, 20)
         column.setSpacing(12)
+        column.addLayout(self._page_tabs("rewards"))
         column.addLayout(
             self._page_header(
                 "gift", "Rewards",
@@ -508,7 +541,9 @@ class TeacherPanel(QWidget):
         self.class_page = ClassFlowPage()
         self.class_page.on_action = self._on_class_action
         self.class_page.on_show_toggle = self._flip_class_flow_shown
-        self._page_index["classflow"] = self.pages.addWidget(self.class_page)
+        self._page_index["classflow"] = self.pages.addWidget(
+            self._class_flow_with_tabs(self.class_page, self.phone_page)
+        )
 
         # Settings: dos tarjetas (voz y audio / lo que ven los estudiantes);
         # es largo, por eso va dentro de un área con scroll
@@ -887,12 +922,85 @@ class TeacherPanel(QWidget):
         self.settings_card_layout.insertWidget(1, voice_widget)
         self.settings_card_layout.insertWidget(2, microphone_widget)
 
+    def _page_tabs(self, active):
+        """Pestanas Leaderboard | Rewards, arriba de cada una de esas paginas."""
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        for label, key in (("Leaderboard", "leaderboard"), ("Rewards", "rewards")):
+            button = QPushButton(label)
+            button.setCursor(Qt.PointingHandCursor)
+            button.setProperty("active", key == active)
+            button.setStyleSheet(
+                f"QPushButton {{ color: {theme.CREAM}; background: {theme.PANEL_CARD};"
+                f" border: 2px solid {theme.PANEL_LINE}; border-radius: 16px;"
+                " padding: 6px 18px; font-size: 14px; font-weight: bold; }"
+                f"QPushButton[active=\"true\"] {{ background: {theme.TEAL};"
+                f" border-color: {theme.TEAL_BRIGHT}; }}"
+            )
+            button.clicked.connect(lambda checked=False, k=key: self.show_page(k))
+            row.addWidget(button)
+        row.addStretch(1)
+        return row
+
+    def _class_flow_with_tabs(self, class_page, phone_page):
+        """Class Flow con dos pestanas: la clase y Phone Notes (las notas de
+        observacion son parte de la clase)."""
+        wrapper = QWidget()
+        outer = QVBoxLayout(wrapper)
+        outer.setContentsMargins(0, 18, 0, 0)
+        outer.setSpacing(0)
+        tabs = QHBoxLayout()
+        tabs.setContentsMargins(36, 0, 36, 0)
+        tabs.setSpacing(8)
+        self.class_tabs = QStackedWidget()
+        self.class_tabs.addWidget(class_page)
+        self.class_tabs.addWidget(phone_page)
+        group = QButtonGroup(wrapper)
+        group.setExclusive(True)
+        self._class_tab_buttons = {}
+        for position, (key, label) in enumerate(
+            (("class", "Class"), ("phone", "Phone Notes"))
+        ):
+            button = QPushButton(label)
+            button.setCheckable(True)
+            button.setCursor(Qt.PointingHandCursor)
+            button.setStyleSheet(
+                f"QPushButton {{ color: {theme.CREAM}; background: {theme.PANEL_CARD};"
+                f" border: 2px solid {theme.PANEL_LINE}; border-radius: 16px;"
+                " padding: 6px 18px; font-size: 14px; font-weight: bold; }"
+                f"QPushButton:checked {{ background: {theme.TEAL}; border-color: {theme.TEAL_BRIGHT}; }}"
+            )
+            button.clicked.connect(
+                lambda checked=False, p=position: self.class_tabs.setCurrentIndex(p)
+            )
+            group.addButton(button)
+            tabs.addWidget(button)
+            self._class_tab_buttons[key] = button
+        self._class_tab_buttons["class"].setChecked(True)
+        tabs.addStretch(1)
+        outer.addLayout(tabs)
+        outer.addWidget(self.class_tabs, 1)   # las paginas traen su propio margen
+        return wrapper
+
+    def show_class_tab(self, key):
+        """Abre Class Flow en su pestana 'class' o 'phone'."""
+        position = {"class": 0, "phone": 1}.get(key, 0)
+        self.class_tabs.setCurrentIndex(position)
+        button = self._class_tab_buttons.get(key)
+        if button is not None:
+            button.setChecked(True)
+        self.show_page("classflow")
+
     def host_phone_notes(self, card):
         """Aloja la tarjeta de Phone Notes en su pagina (una sola vez)."""
         self.phone_card = card
         card.set_header_visible(False)   # el titulo ya esta en la pagina
         self.phone_host.addWidget(card)
         self.refresh_group_chip()
+
+    def host_hands_up(self, card):
+        """Aloja la tarjeta de Hands Up en su pagina (una sola vez)."""
+        self.hands_host.addWidget(card)
 
     def host_settings_card(self, card):
         """Agrega una tarjeta a Settings, debajo de Voice & Audio."""
@@ -1020,7 +1128,7 @@ class TeacherPanel(QWidget):
         if index is None:
             return
         self._reveal(key)
-        button = self._nav.get(key)
+        button = self._nav.get(PARENT_PAGE.get(key, key))
         if button is not None:
             button.setChecked(True)
         self.pages.setCurrentIndex(index)

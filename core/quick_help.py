@@ -89,6 +89,18 @@ TOPICS = {
             ("repeat the example", "pause vocabulary"),
             "say it again, or pause"),
     )),
+    "hands_up": Topic("hands up", "Hands Up help", (
+        Row(("next student",), ("next student",),
+            "call the first hand; the rest move up"),
+        Row(("clear the queue",), ("clear the queue", "clear hands up"),
+            "empty the queue and start over"),
+        Row(("show hands up", "hide hands up"),
+            ("show hands up", "hide hands up"),
+            "full list, or just the characters"),
+        Row(("turn the camera on", "turn the camera off"),
+            ("turn the camera on", "turn the camera off"),
+            "raised cards join the queue"),
+    )),
     "screen": Topic("screen", "Screen help", (
         Row(("clear the screen", "restore the screen"),
             ("clear the screen", "restore the screen"),

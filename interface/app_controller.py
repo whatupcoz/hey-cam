@@ -24,6 +24,7 @@ from interface.vocabulary_controller import VocabularyController
 from interface.class_flow_bar import CORNER_RADIUS
 from interface.class_flow_controller import ClassFlowController
 from interface.observations_controller import ObservationsController
+from interface.hands_up_controller import HandsUpController
 from interface.companion_card import CompanionCard
 from interface.class_end_dialog import ClassEndDialog
 from interface.explorer import show_files
@@ -73,6 +74,9 @@ class AppController(QWidget):
             self, lambda: self.tracker._ensure_store(), self.classflow
         )
         self.rewards_page = None   # se crea al abrir Rewards por primera vez
+        self.hands_up = HandsUpController(
+            lambda: self.tracker._ensure_store(), self.settings
+        )
 
         self.timer_widget = TimerWidget()
         self.timer_widget.finished.connect(self.on_timer_finished)
@@ -88,6 +92,7 @@ class AppController(QWidget):
         self.voice_widget.router.register("reward", self.reward_time.handle_command)
         self.voice_widget.router.register("display", self.handle_display_command)
         self.voice_widget.router.register("help", self.handle_help_command)
+        self.voice_widget.router.register("hands", self.hands_up.handle_command)
         self.vocabulary.attach_voice(self.voice_widget)
         self.classflow.attach_voice(self.voice_widget)
         # Una clase nueva empieza con la lista de palabras de hoy en cero
@@ -118,6 +123,7 @@ class AppController(QWidget):
         self.companion_card.on_report = self._open_report
         self.observations.on_status = self.companion_card.set_status
         self.teacher_panel.host_phone_notes(self.companion_card)
+        self.teacher_panel.host_hands_up(self.hands_up.card)
 
     def _set_companion(self, on):
         """Enciende o apaga las notas desde el celular (tarjeta Phone Notes)."""
@@ -205,12 +211,14 @@ class AppController(QWidget):
         self.teacher_panel.class_page.objectives_card.refresh()
         self.teacher_panel.refresh_group_chip()
         self.observations.group_changed()
+        self.hands_up.group_changed()
 
     def _group_changed(self):
         self.classflow.group_changed()
         self.teacher_panel.class_page.objectives_card.refresh()
         self.teacher_panel.refresh_group_chip()
         self.observations.group_changed()
+        self.hands_up.group_changed()
         # La pagina que esta a la vista lee de nuevo con el grupo nuevo
         key = self.teacher_panel.current_page_key()
         if key not in (None, "leaderboard", "classflow"):
@@ -384,6 +392,7 @@ class AppController(QWidget):
         self.classflow.set_presenting(
             show and self.settings.get("show_class_flow_to_students")
         )
+        self.hands_up.set_presenting(show)
 
     def handle_vocabulary_command(self, command):
         """Con la pantalla despejada, pedir una palabra muestra solo esa
@@ -469,6 +478,14 @@ class AppController(QWidget):
                 lambda level, w=widget: self._widget_neon(level, w, 22),
                 release=self.vocabulary_help.release,
             )
+        if key == "hands_up":
+            widget = self.hands_up.widget
+            widget.set_help(True)
+            rect = widget.anchor_rect()
+            return HelpAnchor(
+                rect, "rise", (widget,), None,
+                release=lambda w=widget: w.set_help(False),
+            )
         if key == "class_flow":
             bar = self.classflow.pin_for_help()
             rect = self._bar_rect()
@@ -552,6 +569,8 @@ class AppController(QWidget):
                 panel.show_panel()
         elif key == "rewards":
             self._show_rewards()
+        elif key == "handsup":
+            self.hands_up.show_page()
 
     def _on_class_completed(self):
         """Una clase terminó completa: se prepara el resumen del vocabulario y,
@@ -749,6 +768,7 @@ class AppController(QWidget):
             bar.reposition()
         self.tracker.reset_position()
         self.vocabulary.reset_position()
+        self.hands_up.reposition()
 
     def show_help(self):
         # La ventana de ayuda se crea una vez y se reutiliza
@@ -794,6 +814,7 @@ class AppController(QWidget):
         self.observations.close()
         self.reward_time.close()
         self.classflow.close()
+        self.hands_up.close()
         self.tracker.close()
         self.vocabulary.close()
         self.save_settings()

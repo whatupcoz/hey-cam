@@ -2,6 +2,7 @@ import unittest
 
 from core.placement import (
     SCREEN_MARGIN,
+    bottom_left,
     clamp,
     inside,
     settle,
@@ -14,6 +15,15 @@ SECOND = (1920, 0, 1366, 768)  # una pantalla a la derecha de la principal
 
 
 class CornerTests(unittest.TestCase):
+    def test_bottom_left_leaves_the_shared_margin(self):
+        self.assertEqual(
+            bottom_left(SCREEN, 150), (SCREEN_MARGIN, 1080 - 150 - SCREEN_MARGIN)
+        )
+        # en una pantalla a la derecha de la principal
+        self.assertEqual(
+            bottom_left(SECOND, 100), (1920 + SCREEN_MARGIN, 768 - 100 - SCREEN_MARGIN)
+        )
+
     def test_top_right_leaves_the_shared_margin(self):
         x, y = top_right(SCREEN, 560)
         self.assertEqual((x, y), (1920 - 560 - SCREEN_MARGIN, SCREEN_MARGIN))

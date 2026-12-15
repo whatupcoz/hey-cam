@@ -22,6 +22,7 @@ DEFAULTS = {
     "summary_auto": True,    # crear el PDF solo al terminar la clase
     "summary_images": False,  # incluir las imagenes de las palabras en el PDF
     "compact": False,        # modo compacto: solo se ven los números
+    "hands_up_camera": 0,    # camara de Hands Up (0 = la primera); empieza siempre apagada
     "window": {"x": None, "y": None, "width": 380, "height": 580},
     # ventana del seguimiento: si estaba abierta, si estaba desplegada y dónde
     "tracker": {"visible": False, "expanded": False, "x": None, "y": None},
@@ -128,6 +129,8 @@ class Settings:
         ):
             if isinstance(saved.get(key), bool):
                 self.data[key] = saved[key]
+        if _is_int(saved.get("hands_up_camera")) and 0 <= saved["hands_up_camera"] <= 9:
+            self.data["hands_up_camera"] = saved["hands_up_camera"]
         for key in ("summary_email", "summary_folder"):
             if isinstance(saved.get(key), str):
                 self.data[key] = saved[key].strip()

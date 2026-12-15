@@ -54,6 +54,12 @@ CANONICAL = {
     "show vocabulary": Command("display.show", text="vocabulary"),
     "clear the screen": Command("window.clear"),
     "restore the screen": Command("window.restore"),
+    "next student": Command("hands.next"),
+    "clear hands up": Command("hands.clear"),
+    "show hands up": Command("hands.show"),
+    "hide hands up": Command("hands.hide"),
+    "turn the camera on": Command("hands.camera_on"),
+    "turn the camera off": Command("hands.camera_off"),
     "show tracker": Command("tracker.show"),
     "hide tracker": Command("tracker.hide"),
     "display leaderboard": Command("tracker.board_show"),
@@ -76,6 +82,7 @@ ALIASES = {
     "leaderboard off": "hide leaderboard",
     "hide tickets": "hide tracker",
     "show tickets": "show tracker",
+    "clear the queue": "clear hands up",
 }
 
 # Lista blanca fija: frases principales y sus versiones cortas.
@@ -458,6 +465,12 @@ HELP_GROUPS = [
     (
         "Despejar la pantalla de los estudiantes (el timer en marcha se queda)",
         ("window.clear", "window.restore"),
+    ),
+    (
+        "Hands Up (quién levantó la mano): atender al primero, vaciar la cola, "
+        "abrir o cerrar la lista completa, encender o apagar la cámara",
+        ("hands.next", "hands.clear", "hands.show", "hands.hide",
+         "hands.camera_on", "hands.camera_off"),
     ),
     (
         "Ayuda rápida en pantalla (una tarjeta de 10 segundos con las frases "

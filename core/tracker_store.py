@@ -152,6 +152,13 @@ class TrackerStore:
                 created_at TEXT NOT NULL,
                 undone INTEGER NOT NULL DEFAULT 0
             );
+            CREATE TABLE IF NOT EXISTS hand_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                class_id INTEGER NOT NULL REFERENCES classes(id),
+                student_id INTEGER NOT NULL REFERENCES students(id),
+                kind TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS levels (
                 student_id INTEGER PRIMARY KEY REFERENCES students(id),
                 level TEXT NOT NULL
@@ -202,6 +209,42 @@ class TrackerStore:
                 "ALTER TABLE classes ADD COLUMN archived INTEGER NOT NULL DEFAULT 0"
             )
         self._db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+
+    # ---------- Hands Up: quien levanto la mano y a quien se atendio ----------
+
+    HAND_KINDS = ("raised", "attended")
+
+    def log_hand_event(self, class_id, number, kind):
+        """Guarda que un estudiante levanto la mano ('raised') o que se le dio
+        la palabra ('attended'). Solo hechos; nada de esto cambia tickets."""
+        if kind not in self.HAND_KINDS:
+            raise TrackerError(f"Unknown hand event: {kind}")
+        student = self._student(class_id, number)
+        with self._db:
+            self._db.execute(
+                "INSERT INTO hand_events (class_id, student_id, kind, created_at) "
+                "VALUES (?, ?, ?, ?)",
+                (class_id, student["id"], kind, _now()),
+            )
+
+    def hand_event_counts(self, class_id, day=None):
+        """{numero: {'raised': n, 'attended': n}} de un grupo; con `day`
+        (AAAA-MM-DD) solo los de ese dia."""
+        query = (
+            "SELECT s.number AS number, h.kind AS kind, COUNT(*) AS total "
+            "FROM hand_events h JOIN students s ON s.id = h.student_id "
+            "WHERE h.class_id = ?"
+        )
+        args = [class_id]
+        if day is not None:
+            query += " AND substr(h.created_at, 1, 10) = ?"
+            args.append(day)
+        query += " GROUP BY s.number, h.kind"
+        counts = {}
+        for row in self._db.execute(query, args):
+            entry = counts.setdefault(row["number"], {"raised": 0, "attended": 0})
+            entry[row["kind"]] = row["total"]
+        return counts
 
     def close(self):
         self._db.close()

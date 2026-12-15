@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from datetime import date
 from pathlib import Path
 
 from core.tracker_store import TrackerError, TrackerStore
@@ -20,6 +21,34 @@ class TrackerStoreTests(unittest.TestCase):
         rows = self.store.students(class_id or self.class_id)
         row = next(s for s in rows if s.number == number)
         return row.tickets, row.freezes
+
+    # ----- Hands Up -----
+
+    def test_hand_events_are_counted_per_student(self):
+        self.store.log_hand_event(self.class_id, 1, "raised")
+        self.store.log_hand_event(self.class_id, 1, "raised")
+        self.store.log_hand_event(self.class_id, 1, "attended")
+        self.store.log_hand_event(self.class_id, 3, "raised")
+        counts = self.store.hand_event_counts(self.class_id)
+        self.assertEqual(counts[1], {"raised": 2, "attended": 1})
+        self.assertEqual(counts[3], {"raised": 1, "attended": 0})
+        self.assertNotIn(2, counts)
+
+    def test_hand_events_can_be_filtered_by_day(self):
+        self.store.log_hand_event(self.class_id, 2, "raised")
+        self.assertEqual(self.store.hand_event_counts(self.class_id, "2001-01-01"), {})
+        today = self.store.hand_event_counts(self.class_id, date.today().isoformat())
+        self.assertEqual(today[2]["raised"], 1)
+
+    def test_hand_event_rejects_unknown_kind_and_student(self):
+        with self.assertRaises(TrackerError):
+            self.store.log_hand_event(self.class_id, 1, "waved")
+        with self.assertRaises(TrackerError):
+            self.store.log_hand_event(self.class_id, 99, "raised")
+
+    def test_hand_events_do_not_touch_tickets(self):
+        self.store.log_hand_event(self.class_id, 1, "attended")
+        self.assertEqual(self.totals(1), (0, 0))
 
     # ----- grupos -----
 

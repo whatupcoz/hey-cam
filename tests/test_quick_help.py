@@ -22,7 +22,7 @@ from core.quick_help import (
 
 ROWS_CHOSEN = {
     "timer": 3, "class_flow": 3, "leaderboard": 3,
-    "groups": 4, "vocabulary": 6, "screen": 2,
+    "groups": 4, "vocabulary": 6, "hands_up": 4, "screen": 2,
 }
 
 
@@ -78,7 +78,8 @@ class PhraseTests(unittest.TestCase):
         self.assertEqual(
             set(TOPIC_PHRASES),
             {"timer help", "class flow help", "leaderboard help",
-             "groups help", "vocabulary help", "screen help"},
+             "groups help", "vocabulary help", "hands up help",
+             "screen help"},
         )
         for phrase, key in TOPIC_PHRASES.items():
             command = parse_command(phrase)

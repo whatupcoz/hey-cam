@@ -94,7 +94,14 @@ def paint_help(painter, key, left, size, neon=0.0):
     paint_neon(painter, card, 30, neon)
 
     # bombilla y título
-    if not paint_lightbulb(
+    if key == "hands_up":
+        # Hands Up: el personaje en gris, apagado, en lugar de la bombilla
+        from interface.hands_up_art import renderer
+
+        renderer("idle").render(
+            painter, QRectF(card.x() + 22, card.y() + 5, 78 * 100 / 120, 80)
+        )
+    elif not paint_lightbulb(
         painter, QRectF(card.x() + 14, card.y() + 6, 78 * ASPECT, 78)
     ):
         paint_bulb(painter, card.x() + 50, card.y() + 44)
