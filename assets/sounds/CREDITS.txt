@@ -14,6 +14,7 @@ freeze.wav
 hand.wav
   Basado en "New Notification 3" de Dragon-Studio (Pixabay).
   Convertido a mono, volumen al 80 % y salida suave al final.
+  Licencia confirmada el 2026-12-15: "Free for use under the Pixabay Content License".
 
 Antes de distribuir la app, confirmar la licencia de cada archivo en su
 página de Pixabay (Pixabay Content License).

@@ -112,11 +112,13 @@ Todo se guarda **en el computador de cada profesor**, en `%APPDATA%\HeyCam`. Los
 | Archivo | Contenido |
 |---|---|
 | `settings.json` | micrófono elegido, sonido, pantalla del aula, qué ven los estudiantes (Display Settings) y la posición de las ventanas del seguimiento y del vocabulario |
-| `tracker.db` | grupos, estudiantes, tickets, freezes, historial, **niveles**, asistencia y repartos confirmados |
+| `tracker.db` | grupos, estudiantes, tickets, freezes, historial, **niveles**, asistencia, repartos confirmados y manos levantadas (Hands Up) |
 | `backups\` | copias de seguridad (ver abajo) |
 | `heycam.log` | registro de eventos y errores; no contiene audio ni lo que se dice |
 
 El audio del micrófono se analiza en memoria y no se guarda.
+
+**Cámara (Hands Up, opcional).** La cámara está **apagada** cada vez que se abre Hey Cam y solo se enciende cuando el profesor lo pide (interruptor en la página Hands Up o por voz). Mientras está encendida, los estudiantes ven el aviso "Camera on" en la pantalla del aula. Cada imagen se analiza en memoria solo para ver qué tarjetas numeradas hay a la vista y se descarta al instante: **no se guarda ninguna foto ni video y nada se envía por internet**. Lo único que se registra es el número del estudiante que levantó la tarjeta y la hora. Si Hands Up está oculto en Display Settings, la cámara no se puede encender.
 
 **Los niveles son información privada.** Están dentro de `tracker.db` y de **todas las copias de seguridad**, así que trata esos archivos como privados: no los compartas ni los subas a ningún sitio.
 

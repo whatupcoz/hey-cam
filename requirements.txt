@@ -8,6 +8,7 @@ idna==3.20
 joblib==1.6.0
 narwhals==2.29.0
 numpy==2.5.5
+opencv-python==5.1.0.95
 onnxruntime==1.32.0
 openwakeword==0.6.0
 packaging==26.4

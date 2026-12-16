@@ -94,6 +94,7 @@ MANIFEST = """<?xml version="1.0" encoding="utf-8"?>
   <Capabilities>
     <rescap:Capability Name="runFullTrust" />
     <DeviceCapability Name="microphone" />
+    <DeviceCapability Name="webcam" />
   </Capabilities>
 </Package>
 """
