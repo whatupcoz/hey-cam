@@ -14,6 +14,7 @@ DEFAULTS = {
     "show_timer_to_students": True,       # Display Settings
     "show_vocabulary_to_students": True,  # Display Settings
     "show_class_flow_to_students": False,  # Display Settings
+    "show_hands_up_to_students": True,    # Display Settings
     "vocabulary_confirmation": "medium",  # palabras parecidas: off, low, medium, high
     "groups_animation": DEFAULT_CHOICE,   # animación de los grupos: random, deal o slide
     "summary_email": "",     # correo donde llega el resumen de vocabulario
@@ -124,6 +125,7 @@ class Settings:
             "show_timer_to_students",
             "show_vocabulary_to_students",
             "show_class_flow_to_students",
+            "show_hands_up_to_students",
             "summary_auto",
             "summary_images",
         ):

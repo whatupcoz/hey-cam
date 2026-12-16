@@ -38,6 +38,22 @@ class DisplaySettingsTests(unittest.TestCase):
         self.assertFalse(loaded.get("show_timer_to_students"))
         self.assertFalse(loaded.get("show_vocabulary_to_students"))
 
+    def test_hands_up_is_shown_by_default_and_the_choice_is_remembered(self):
+        settings = Settings(self.path)
+        settings.load()
+        self.assertIs(settings.get("show_hands_up_to_students"), True)
+        settings.set("show_hands_up_to_students", False)
+        self.assertTrue(settings.save())
+        loaded = Settings(self.path)
+        loaded.load()
+        self.assertIs(loaded.get("show_hands_up_to_students"), False)
+
+    def test_hands_up_value_that_is_not_a_boolean_is_ignored(self):
+        self.write_raw('{"show_hands_up_to_students": "no"}')
+        settings = Settings(self.path)
+        settings.load()
+        self.assertIs(settings.get("show_hands_up_to_students"), True)
+
     def test_values_that_are_not_booleans_are_ignored(self):
         self.write_raw(
             '{"show_timer_to_students": "no", "show_vocabulary_to_students": 0}'

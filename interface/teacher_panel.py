@@ -68,6 +68,10 @@ DISPLAY_ROWS = (
     ("show_vocabulary_to_students", "Vocabulary Flow",
      "Projects the word and its card. Hidden: it keeps working, but it is "
      "not shown in the classroom.", False, "book-open"),
+    ("show_hands_up_to_students", "Hands Up",
+     "Shows who raised a hand. Hidden: the queue and the report keep working "
+     "and only you see them here. The camera stays off while it is hidden.",
+     False, "hand"),
 )
 
 EXPANDED_W = 244

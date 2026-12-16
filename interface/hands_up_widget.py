@@ -31,6 +31,7 @@ FRAME_MS = 16
 IDLE_TEXT = "No hands yet"
 CAMERA_TEXT = "Camera on"
 WAVE_MS = 1800        # cuanto saluda la manita al aparecer
+ACCENTS = {"gold": theme.GOLD, "teal": theme.TEAL_BRIGHT, "green": theme.GREEN}
 BADGE = 24            # el circulo de la manita junto al personaje
 CAMERA_ROW = 20       # sitio arriba para el aviso de camara
 SLOT_W = 122          # ancho de cada personaje con su etiqueta (a 1920x1080)
@@ -78,7 +79,7 @@ class HandsUpWidget(QWidget):
         self._armed = False        # ya se uso: con la cola vacia sale el personaje en reposo
         self._camera = False       # la camara esta encendida: se avisa a la clase
         self._help = False         # "hands up help" esta abierta: el personaje en reposo se ve
-        self._hand = None          # pixmap de la manita (se crea al dibujar)
+        self._hands = {}           # manitas ya pintadas, una por color
         self._pixmaps = {}         # (paleta, ancho, alto, escala de pantalla) -> QPixmap
         self._last_tick = time.monotonic()
 
@@ -157,9 +158,17 @@ class HandsUpWidget(QWidget):
         return self._full
 
     def set_presenting(self, presenting):
-        """False con la pantalla despejada o apagado en Display: se oculta."""
+        """False con la pantalla despejada o apagado en Display: se oculta.
+        Con la camara encendida queda solo el aviso "Camera on": los
+        estudiantes siempre deben poder saber que esta prendida."""
         self._presenting = bool(presenting)
         self._refresh()
+        if self.isVisible():
+            self._resize()
+
+    def _full_view(self):
+        """True si se dibujan los personajes (o la lista); False = solo el aviso."""
+        return self._presenting or self._help
 
     def reposition(self):
         """Abajo a la izquierda de la pantalla del aula."""
@@ -202,6 +211,13 @@ class HandsUpWidget(QWidget):
 
     def _resize(self):
         s = self._s()
+        if not self._full_view():
+            # solo el aviso "Camera on"
+            metrics = QFontMetrics(_font(11 * s, True))
+            width = metrics.horizontalAdvance(CAMERA_TEXT) + 26 * s + 2 * PAD * s
+            self.resize(int(width), int(24 * s))
+            self.reposition()
+            return
         if self._full:
             rows = min(max(1, len(self._entries)), LIST_MAX_ROWS + 1)
             width = LIST_W * s
@@ -217,17 +233,18 @@ class HandsUpWidget(QWidget):
             item.leaving is not None or self._is_appearing(item)
             for item in self._items.values()
         )
-        wanted = self._presenting and (
+        full = self._full_view() and (
             bool(self._entries) or busy or self._full or self._armed
             or self._camera or self._help
         )
+        wanted = full or (self._camera and not self._full_view())
         if wanted and not self.isVisible():
             self._resize()
             self.show()
             self.raise_()
         elif not wanted and self.isVisible():
             self.hide()
-        if wanted and (busy or self._needs_motion()):
+        if full and (busy or self._needs_motion()):
             if not self._timer.isActive():
                 self._last_tick = time.monotonic()
                 self._timer.start()
@@ -289,6 +306,10 @@ class HandsUpWidget(QWidget):
         painter.setRenderHint(QPainter.Antialiasing)
         painter.setRenderHint(QPainter.TextAntialiasing)
         painter.setRenderHint(QPainter.SmoothPixmapTransform)
+        if not self._full_view():
+            if self._camera:
+                self._paint_camera_pill(painter, self._s())
+            return
         if self._full:
             self._paint_list(painter)
         else:
@@ -322,6 +343,7 @@ class HandsUpWidget(QWidget):
         if opacity <= 0.0:
             return
         palette = palette_for(position)
+        accent = ACCENTS.get(palette, theme.TEAL_BRIGHT)   # el color del personaje
         char_w, char_h = CHAR_W * s, CHAR_H * s
         tag_h = TAG_H * s
         slot_w = SLOT_W * s
@@ -337,7 +359,7 @@ class HandsUpWidget(QWidget):
         pixmap = self._character(palette, int(char_w), int(char_h))
         painter.drawPixmap(int(-char_w / 2), int(top), pixmap)
         if item.leaving is None:
-            self._paint_hand(painter, s, char_w, top, (time.monotonic() - item.born) * 1000)
+            self._paint_hand(painter, s, char_w, top, (time.monotonic() - item.born) * 1000, accent)
 
         # etiqueta con el nombre, que se achica para caber
         name_font = _font(NAME_MAX_PX * s, True)
@@ -347,7 +369,7 @@ class HandsUpWidget(QWidget):
         metrics = QFontMetrics(font)
         tag_w = min(slot_w, max(70 * s, metrics.horizontalAdvance(text) + 28 * s))
         tag = QRectF(-tag_w / 2, top + char_h - TAG_OVERLAP * s, tag_w, tag_h)
-        border = theme.GOLD if palette == "gold" else theme.TEAL_BRIGHT
+        border = accent
         painter.setBrush(theme.color(theme.NAVY, 0.94))
         painter.setPen(QPen(theme.color(border), 2 * s))
         painter.drawRoundedRect(tag, tag_h / 2, tag_h / 2)
@@ -356,12 +378,13 @@ class HandsUpWidget(QWidget):
         painter.drawText(tag, Qt.AlignCenter, text)
         painter.restore()
 
-    def _hand_pixmap(self):
-        if self._hand is None:
-            self._hand = icons.icon("hand", theme.GOLD, 64).pixmap(64, 64)
-        return self._hand
+    def _hand_pixmap(self, color):
+        found = self._hands.get(color)
+        if found is None:
+            found = self._hands[color] = icons.icon("hand", color, 64).pixmap(64, 64)
+        return found
 
-    def _paint_hand(self, painter, s, char_w, top, age):
+    def _paint_hand(self, painter, s, char_w, top, age, color):
         """La manita (en un circulo) junto a la cabeza: saluda un momento al
         aparecer y luego queda quieta."""
         size = BADGE * s
@@ -376,10 +399,10 @@ class HandsUpWidget(QWidget):
         painter.rotate(wave)
         circle = QRectF(-size / 2, -size, size, size)
         painter.setBrush(theme.color(theme.NAVY, 0.96))
-        painter.setPen(QPen(theme.color(theme.GOLD), 1.6 * s))
+        painter.setPen(QPen(theme.color(color), 1.6 * s))
         painter.drawEllipse(circle)
         inner = circle.adjusted(size * 0.2, size * 0.2, -size * 0.2, -size * 0.2)
-        painter.drawPixmap(inner, self._hand_pixmap(), QRectF(0, 0, 64, 64))
+        painter.drawPixmap(inner, self._hand_pixmap(color), QRectF(0, 0, 64, 64))
         painter.restore()
 
     def _paint_camera_pill(self, painter, s):

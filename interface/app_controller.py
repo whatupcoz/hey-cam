@@ -287,6 +287,9 @@ class AppController(QWidget):
                 "show_class_flow_to_students": self.settings.get(
                     "show_class_flow_to_students"
                 ),
+                "show_hands_up_to_students": self.settings.get(
+                    "show_hands_up_to_students"
+                ),
             }
         )
         self.teacher_panel.on_display_changed = self._on_display_changed
@@ -379,7 +382,8 @@ class AppController(QWidget):
         if key == "show_timer_to_students":
             self._show_timer = value
         elif key in (
-            "show_vocabulary_to_students", "show_class_flow_to_students"
+            "show_vocabulary_to_students", "show_class_flow_to_students",
+            "show_hands_up_to_students",
         ):
             self._apply_presenting()
 
@@ -393,7 +397,9 @@ class AppController(QWidget):
         self.classflow.set_presenting(
             show and self.settings.get("show_class_flow_to_students")
         )
-        self.hands_up.set_presenting(show)
+        hands_visible = self.settings.get("show_hands_up_to_students")
+        self.hands_up.set_display_visible(hands_visible)   # oculto = sin camara
+        self.hands_up.set_presenting(show and hands_visible)
 
     def handle_vocabulary_command(self, command):
         """Con la pantalla despejada, pedir una palabra muestra solo esa

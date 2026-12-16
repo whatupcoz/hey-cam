@@ -20,6 +20,10 @@ from interface.hands_up_widget import HandsUpWidget
 
 log = logging.getLogger(__name__)
 
+HIDDEN_NOTE = (
+    "Hands Up is hidden in Display Settings, so the camera stays off. "
+    "Show it there to use the camera."
+)
 CAMERA_NOTE = (
     "Off by default. While it is on, students see a small “Camera on” "
     "notice. Nothing is saved or sent."
@@ -30,6 +34,7 @@ class HandsUpController:
     def __init__(self, get_store, settings, sound_enabled=lambda: True):
         self._get_store = get_store
         self._sound_enabled = sound_enabled
+        self._display_visible = True   # Display Settings: si los estudiantes lo ven
         self._settings = settings
         self.queue = RaiseQueue()
         self.cards = HandTracker()   # que tarjetas cuentan como mano levantada
@@ -179,10 +184,23 @@ class HandsUpController:
     # ---------- camara ----------
 
     def set_camera(self, on):
+        """Enciende o apaga la camara. Con Hands Up oculto en Display Settings
+        no se enciende (no habria aviso para los estudiantes). Devuelve True
+        si quedo como se pidio."""
         if on:
+            if not self._display_visible:
+                self.card.set_camera_state(False, HIDDEN_NOTE)
+                return False
             self._start_camera()
         else:
             self._stop_camera()
+        return True
+
+    def set_display_visible(self, visible):
+        """Display Settings cambio. Si se oculta con la camara encendida, se apaga."""
+        self._display_visible = bool(visible)
+        if not self._display_visible and self.worker is not None:
+            self._stop_camera(HIDDEN_NOTE)
 
     def _camera_index_chosen(self, index):
         self._settings.set("hands_up_camera", int(index))
@@ -242,7 +260,8 @@ class HandsUpController:
             self.set_full(False)
             return "Lista de manos cerrada"
         if action == "hands.camera_on":
-            self.set_camera(True)
+            if not self.set_camera(True):
+                return "Camara apagada: Hands Up esta oculto en Display Settings"
             return "Camara encendida"
         if action == "hands.camera_off":
             self.set_camera(False)
