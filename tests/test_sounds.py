@@ -1,6 +1,7 @@
 import sys
 import unittest
 import wave
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from core import sounds
@@ -108,6 +109,84 @@ class PlayTests(unittest.TestCase):
             fake_path.return_value.exists.return_value = False
             self.assertFalse(sounds.play("wake"))
         fake.PlaySound.assert_not_called()
+
+
+class ConfirmAndRunTests(unittest.TestCase):
+    def setUp(self):
+        sounds._last_priority = None
+
+    def tearDown(self):
+        sounds._last_priority = None
+
+    def test_ticket_and_freeze_commands_sound_themselves(self):
+        self.assertTrue(sounds.sounds_itself("tracker.tickets"))
+        self.assertTrue(sounds.sounds_itself("tracker.freeze"))
+        self.assertFalse(sounds.sounds_itself("tracker.unfreeze"))
+        self.assertFalse(sounds.sounds_itself("timer.start"))
+
+    def test_those_actions_are_real_commands(self):
+        from core.command_processor import parse_command, set_tracker_students
+        set_tracker_students([7])
+        try:
+            self.assertEqual(
+                parse_command("three tickets to number seven").action,
+                "tracker.tickets",
+            )
+            self.assertEqual(
+                parse_command("freeze number seven").action, "tracker.freeze"
+            )
+        finally:
+            set_tracker_students([])
+
+    def test_a_normal_command_confirms_first(self):
+        order = []
+        result = sounds.confirm_and_run(
+            "timer.start", lambda: order.append("run") or "done",
+            lambda: order.append("ok"),
+        )
+        self.assertEqual(result, "done")
+        self.assertEqual(order, ["ok", "run"])
+
+    def test_a_ticket_command_confirms_after_running(self):
+        order = []
+        result = sounds.confirm_and_run(
+            "tracker.tickets", lambda: order.append("run") or "done",
+            lambda: order.append("ok"),
+        )
+        self.assertEqual(result, "done")
+        self.assertEqual(order, ["run", "ok"])
+
+    def test_the_confirmation_still_sounds_if_the_command_fails(self):
+        order = []
+
+        def broken():
+            raise RuntimeError("boom")
+
+        with self.assertRaises(RuntimeError):
+            sounds.confirm_and_run(
+                "tracker.freeze", broken, lambda: order.append("ok")
+            )
+        self.assertEqual(order, ["ok"])
+
+    def test_with_a_ticket_only_the_ticket_sound_is_played(self):
+        fake = FakeWinsound()
+        with patch.object(sounds, "winsound", fake):
+            sounds.confirm_and_run(
+                "tracker.tickets",
+                lambda: sounds.play("ticket"),
+                lambda: sounds.play("ok"),
+            )
+        played = [Path(call.args[0]).stem for call in fake.PlaySound.call_args_list]
+        self.assertEqual(played, ["ticket"])
+
+    def test_if_nothing_was_applied_the_ok_still_sounds(self):
+        fake = FakeWinsound()
+        with patch.object(sounds, "winsound", fake):
+            sounds.confirm_and_run(
+                "tracker.tickets", lambda: None, lambda: sounds.play("ok"),
+            )
+        played = [Path(call.args[0]).stem for call in fake.PlaySound.call_args_list]
+        self.assertEqual(played, ["ok"])
 
 
 class KeepAliveTests(unittest.TestCase):
