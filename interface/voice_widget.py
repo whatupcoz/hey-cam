@@ -127,6 +127,10 @@ class VoiceWidget(QWidget):
         super().__init__()
         self.microphone_widget = microphone_widget
         self.timer_widget = timer_widget
+        # Recargar los micrófonos reinicia el audio: solo con el micrófono libre
+        microphone_widget.rescan_allowed = (
+            lambda: not self._busy and not self.wake_enabled
+        )
 
         self.router = CommandRouter()  # cada función registra aquí sus comandos
         self.recognizer = None

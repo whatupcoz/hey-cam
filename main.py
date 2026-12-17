@@ -10,7 +10,9 @@ def main():
     # está dañada en otro computador, se registra y se avisa en lugar de
     # cerrarse en silencio.
     try:
-        from PySide6.QtWidgets import QApplication
+        from PySide6.QtWidgets import QApplication, QMessageBox
+
+        from core import single_instance
 
         from core.settings import Settings
         from core.sounds import start_keepalive, stop_keepalive
@@ -23,6 +25,14 @@ def main():
 
     try:
         app = QApplication(sys.argv)
+
+        # Una sola copia a la vez: dos usarían el micrófono y las bases de datos
+        if not single_instance.acquire():
+            log.info("Hey Cam ya estaba abierta; se cierra esta segunda copia")
+            QMessageBox.information(
+                None, "Hey Cam", "Hey Cam is already open.\nCheck the taskbar."
+            )
+            return 0
         install_fonts(app)  # antes de crear ninguna ventana
 
         settings = Settings()

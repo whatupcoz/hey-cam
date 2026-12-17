@@ -1,6 +1,8 @@
 import numpy as np
 import sounddevice as sd
 
+from core.audio_rescan import rescan_audio
+
 SAMPLE_RATE = 16000  # frecuencia que usará después el reconocimiento de voz
 BLOCK_SIZE = 800     # 50 ms de audio por bloque
 
@@ -22,6 +24,15 @@ def list_input_devices():
         if device["max_input_channels"] > 0 and api_name == "MME":
             devices.append((index, device["name"]))
     return devices
+
+
+def rescan_devices():
+    """Vuelve a leer los dispositivos de audio (por ejemplo, un micrófono
+    conectado con la app abierta). Cierra y reabre el flujo de silencio que
+    mantiene despierta la salida de audio, porque el reinicio lo cierra."""
+    from core.sounds import start_keepalive, stop_keepalive
+
+    return rescan_audio(sd, stop_keepalive, start_keepalive)
 
 
 def find_device_index(name):
