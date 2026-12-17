@@ -42,6 +42,14 @@ class CardReaderTests(unittest.TestCase):
             card_reader.read_numbers(picture([4], size=400, side=24), self.detector), []
         )
 
+    def test_markers_report_every_size_but_only_big_ones_are_accepted(self):
+        frame = picture([4], size=400, side=24)
+        markers = card_reader.read_markers(frame, self.detector)
+        self.assertEqual([number for number, _ in markers], [4])
+        self.assertLess(markers[0][1], card_reader.MIN_SIDE)
+        self.assertEqual(card_reader.accepted_numbers(markers), [])
+        self.assertEqual(card_reader.accepted_numbers([(7, 50.0), (9, 10.0)]), [7])
+
 
 if __name__ == "__main__":
     unittest.main()

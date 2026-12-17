@@ -34,16 +34,29 @@ def make_detector():
     return cv2.aruco.ArucoDetector(dictionary, parameters)
 
 
-def read_numbers(frame, detector):
-    """Los numeros de las tarjetas que se ven bien en la imagen (sin repetir)."""
+def read_markers(frame, detector):
+    """[(numero, lado en pixeles)] de TODOS los marcadores que se detectan,
+    tambien los muy chicos (sirve para saber por que una tarjeta no cuenta)."""
     cv2, np = load_cv2()
     gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY) if frame.ndim == 3 else frame
     corners, ids, _ = detector.detectMarkers(gray)
-    found = set()
     if ids is None:
         return []
+    found = []
     for marker, number in zip(corners, np.array(ids).flatten()):
         points = [tuple(p) for p in np.array(marker).reshape(4, 2)]
-        if side_pixels(points) >= MIN_SIDE and 0 < int(number) <= MAX_NUMBER:
-            found.add(int(number))
-    return sorted(found)
+        found.append((int(number), side_pixels(points)))
+    return found
+
+
+def accepted_numbers(markers):
+    """De esos marcadores, los numeros que se ven bien (sin repetir)."""
+    return sorted({
+        number for number, side in markers
+        if side >= MIN_SIDE and 0 < number <= MAX_NUMBER
+    })
+
+
+def read_numbers(frame, detector):
+    """Los numeros de las tarjetas que se ven bien en la imagen (sin repetir)."""
+    return accepted_numbers(read_markers(frame, detector))

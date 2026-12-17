@@ -238,6 +238,7 @@ class HandsUpController:
 
     def _on_seen(self, numbers):
         for number in self.cards.update(numbers, time.monotonic()):
+            log.info("Hands Up: la camara vio la tarjeta %s levantada", number)
             self.add(number, source="camera")
 
     def _changed(self):
