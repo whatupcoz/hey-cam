@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
 from interface import icons, theme
 from core.command_processor import choice_grammar, choice_open
 from core.global_hotkey import GlobalHotkey
-from core.sounds import play
+from core.sounds import confirm_and_run, play
 from core.command_router import CommandRouter
 from voice.microphone import MicrophoneError, find_device_index
 from voice.speech_recognition import CommandRecognizer, SpeechRecognitionError
@@ -387,9 +387,13 @@ class VoiceWidget(QWidget):
                 self.set_status("No command heard. Try again.", error=True)
             return
 
-        play("ok", sound_on)  # entendió el comando
-
-        message = self.router.dispatch(command)
+        # «ok» = entendió el comando (con tickets y freeze suena después, y
+        # solo si el comando no puso su propio sonido)
+        message = confirm_and_run(
+            command.action,
+            lambda: self.router.dispatch(command),
+            lambda: play("ok", sound_on),
+        )
         if message:
             self.set_status(f'✓ "{text}" → {message}')
         else:

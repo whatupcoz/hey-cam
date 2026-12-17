@@ -32,6 +32,34 @@ def should_skip(name, now, last_priority, hold=PRIORITY_HOLD):
         and 0 <= now - last_priority < hold
     )
 
+# Comandos que ponen SU PROPIO sonido (ticket o freeze) cuando se aplican
+OWN_SOUND_ACTIONS = ("tracker.tickets", "tracker.freeze")
+
+
+def sounds_itself(action):
+    """True si el comando pone su propio sonido (tickets o freeze)."""
+    return action in OWN_SOUND_ACTIONS
+
+
+def confirm_and_run(action, dispatch, confirm):
+    """Ejecuta un comando y suena el "ok" de confirmación. Devuelve lo que
+    devuelve `dispatch`.
+
+    Normalmente el "ok" suena primero (respuesta inmediata). Los comandos de
+    ticket y freeze ponen su propio sonido al aplicarse: si el "ok" ya
+    estuviera sonando, el sonido nuevo lo cortaría a medias y se oirían
+    juntos (más si el computador es lento y tarda en aplicar el cambio). Con
+    ellos el "ok" va DESPUES, y play() lo calla si el comando ya puso su sonido.
+    """
+    if not sounds_itself(action):
+        confirm()
+        return dispatch()
+    try:
+        return dispatch()
+    finally:
+        confirm()
+
+
 KEEPALIVE_RATE = 44100
 _keepalive_stream = None
 
