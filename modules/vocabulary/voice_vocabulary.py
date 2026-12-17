@@ -1,4 +1,5 @@
 from core.command_processor import clean_vocabulary_word
+from core.crash_diagnostics import step
 from modules.vocabulary.class_words import parse_class_entries, voice_words
 
 LIST_LIMIT = 12  # cuántas palabras se muestran en un aviso antes de decir "y N más"
@@ -50,6 +51,10 @@ class VoiceVocabulary:
 
     def refresh(self):
         """Vuelve a calcular las palabras y las entrega. Devuelve el resumen."""
+        with step("revisar palabras de voz"):
+            return self._refresh()
+
+    def _refresh(self):
         entries, self.rejected = parse_class_entries(self._store.load())
         class_words = [word for word, _ in entries]
         knows = self._knows()

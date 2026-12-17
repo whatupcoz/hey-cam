@@ -7,6 +7,7 @@ import sounddevice as sd
 from vosk import KaldiRecognizer, Model, SetLogLevel
 
 from core.command_processor import Command, parse_command, vosk_grammar
+from core.crash_diagnostics import VOSK_LOCK, crumb, save_audio, save_grammar, step
 from core.paths import app_dir
 from modules.vocabulary.open_words import parse_phrase, phrase_options
 from voice.microphone import BLOCK_SIZE, SAMPLE_RATE, MicrophoneError
@@ -34,18 +35,23 @@ class CommandRecognizer:
         """True si el modelo de voz conoce la palabra. Si no la conoce, no se
         podría reconocer aunque estuviera en la lista de frases."""
         try:
-            return self._model.vosk_model_find_word(word) >= 0
+            with VOSK_LOCK:
+                return self._model.vosk_model_find_word(word) >= 0
         except Exception:
             return True  # ante la duda, la palabra no se descarta
 
     def _transcripts(self, audio):
         """Las mejores lecturas del audio con un reconocedor SIN lista (la
         primera es la mejor). Nunca lanza errores: si algo falla, devuelve []."""
+        save_audio(audio)  # para repetir este audio en otro computador
         try:
-            recognizer = KaldiRecognizer(self._model, SAMPLE_RATE)
-            recognizer.SetMaxAlternatives(MAX_ALTERNATIVES)
-            recognizer.AcceptWaveform(audio)
-            data = json.loads(recognizer.FinalResult())
+            with VOSK_LOCK, step(f"sin lista ({len(audio) / 32000:.1f} s de audio)"):
+                recognizer = KaldiRecognizer(self._model, SAMPLE_RATE)
+                recognizer.SetMaxAlternatives(MAX_ALTERNATIVES)
+                recognizer.AcceptWaveform(audio)
+                raw = recognizer.FinalResult()
+                del recognizer  # se libera aquí, con el candado puesto
+            data = json.loads(raw)
         except Exception:
             return []
         alternatives = data.get("alternatives")
@@ -91,11 +97,13 @@ class CommandRecognizer:
         'timeout' segundos. Bloquea hasta entonces: debe ejecutarse en un
         hilo aparte para no congelar la interfaz.
         """
-        recognizer = KaldiRecognizer(
-            self._model,
-            SAMPLE_RATE,
-            json.dumps(grammar if grammar is not None else vosk_grammar()),
-        )
+        phrases = grammar if grammar is not None else vosk_grammar()
+        if grammar is None:
+            save_grammar(phrases)  # la lista principal, para repetir el caso
+        with VOSK_LOCK, step(f"lista cerrada: crear ({len(phrases)} frases)"):
+            recognizer = KaldiRecognizer(
+                self._model, SAMPLE_RATE, json.dumps(phrases)
+            )
         audio_blocks = queue.Queue()
 
         def on_audio(indata, frames, time_info, status):
@@ -117,6 +125,7 @@ class CommandRecognizer:
             ) from error
 
         text = ""
+        blocks = 0
         audio = bytearray()  # todo lo que se oyó, por si hace falta el segundo intento
         deadline = time.monotonic() + timeout
         try:
@@ -126,16 +135,26 @@ class CommandRecognizer:
                 except queue.Empty:
                     continue
                 audio.extend(block)
-                if recognizer.AcceptWaveform(block):
-                    text = json.loads(recognizer.Result())["text"]
+                blocks += 1
+                with VOSK_LOCK:
+                    complete = recognizer.AcceptWaveform(block)
+                    raw = recognizer.Result() if complete else ""
+                if complete:
+                    text = json.loads(raw)["text"]
                     if text:
                         break  # ya hay una frase completa
             else:
                 # Se acabó el tiempo: recoge lo que se alcanzó a oír
-                text = json.loads(recognizer.FinalResult())["text"]
+                with VOSK_LOCK:
+                    raw = recognizer.FinalResult()
+                text = json.loads(raw)["text"]
         finally:
             stream.stop()
             stream.close()
+            with VOSK_LOCK:
+                del recognizer  # se libera con el candado puesto
+        crumb(f"lista cerrada: oyó {text!r} ({blocks} bloques, "
+              f"{len(audio) / 32000:.1f} s)")
 
         command = parse_command(text)
         if command is None and audio and grammar is None:
