@@ -49,10 +49,11 @@ class ParsePhraseTests(unittest.TestCase):
         self.assertIsNone(parse_phrase("phrasal verb the"))
         self.assertIsNone(parse_phrase("phrasal verb 123"))
 
-    def test_plain_frame_is_one_word_without_category(self):
+    def test_plain_frame_has_no_category(self):
         self.assertEqual(parse_phrase("what's the meaning of harbor"), ("harbor", ""))
-        self.assertIsNone(parse_phrase("what's the meaning of pick up"))
-        self.assertIsNone(parse_phrase("define harbor"))
+        self.assertEqual(parse_phrase("what's the meaning of pick up"), ("pick up", ""))
+        self.assertEqual(parse_phrase("define harbor"), ("harbor", ""))
+        self.assertIsNone(parse_phrase("what's the meaning of one two three four"))
 
     def test_loose_accepts_the_other_frames(self):
         self.assertEqual(parse_phrase("define harbor", loose=True), ("harbor", ""))
@@ -62,6 +63,32 @@ class ParsePhraseTests(unittest.TestCase):
 
     def test_old_functions_still_work(self):
         self.assertEqual(extract_heard_word("define harbor"), "harbor")
+
+    def test_misheard_type_names_from_the_voice_check(self):
+        # lo que el reconocedor libre oyo de verdad (voice_check, 2026-12-17)
+        cases = {
+            "compound known bus stop": ("bus stop", "compound noun"),
+            "compound now and bus stop": ("bus stop", "compound noun"),
+            "compound down bus stop": ("bus stop", "compound noun"),
+            "the compound noun bus stop": ("bus stop", "compound noun"),
+            "you compare noun ice cream": ("ice cream", "compound noun"),
+            "compound known toothbrush": ("toothbrush", "compound noun"),
+            "compound known mother in law": ("mother in law", "compound noun"),
+            "freeze up verb come over": ("come over", "phrasal verb"),
+            "free so verb look after": ("look after", "phrasal verb"),
+            "freezer verb pick up": ("pick up", "phrasal verb"),
+        }
+        for text, expected in cases.items():
+            self.assertEqual(parse_phrase(text), expected, text)
+
+    def test_only_the_type_is_not_a_request(self):
+        for text in ("compound known", "compound now and", "freeze up verb"):
+            self.assertIsNone(parse_phrase(text), text)
+
+    def test_the_new_spoken_forms_are_not_in_the_closed_list(self):
+        from core.word_categories import spoken_forms
+        self.assertNotIn("compound known", spoken_forms("compound noun"))
+        self.assertIn("compound known", spoken_prefixes())
 
     def test_unrelated_text(self):
         self.assertIsNone(parse_phrase("start the timer"))

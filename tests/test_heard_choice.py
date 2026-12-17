@@ -20,8 +20,9 @@ class ExtractHeardWordTests(unittest.TestCase):
         self.assertEqual(extract_heard_word(""), "")
         self.assertEqual(extract_heard_word("define"), "")
 
-    def test_only_one_word(self):
-        self.assertEqual(extract_heard_word("define ice cream"), "")
+    def test_up_to_three_words(self):
+        self.assertEqual(extract_heard_word("define ice cream"), "ice cream")
+        self.assertEqual(extract_heard_word("define one two three four"), "")
 
     def test_filler_and_short_words_are_ignored(self):
         self.assertEqual(extract_heard_word("what's the meaning of this"), "")

@@ -41,6 +41,20 @@ SPOKEN = {
 }
 
 
+# Como el modelo de voz pequeño OYE esos nombres (medido con una voz real):
+# solo valen para pedir una palabra nueva sin lista. No entran en la lista
+# cerrada, para no hacerla más grande.
+HEARD_AS = {
+    "compound noun": (
+        "compound known", "compound down", "compare noun", "compare now",
+    ),
+    "phrasal verb": (
+        "freeze up verb", "freeze a verb", "freeze or verb", "free so verb",
+        "free soul verb", "freezer verb", "free cell verb",
+    ),
+}
+
+
 def spoken_forms(category):
     """Las frases con las que se puede decir un tipo (la primera es la normal)."""
     return SPOKEN.get(category, (category,))
@@ -50,7 +64,7 @@ def spoken_prefixes():
     """Todas las formas de decir un tipo: {frase: tipo}."""
     prefixes = {}
     for name in CATEGORIES:
-        for form in spoken_forms(name):
+        for form in spoken_forms(name) + HEARD_AS.get(name, ()):
             prefixes[form] = name
     return prefixes
 

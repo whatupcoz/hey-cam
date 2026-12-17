@@ -4,9 +4,15 @@ from core.command_processor import Command, clean_vocabulary_word
 from core.phrasal_split import split_phrasal
 from core.word_categories import spoken_prefixes
 
-# Solo estas dos formas valen para palabras fuera de la lista: la frase larga
-# da contexto y fue la que mejor se reconoció
+# Las tres formas de pedir una palabra que no esta en la lista. La frase larga
+# («what's the meaning of») da contexto y fue la que mejor se reconocio, pero
+# el reconocedor sin lista tambien oye bien las otras dos.
 FRAME = re.compile(r"(?:what's|what is) the meaning of (.+)")
+OPEN_FRAMES = (
+    FRAME,
+    re.compile(r"what does (.+) mean"),
+    re.compile(r"define (.+)"),
+)
 
 # Palabras de relleno que se dicen al señalar algo ("what's the meaning of this")
 STOP_WORDS = frozenset(
@@ -20,48 +26,54 @@ STOP_WORDS = frozenset(
     }
 )
 
-
-def extract_open_word(text):
-    """La palabra que se pidió en «what's the meaning of X» (o «what is the
-    meaning of X»), o '' si el texto no tiene esa forma, trae más de una
-    palabra, o la palabra es de relleno o no sirve."""
-    match = FRAME.fullmatch(" ".join(str(text).lower().split()))
-    if match is None:
-        return ""
-    parts = match.group(1).split()
-    if len(parts) != 1:
-        return ""
-    word = clean_vocabulary_word(parts[0])
-    if len(word) < 2 or word in STOP_WORDS:
-        return ""
-    return word
-
-
-# Las cuatro formas de pedir una palabra; sirven para comprobar lo que oyó el
-# reconocedor sin lista (no para crear comandos: eso lo hace FRAME)
-HEARD_FRAMES = (
-    re.compile(r"(?:what's|what is) the meaning of (.+)"),
-    re.compile(r"what does (.+) mean"),
-    re.compile(r"define (.+)"),
+# Relleno que el reconocedor cuela AL PRINCIPIO de lo que se pidio («compound
+# now and bus stop» -> «bus stop»): se descarta antes de mirar la palabra
+LEADING_FILLER = frozenset(
+    {"and", "a", "an", "the", "of", "on", "you", "uh", "um", "oh"}
 )
 
+# Cortesias al FINAL de lo que se pidio («umbrella please» -> «umbrella»)
+TRAILING_FILLER = frozenset({"please", "again", "now", "too"})
 
-def extract_heard_word(text):
-    """La palabra (una sola) que dice un texto en cualquiera de las formas de
-    pedirla, o '' si no tiene esa forma o la palabra no sirve."""
+MAX_OPEN_WORDS = 3     # palabras de una palabra nueva sin tipo («mother in law»)
+
+
+def _strip_leading_filler(parts):
+    parts = list(parts)
+    while parts and parts[0] in LEADING_FILLER:
+        parts.pop(0)
+    return parts
+
+
+def _open_phrase(parts):
+    """La palabra o frase (1 a MAX_OPEN_WORDS palabras) que piden estas
+    palabras, o '' si no sirve."""
+    parts = _strip_leading_filler(parts)
+    while parts and parts[-1] in TRAILING_FILLER:
+        parts.pop()
+    if not 1 <= len(parts) <= MAX_OPEN_WORDS:
+        return ""
+    if parts[0] in STOP_WORDS or parts[-1] in STOP_WORDS:
+        return ""
+    phrase = clean_vocabulary_word(" ".join(parts))
+    return phrase if len(phrase) >= 2 else ""
+
+
+def extract_open_word(text):
+    """La palabra o frase (hasta 3 palabras) que se pidio con «what's the
+    meaning of X», «what does X mean» o «define X», o '' si el texto no tiene
+    esa forma o lo pedido es de relleno o no sirve."""
     phrase = " ".join(str(text).lower().split())
-    for frame in HEARD_FRAMES:
+    for frame in OPEN_FRAMES:
         match = frame.fullmatch(phrase)
-        if match is None:
-            continue
-        parts = match.group(1).split()
-        if len(parts) != 1:
-            return ""
-        word = clean_vocabulary_word(parts[0])
-        if len(word) < 2 or word in STOP_WORDS:
-            return ""
-        return word
+        if match is not None:
+            return _open_phrase(match.group(1).split())
     return ""
+
+
+# Se conserva por compatibilidad: ahora las tres formas valen igual
+HEARD_FRAMES = OPEN_FRAMES
+extract_heard_word = extract_open_word
 
 
 MAX_PHRASE_WORDS = 4   # palabras de una frase nueva con tipo («get on with»)
@@ -73,13 +85,15 @@ def parse_phrase(text, loose=False):
     """(frase, tipo) de lo que se oyó, o None si no pide una palabra.
 
     Dos formas: el tipo delante («phrasal verb come over», 1 a 4 palabras) o
-    «what's the meaning of X» (una palabra, sin tipo). Con loose=True también
-    valen «what does X mean» y «define X» (para comprobar lo que oyó el segundo
-    reconocedor)."""
-    phrase = " ".join(str(text).lower().split())
+    una de las tres frases de pedir una palabra («what's the meaning of X»,
+    «what does X mean», «define X»; hasta 3 palabras, sin tipo). `loose` se
+    conserva por compatibilidad y ya no cambia nada. El relleno que el
+    reconocedor cuela al principio («the», «and») se descarta."""
+    tokens = _strip_leading_filler(" ".join(str(text).lower().split()).split())
+    phrase = " ".join(tokens)
     for form, category in _PREFIXES:
         if phrase.startswith(form + " "):
-            parts = phrase[len(form) + 1:].split()
+            parts = _strip_leading_filler(phrase[len(form) + 1:].split())
             if not 1 <= len(parts) <= MAX_PHRASE_WORDS:
                 return None
             if len(parts) == 1 and parts[0] in STOP_WORDS:
@@ -90,7 +104,7 @@ def parse_phrase(text, loose=False):
             if category == "phrasal verb":
                 cleaned = split_phrasal(cleaned)   # «workout» -> «work out»
             return cleaned, category
-    word = extract_heard_word(phrase) if loose else extract_open_word(phrase)
+    word = extract_open_word(phrase)
     return (word, "") if word else None
 
 

@@ -20,14 +20,17 @@ class ExtractOpenWordTests(unittest.TestCase):
             extract_open_word("  What's  The Meaning  Of   Umbrella "), "umbrella"
         )
 
-    def test_other_forms_are_not_accepted(self):
-        self.assertEqual(extract_open_word("what does umbrella mean"), "")
-        self.assertEqual(extract_open_word("define umbrella"), "")
+    def test_the_other_two_forms_are_accepted_too(self):
+        self.assertEqual(extract_open_word("what does umbrella mean"), "umbrella")
+        self.assertEqual(extract_open_word("define umbrella"), "umbrella")
 
     def test_extra_text_before_or_after_is_not_accepted(self):
         self.assertEqual(extract_open_word("so what's the meaning of umbrella"), "")
         self.assertEqual(
-            extract_open_word("what's the meaning of umbrella please"), ""
+            extract_open_word("what's the meaning of umbrella please"), "umbrella"
+        )
+        self.assertEqual(
+            extract_open_word("what's the meaning of umbrella is it"), ""
         )
         self.assertEqual(
             extract_open_word("let's check the meaning of umbrella"), ""
@@ -44,9 +47,41 @@ class ExtractOpenWordTests(unittest.TestCase):
             self.assertEqual(word, word.lower())
             self.assertEqual(word, word.strip())
 
-    def test_several_words_are_ignored(self):
-        self.assertEqual(extract_open_word("what's the meaning of well as"), "")
-        self.assertEqual(extract_open_word("what's the meaning of ice cream"), "")
+    def test_up_to_three_words_are_accepted(self):
+        self.assertEqual(extract_open_word("what's the meaning of ice cream"), "ice cream")
+        self.assertEqual(
+            extract_open_word("what's the meaning of bus stop"), "bus stop"
+        )
+        self.assertEqual(
+            extract_open_word("what's the meaning of mother in law"), "mother in law"
+        )
+
+    def test_more_than_three_words_are_ignored(self):
+        self.assertEqual(
+            extract_open_word("what's the meaning of one two three four"), ""
+        )
+        self.assertEqual(
+            extract_open_word("what's the meaning of big red bus stop"), ""
+        )
+
+    def test_filler_at_the_edges_is_dropped(self):
+        self.assertEqual(
+            extract_open_word("what's the meaning of the bus stop"), "bus stop"
+        )
+        self.assertEqual(extract_open_word("define a haircut"), "haircut")
+        self.assertEqual(extract_open_word("what's the meaning of this bus"), "")
+        self.assertEqual(extract_open_word("what's the meaning of bus and"), "")
+
+    def test_readings_of_the_voice_check(self):
+        # lo que el reconocedor libre oyo de verdad (voice_check, 2026-12-17)
+        self.assertEqual(
+            extract_open_word("what's the meaning of living room"), "living room"
+        )
+        self.assertEqual(
+            extract_open_word("what's the meaning of leaving room"), "leaving room"
+        )
+        self.assertEqual(extract_open_word("what does tooth brush mean"), "tooth brush")
+        self.assertEqual(extract_open_word("define ice cream"), "ice cream")
 
     def test_unknown_marks_are_ignored(self):
         self.assertEqual(extract_open_word("what's the meaning of [unk]"), "")
